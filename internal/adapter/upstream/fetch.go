@@ -30,7 +30,7 @@ func (f *Fetcher) Fetch(entry port.LockEntry) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("upstream %s: get: %w", entry.ID, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("upstream %s: HTTP %d", entry.ID, resp.StatusCode)
 	}

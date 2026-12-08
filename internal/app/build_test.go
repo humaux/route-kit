@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestBuildWithFakePorts(t *testing.T) {
 	if len(sink.written) == 0 {
 		t.Fatal("no files written")
 	}
-	aiFile, ok := sink.written["dist/mihomo/ai.list"]
+	aiFile, ok := sink.written[filepath.Join("dist", "mihomo", "ai.list")]
 	if !ok {
 		t.Fatal("missing dist/mihomo/ai.list")
 	}
