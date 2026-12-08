@@ -1,0 +1,27 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - exhaustive
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+    depguard:
+      rules:
+        domain-is-pure:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: "net"
+              desc: domain must not touch the network; add a port in internal/port
+            - pkg: "os"
+              desc: domain must not touch files, env or processes; add a port in internal/port
+            - pkg: "syscall"
+              desc: domain must not make system calls
+            - pkg: "github.com/humaux/route-kit/internal/app"
+              desc: dependencies point inward; domain cannot import app
+            - pkg: "github.com/humaux/route-kit/internal/adapter"
+              desc: dependencies point inward; domain cannot import adapters

@@ -1,0 +1,14 @@
+# Glossary
+
+| Term | Context | Meaning |
+|---|---|---|
+| Action | Routing | What a client does after a rule matches: `DIRECT`, `PROXY`, `REJECT`. |
+| Rule | Routing | One matcher (exact or suffix) belonging to a set, with an action. |
+| Set | Routing | A named group of rules: `private`, `ai`, `reject`, `proxy`, `direct`, `cn-ip`, `webrtc-guard`. |
+| First match | Routing | Rules are evaluated in order; the first matching rule decides. Unmatched traffic takes the final action. |
+| Final action | Routing | The action for traffic no rule matched. `PROXY` in route-kit. |
+| Egress | Posture | The public address a connection leaves through, observed via the proxy. |
+| Egress zone | Posture | IANA timezone of the egress, agreed by at least two independent sources. |
+| Posture | Posture | Device settings that should match the egress: system timezone, automatic timezone, location services. |
+| Plan | Posture | Ordered steps that would bring posture in line with the egress. Data only; nothing is changed until `apply`. |
+| Backup | Posture | Original values captured before `apply`, used by `restore`. |
