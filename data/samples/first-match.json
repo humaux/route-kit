@@ -3,7 +3,7 @@
   {"host":"api.anthropic.com","action":"PROXY","set":"ai"},
   {"host":"downloads.claude.ai","action":"PROXY","set":"ai"},
   {"host":"cdn.usefathom.com","action":"PROXY","set":"ai"},
-  {"host":"route-kit-unmatched.invalid","action":"PROXY","set":""},
+  {"host":"route-kit-ci-unmatched.nonexistenttld","action":"PROXY","set":""},
   {"host":"0.avmarket.rs","action":"REJECT","set":"reject"},
   {"host":"bilibili.com","action":"DIRECT","set":"direct"},
   {"host":"github.com","action":"PROXY","set":"proxy"}

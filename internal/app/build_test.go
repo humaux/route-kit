@@ -45,13 +45,15 @@ func (f *fakeEmitter) Emit(setID string, rules []routing.Rule) (string, []byte) 
 	for _, r := range rules {
 		switch r.Kind {
 		case routing.MatchSuffix:
-			buf = append(buf, ("+." + r.Value + "\n")...)
+			buf = append(buf, []byte("+."+r.Value+"\n")...)
 		case routing.MatchExact:
-			buf = append(buf, (r.Value + "\n")...)
+			buf = append(buf, []byte(r.Value+"\n")...)
 		}
 	}
 	return name, buf
 }
+
+type fakeManifest struct{}
 
 func (f *fakeManifest) WriteManifest(_ string, _ string, _ map[string][]byte) error { return nil }
 
@@ -128,7 +130,7 @@ func TestVerifyWithFakePorts(t *testing.T) {
 	samples := []routing.Sample{
 		{Host: "statsig.anthropic.com", Action: routing.ActionProxy, Set: "ai"},
 		{Host: "cdn.usefathom.com", Action: routing.ActionProxy, Set: "ai"},
-		{Host: "unmatched.invalid", Action: routing.ActionProxy, Set: ""},
+		{Host: "route-kit-unmatched.example", Action: routing.ActionProxy, Set: ""},
 	}
 	cfg := VerifyConfig{LockPath: "upstream.lock", AIPath: "ai.json", SamplesPath: "samples.json"}
 	ports := VerifyPorts{
