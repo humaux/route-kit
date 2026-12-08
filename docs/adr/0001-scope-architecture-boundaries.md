@@ -24,7 +24,7 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 - **只有一个公开仓库、一套规则**，没有私有层，也没有团队层。Owner 和团队用的就是公开发布的版本。
 - 所有人拿到的都是同一份东西：带版本号的发布包 + CLI，打 tag 并附 sha256，发布后不覆盖；README 中英文。
 - **项目不提供覆盖或定制机制。** 其他人需要加规则，就在自己客户端的配置里加，或者 fork 后自己改，项目不负责。README 里写一段“如何在 route-kit 规则之前插入自己的规则”的示例即可。
-- 规则的增删只走本仓库的 PR，`data/overrides/ai.yaml` 是项目自己维护的公开集合，不是给用户的覆盖入口。
+- 规则的增删只走本仓库的 PR，`data/sets/ai.json` 是项目自己维护的公开集合，不是给用户的覆盖入口。（2026-12-08 由 `data/overrides/ai.yaml` 改为 JSON，避免 YAML 依赖。）
 
 ### 2.2 功能范围（v0.x）
 
@@ -92,8 +92,8 @@ route-kit/
 │       ├── mihomoapi/             # 只读控制器接口
 │       └── system/{darwin,windows,linux}/
 ├── data/
-│   ├── overrides/ai.yaml          # 每条写明 reason / source / added
-│   └── samples/first-match.yaml   # 首条命中样本表
+│   ├── sets/ai.json               # 每条写明 reason / source / added
+│   └── samples/first-match.json   # 首条命中样本表
 ├── docs/{adr,glossary.md}
 └── AGENTS.md                      # 一屏以内，只写命令和检查项
 ```
