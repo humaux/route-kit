@@ -1,0 +1,84 @@
+import * as std from "qjs:std";
+
+function fail(msg) {
+  std.err.puts("FAIL: " + msg + "\n");
+  std.exit(1);
+}
+
+function assertEq(got, want, msg) {
+  var g = JSON.stringify(got);
+  var w = JSON.stringify(want);
+  if (g !== w) {
+    fail(msg + ": got " + g + ", want " + w);
+  }
+}
+
+var scriptPath = scriptArgs[1];
+var code = std.loadFile(scriptPath);
+if (!code) {
+  fail("cannot read " + scriptPath);
+}
+std.evalScript(code);
+if (typeof globalThis.main !== "function") {
+  fail("main must be a function");
+}
+
+var threw = false;
+try {
+  globalThis.main({ proxies: [] });
+} catch (e) {
+  threw = String(e).indexOf("订阅没有节点") >= 0;
+}
+if (!threw) {
+  fail("empty proxies must throw");
+}
+
+var sample = {
+  proxies: [
+    { name: "node-a", type: "ss", server: "198.51.100.10", port: 8388 },
+    { name: "node-b", type: "ss", server: "198.51.100.11", port: 8388 }
+  ],
+  "proxy-groups": [
+    { name: "Auto", type: "url-test", proxies: ["node-a", "node-b"] }
+  ],
+  rules: ["MATCH,DIRECT"]
+};
+
+var res = globalThis.main(sample);
+var expectedProviders = [
+  "rk-private",
+  "rk-webrtc-guard",
+  "rk-ai",
+  "rk-reject",
+  "rk-proxy",
+  "rk-direct",
+  "rk-cn-ip"
+];
+for (var i = 0; i < expectedProviders.length; i++) {
+  if (!res["rule-providers"][expectedProviders[i]]) {
+    fail("missing provider " + expectedProviders[i]);
+  }
+}
+assertEq(res["proxy-groups"][0].name, "route-kit", "first group");
+assertEq(res["proxy-groups"][0].proxies, ["Auto", "node-a", "node-b"], "route-kit proxies");
+assertEq(res.rules, [
+  "RULE-SET,rk-private,DIRECT",
+  "RULE-SET,rk-webrtc-guard,REJECT",
+  "RULE-SET,rk-ai,route-kit",
+  "RULE-SET,rk-reject,REJECT",
+  "RULE-SET,rk-proxy,route-kit",
+  "RULE-SET,rk-direct,DIRECT",
+  "RULE-SET,rk-cn-ip,DIRECT,no-resolve",
+  "MATCH,route-kit"
+], "rules order");
+assertEq(res.sniffer.enable, true, "default sniffer enable");
+assertEq(res.sniffer["parse-pure-ip"], true, "default sniffer parse-pure-ip");
+
+var withSniffer = {
+  proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388 }],
+  sniffer: { enable: false, "parse-pure-ip": false }
+};
+var preserved = globalThis.main(withSniffer);
+assertEq(preserved.sniffer, { enable: false, "parse-pure-ip": false }, "preserve existing sniffer");
+
+std.out.puts("route-kit-mihomo.js QuickJS tests passed\n");
