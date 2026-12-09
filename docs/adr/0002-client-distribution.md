@@ -59,12 +59,12 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 | 客户端 | 版本 | 平台 | 入口文件 | 实测方式 | 结果 |
 |---|---|---|---|---|---|
-| ProjectClash | 1.0.15 | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测（P2-9 前期） |
+| ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
 | Clash Verge Rev | | | `route-kit-mihomo.js` | 待定 | 未实测 |
 | FlClash | | | `route-kit-mihomo.js` | 待定 | 未实测 |
 | Clash Party | | | `route-kit-mihomo.js` | 待定 | 未实测 |
 | Clash Nyanpasu | | | `route-kit-mihomo.js` | 待定 | 未实测 |
-| 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动 | 未实测 |
+| 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
 | Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
 | v2rayN | | Windows | dat × 2 + 路由 JSON | CI 用固定版 Xray-core 校验；Windows 实机待定 | 未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
