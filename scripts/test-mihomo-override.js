@@ -60,6 +60,25 @@ assert.deepStrictEqual(result.rules, [
   "MATCH,route-kit"
 ]);
 
+assert.deepStrictEqual(result.sniffer, {
+  enable: true,
+  "parse-pure-ip": true,
+  sniff: {
+    HTTP: { ports: [80, "8080-8880"], "override-destination": true },
+    TLS: { ports: [443, 8443] },
+    QUIC: { ports: [443, 8443] }
+  }
+});
+
+const withSniffer = {
+  proxies: [
+    { name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }
+  ],
+  sniffer: { enable: false, "parse-pure-ip": false }
+};
+const preserved = JSON.parse(JSON.stringify(sandbox.main(withSniffer, "with-sniffer")));
+assert.deepStrictEqual(preserved.sniffer, { enable: false, "parse-pure-ip": false });
+
 if (outJsonPath) {
   fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));
 }
