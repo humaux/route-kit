@@ -44,7 +44,7 @@ jobs:
       - name: Run coverage report and write job summary
         run: node scripts/coverage-report.js dist data/samples/coverage-domains.json prev-baseline/coverage-score.json coverage-score.json
       - name: Upload coverage score baseline
-        uses: actions/upload-artifact@cf430e0384624c7f2076719a9114c4902267580d # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-score
           path: coverage-score.json
