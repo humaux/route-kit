@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
 )
+
+var ErrBackupExists = errors.New("posture: backup already exists")
 
 type PosturePorts struct {
 	GeoIP  port.GeoIPClient
@@ -39,13 +42,22 @@ func PosturePlan(ctx context.Context, ports PosturePorts) (posture.Plan, port.Sy
 	return plan, state, nil
 }
 
-func PostureApply(ctx context.Context, backupPath string, ports PosturePorts) (posture.Plan, error) {
+func PostureApply(ctx context.Context, backupPath string, force bool, ports PosturePorts) (posture.Plan, error) {
 	plan, state, err := PosturePlan(ctx, ports)
 	if err != nil {
 		return posture.Plan{}, err
 	}
 	if plan.Empty() {
 		return plan, nil
+	}
+	if !force {
+		exists, err := ports.Backup.BackupExists(backupPath)
+		if err != nil {
+			return plan, fmt.Errorf("posture: backup check: %w", err)
+		}
+		if exists {
+			return plan, fmt.Errorf("%w: %s (run restore first, or pass --force to overwrite)", ErrBackupExists, backupPath)
+		}
 	}
 	if err := ports.Backup.SaveBackup(backupPath, state); err != nil {
 		return plan, fmt.Errorf("posture: backup: %w", err)

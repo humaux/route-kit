@@ -55,10 +55,10 @@ Owner 已决定：**时区按出口 IP 的位置修改，系统定位服务关�
 | 平台 | 改时区 | 关自动时区 | 定位 |
 |---|---|---|---|
 | macOS | `systemsetup -settimezone` | 必须同时关，否则系统会改回去 | 系统完整性保护下程序基本改不了：先检测，没关就打开系统设置对应页面，用户手动关掉后回读确认 |
-| Windows | `tzutil /s`，IANA 名称用 CLDR 对照表换成 Windows 名称 | 关闭自动时区服务 | 修改定位权限（需要管理员权限） |
+| Windows | `tzutil /s`，IANA 名称用 CLDR 对照表换成 Windows 名称 | 先 `sc config tzautoupdate start= disabled`，再 `sc stop`（服务已停止不算错）；恢复时 `start= demand` 后 `sc start`（已运行不算错） | 读取 ConsentStore 当前值（`doctor` 与 `posture plan` 都会显示）；修改定位权限为 `Deny`（需要管理员权限）；恢复时把备份里为开启的定位写回 `Allow` |
 | Linux | `timedatectl set-timezone` | 不适用 | 停用 geoclue |
 
-- **执行要求**：默认只出计划，加 `--apply` 才执行；需要管理员权限的步骤单独列出来请用户确认；改之前把原值写进备份；每次修改记一条日志（改了什么、原值是什么）；`doctor` 检查时区和当前出口对不对得上。
+- **执行要求**：默认只出计划，加 `--apply` 才执行；需要管理员权限的步骤单独列出来请用户确认；改之前把原值写进备份；备份默认位置是 `<用户配置目录>/route-kit/posture-backup.json`（`apply` 与 `restore` 相同，`--backup` 可指定其它路径），输出里打印实际路径；备份文件已存在时 `apply` 直接报错退出，需先 `restore` 或加 `--force` 才覆盖；每次修改记一条日志（改了什么、原值是什么）；`doctor` 检查时区和当前出口对不对得上。
 - 节点切换后自动跟着改（`watch`）放到后续版本，单独写 ADR。
 
 ### 2.4 语言：Go

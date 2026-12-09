@@ -2,6 +2,7 @@ package windows
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -67,9 +68,11 @@ func TestApplyAndRestoreWithCLDRMap(t *testing.T) {
 	}
 	want := []string{
 		"sc config tzautoupdate start= disabled",
+		"sc stop tzautoupdate",
 		"tzutil /s Pacific Standard Time",
 		"tzutil /s China Standard Time",
 		"sc config tzautoupdate start= demand",
+		"sc start tzautoupdate",
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("got %d calls (%v), want %d", len(calls), calls, len(want))
@@ -78,5 +81,80 @@ func TestApplyAndRestoreWithCLDRMap(t *testing.T) {
 		if calls[i] != want[i] {
 			t.Fatalf("call[%d] = %q, want %q", i, calls[i], want[i])
 		}
+	}
+}
+
+func TestDisableAutoTimezoneToleratesStoppedService(t *testing.T) {
+	a := &Adapter{
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if name == "sc" && len(args) > 0 && args[0] == "stop" {
+				return []byte("[SC] ControlService FAILED 1062:\r\n\r\nThe service has not been started."), errors.New("exit status 1062")
+			}
+			return nil, nil
+		},
+	}
+	if err := a.ApplyStep(context.Background(), posture.Step{Kind: posture.StepDisableAutoTimezone}); err != nil {
+		t.Fatalf("already-stopped service must not be an error: %v", err)
+	}
+}
+
+func TestRestoreToleratesRunningService(t *testing.T) {
+	a := &Adapter{
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if name == "sc" && len(args) > 0 && args[0] == "start" {
+				return []byte("[SC] StartService FAILED 1056:"), errors.New("exit status 1056")
+			}
+			return nil, nil
+		},
+	}
+	if err := a.Restore(context.Background(), port.SystemState{AutoTimezone: true}); err != nil {
+		t.Fatalf("already-running service must not be an error: %v", err)
+	}
+}
+
+func TestObserveReadsLocationConsent(t *testing.T) {
+	cases := []struct {
+		name      string
+		output    string
+		wantOn    bool
+		wantKnown bool
+	}{
+		{name: "allow", output: "    Value    REG_SZ    Allow", wantOn: true, wantKnown: true},
+		{name: "deny", output: "    Value    REG_SZ    Deny", wantOn: false, wantKnown: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Adapter{
+				Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+					if name == "reg" {
+						return []byte(tc.output), nil
+					}
+					return []byte("Tokyo Standard Time"), nil
+				},
+			}
+			got, err := a.Observe(context.Background())
+			if err != nil {
+				t.Fatalf("Observe: %v", err)
+			}
+			if got.LocationServices != tc.wantOn || got.LocationKnown != tc.wantKnown {
+				t.Fatalf("location = on:%v known:%v, want on:%v known:%v", got.LocationServices, got.LocationKnown, tc.wantOn, tc.wantKnown)
+			}
+		})
+	}
+}
+
+func TestRestoreWritesLocationAllowBack(t *testing.T) {
+	var calls []string
+	a := &Adapter{
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			return nil, nil
+		},
+	}
+	if err := a.Restore(context.Background(), port.SystemState{LocationServices: true, LocationKnown: true}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "reg add ") || !strings.HasSuffix(calls[0], "/d Allow /f") {
+		t.Fatalf("restore calls = %v, want one reg add ... /d Allow /f", calls)
 	}
 }
