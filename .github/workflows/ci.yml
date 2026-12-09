@@ -231,7 +231,10 @@ jobs:
           PY
           ./mihomo -t -d . -f override-test.yaml > /dev/null
           echo "mihomo -t validated override script output"
-          rm -f route-kit-mihomo.js override-out.json override-test.yaml
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-shadowrocket.conf.tmpl > route-kit-shadowrocket.conf
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-surge.sgmodule.tmpl > route-kit-surge.sgmodule
+          node scripts/test-single-file-configs.js route-kit-shadowrocket.conf route-kit-surge.sgmodule dist
+          rm -f route-kit-mihomo.js override-out.json override-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail

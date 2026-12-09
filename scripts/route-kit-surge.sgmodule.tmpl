@@ -1,0 +1,11 @@
+#!name=route-kit __TAG__
+#!desc=route-kit routing rules (private -> webrtc-guard -> ai -> reject -> proxy -> direct -> cn-ip)
+
+[Rule]
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-private.txt,DIRECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-webrtc-guard.list,REJECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-ai.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-reject.txt,REJECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-proxy.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-direct.txt,DIRECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-cn-ip.list,DIRECT,no-resolve
