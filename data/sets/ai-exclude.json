@@ -29,5 +29,7 @@
   {"domain":"yiyan.baidu.com","scope":"any","reason":"CN AI service must stay direct"},
   {"domain":"baidu.com","scope":"any","reason":"CN search broad domain"},
   {"domain":"qwen.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
-  {"domain":"qwenlm.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"}
+  {"domain":"qwenlm.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain": "datadoghq.com", "scope": "suffix", "reason": "shared Datadog telemetry broad suffix; only exact browser-intake hosts belong in ai (R6-3)"},
+  {"domain": "datadoghq.eu", "scope": "suffix", "reason": "shared Datadog telemetry broad suffix; only exact browser-intake hosts belong in ai (R6-3)"}
 ]

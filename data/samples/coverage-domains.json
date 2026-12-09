@@ -122,5 +122,12 @@
   {"group":"private","host":"router.local","action":"DIRECT"},
   {"group":"private","host":"printer.lan","action":"DIRECT"},
   {"group":"private","host":"nas.home.arpa","action":"DIRECT"},
-  {"group":"private","host":"server.internal","action":"DIRECT"}
+  {"group":"private","host":"server.internal","action":"DIRECT"},
+  {"group": "ai", "host": "browser-intake-datadoghq.com", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-us3-datadoghq.com", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-us5-datadoghq.com", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-ap1-datadoghq.com", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-ap2-datadoghq.com", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-datadoghq.eu", "action": "PROXY"},
+  {"group": "ai", "host": "browser-intake-ddog-gov.com", "action": "PROXY"}
 ]
