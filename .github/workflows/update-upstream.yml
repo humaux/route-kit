@@ -63,6 +63,21 @@ jobs:
           fi
           gh run watch "${run_id}" --exit-status
           gh pr merge "${branch}" --squash --delete-branch --match-head-commit "${sha}"
+          # Pushes made with GITHUB_TOKEN do not start workflows, so verify main explicitly.
+          main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)"
+          gh workflow run ci.yml --ref main
+          main_run=""
+          for _ in $(seq 1 60); do
+            main_run="$(gh run list --workflow ci.yml --branch main --event workflow_dispatch --limit 10 \
+              --json databaseId,headSha --jq ".[] | select(.headSha == \"${main_sha}\") | .databaseId" | head -n 1)"
+            if [ -n "${main_run}" ]; then break; fi
+            sleep 10
+          done
+          if [ -z "${main_run}" ]; then
+            echo "::error::post-merge CI run for ${main_sha} did not appear"
+            exit 1
+          fi
+          gh run watch "${main_run}" --exit-status
       - name: Fail the run if an upstream is stale
         if: steps.pin.outputs.stale == 'true'
         run: |
