@@ -37,6 +37,10 @@ type Emitter interface {
 	Emit(setID string, rules []routing.Rule) []EmitOutput
 }
 
+type BundleEmitter interface {
+	EmitBundle(rulesBySet map[string][]routing.Rule) ([]EmitOutput, error)
+}
+
 type LockReader interface {
 	ReadLock(path string) (Lock, error)
 }
