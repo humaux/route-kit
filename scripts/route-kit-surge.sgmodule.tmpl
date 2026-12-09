@@ -1,11 +1,14 @@
 #!name=route-kit __TAG__
 #!desc=route-kit routing rules (private -> webrtc-guard -> ai -> reject -> proxy -> direct -> cn-ip)
+#!arguments=proxy
+#!arguments-desc=proxy: 你配置里已有的代理策略组或策略名（例如 代理、Proxy），AI 与代理流量走它
 
 [Rule]
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-private.txt,DIRECT
 RULE-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-webrtc-guard.list,REJECT
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-ai.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-ai.txt,{{{proxy}}}
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-reject.txt,REJECT
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-proxy.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-proxy.txt,{{{proxy}}}
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-direct.txt,DIRECT
 RULE-SET,https://github.com/humaux/route-kit/releases/download/__TAG__/surge-cn-ip.list,DIRECT,no-resolve
+</contents>

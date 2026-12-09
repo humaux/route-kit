@@ -41,4 +41,16 @@ function checkFile(filePath, wantFinalCount) {
 
 checkFile(confPath, 1);
 checkFile(sgmodulePath, 0);
+
+const sgText = fs.readFileSync(sgmodulePath, "utf8");
+assert.ok(sgText.split(/\r?\n/).includes("#!arguments=proxy"), sgmodulePath + " must declare #!arguments=proxy");
+const sgPolicies = sgText
+  .split(/\r?\n/)
+  .filter((l) => l.startsWith("DOMAIN-SET,") || l.startsWith("RULE-SET,"))
+  .map((l) => l.split(",")[2]);
+const allowedSgPolicies = ["DIRECT", "REJECT", "{{{proxy}}}"];
+for (const policy of sgPolicies) {
+  assert.ok(allowedSgPolicies.includes(policy), sgmodulePath + " uses policy " + policy + " which a Surge module cannot assume");
+}
+assert.ok(sgPolicies.includes("{{{proxy}}}"), sgmodulePath + " must route through the {{{proxy}}} argument");
 console.log("Shadowrocket .conf and Surge .sgmodule static checks passed");
