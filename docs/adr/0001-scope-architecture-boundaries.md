@@ -106,7 +106,7 @@ route-kit/
 | 层 | 手段 | 拦住什么 |
 |---|---|---|
 | 1 结构 | `internal/` 编译期隔离；`Action` / `Format` 用常量枚举 + `exhaustive` 检查 | 外部误用、新增类型时漏处理 |
-| 2 依赖方向 | `depguard`：`internal/domain` 禁止引用 `net`、`os`、`os/exec`、`internal/adapter` | 核心逻辑偷偷碰网络或系统 |
+| 2 依赖方向 | `depguard`：`internal/domain` 禁止引用 `net`（例外放行 `net/netip`）、`os`、`syscall`、`internal/app`、`internal/adapter` | 核心逻辑偷偷碰网络或系统 |
 | 3 行为 | `verify` 首条命中样本表；domain 层表驱动测试 | 规则顺序回退，例如 statsig 被拦 |
 | 4 产物 | 固定版本的 mihomo / sing-box 解析产物；`govulncheck`；`gitleaks`；许可证检查 | 产物坏掉、依赖漏洞、密钥泄漏 |
 | 5 文字 | `AGENTS.md`、ADR | 只写上面几层覆盖不到的地方 |
@@ -121,7 +121,7 @@ route-kit/
 
 ### 2.8 许可证
 
-整个仓库用 **GPL-3.0-or-later**。原因：上游数据（Loyalsoldier）是 GPL-3.0；直接引用的 mihomo / sing-box 库也是 GPL 系（具体条款和 sing-box 的附加条款，引入前核对）。`NOTICE.md` 列出每个上游来源及其许可证。
+整个仓库用 **GPL-3.0-or-later**。原因：上游数据（Loyalsoldier）是 GPL-3.0；项目不引用 mihomo / sing-box 的 Go 库，只在 CI 里运行它们的官方发布程序（见 §2.4 的 2026-12-09 变更）。`NOTICE.md` 列出每个上游来源及其许可证。
 
 ### 2.9 隐私与密钥
 
@@ -142,7 +142,7 @@ route-kit/
 - 时区、定位的修改有计划、有备份、能一条命令恢复
 
 **代价**
-- 依赖 mihomo / sing-box 的内部接口，它们不保证接口稳定：要固定版本，升级前跑回归测试
+- 依赖 mihomo / sing-box 官方 CLI 的命令行参数（`convert-ruleset`、`rule-set compile`），升级 `MIHOMO_TAG` / `SINGBOX_TAG` 前要先在 PR 里跑 `native` 任务
 - 要维护三个平台的执行适配器，macOS 定位只能做到“检测 + 引导用户手动关”
 - 整个项目必须用 GPL-3.0，会限制以后做闭源商业版
 

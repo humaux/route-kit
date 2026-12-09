@@ -2,23 +2,32 @@ package app
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
 )
 
 type DoctorConfig struct {
-	Raw        bool
-	SystemZone string
-	DNSHost    string
-	Verify     *VerifyConfig
+	Raw           bool
+	SystemZone    string
+	DNSHost       string
+	StunEndpoints []string
+	Verify        *VerifyConfig
 }
 
 type DoctorPorts struct {
 	GeoIP    port.GeoIPClient
 	Mihomo   port.MihomoClient
 	NetProbe port.NetProbe
+	Stun     port.StunProbe
+	Location port.LocationReader
 	Verify   VerifyPorts
+}
+
+type WebRTCReport struct {
+	Status     string               `json:"status"`
+	Candidates []port.StunCandidate `json:"candidates"`
 }
 
 type DoctorReport struct {
@@ -30,6 +39,8 @@ type DoctorReport struct {
 	Mihomo            port.MihomoStatus        `json:"mihomo"`
 	DNS               *port.DNSCheck           `json:"dns,omitempty"`
 	IPv6              *port.IPv6Check          `json:"ipv6,omitempty"`
+	WebRTC            *WebRTCReport            `json:"webrtc,omitempty"`
+	Location          *port.LocationStatus     `json:"location,omitempty"`
 	FirstMatchChecked bool                     `json:"first_match_checked,omitempty"`
 	FirstMatchPass    bool                     `json:"first_match_pass,omitempty"`
 	FirstMatchFails   int                      `json:"first_match_fails,omitempty"`
@@ -39,6 +50,7 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 	report := DoctorReport{
 		SystemTimezone: cfg.SystemZone,
 	}
+	egressIPs := make(map[string]struct{})
 	if ports.GeoIP != nil {
 		obs, err := ports.GeoIP.Lookup(ctx)
 		if err != nil {
@@ -48,6 +60,9 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			redacted := make([]port.EgressObservation, 0, len(obs))
 			for _, o := range obs {
 				zones = append(zones, o.Timezone)
+				if o.IP != "" {
+					egressIPs[o.IP] = struct{}{}
+				}
 				if !cfg.Raw {
 					o.IP = ""
 				}
@@ -89,6 +104,14 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		}
 		report.IPv6 = &v6Res
 	}
+	if ports.Stun != nil {
+		rawCandidates := ports.Stun.Probe(ctx, cfg.StunEndpoints)
+		report.WebRTC = evaluateWebRTC(rawCandidates, egressIPs, cfg.Raw)
+	}
+	if ports.Location != nil {
+		loc := ports.Location.ReadLocation(ctx)
+		report.Location = &loc
+	}
 	if cfg.Verify != nil {
 		mismatches, err := Verify(*cfg.Verify, ports.Verify)
 		if err == nil {
@@ -98,4 +121,37 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		}
 	}
 	return report, nil
+}
+
+func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[string]struct{}, keepRaw bool) *WebRTCReport {
+	out := make([]port.StunCandidate, 0, len(raw))
+	mappedCount := 0
+	possibleLeak := false
+	for _, c := range raw {
+		if c.IP != "" {
+			if addr, err := netip.ParseAddr(c.IP); err == nil {
+				mappedCount++
+				isPublic := addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast()
+				if isPublic && len(egressIPs) > 0 {
+					if _, ok := egressIPs[c.IP]; !ok {
+						possibleLeak = true
+					}
+				}
+			}
+		}
+		if !keepRaw {
+			c.IP = ""
+		}
+		out = append(out, c)
+	}
+	status := "blocked_or_unknown"
+	if possibleLeak {
+		status = "possible_leak"
+	} else if mappedCount > 0 && len(egressIPs) > 0 {
+		status = "aligned"
+	}
+	return &WebRTCReport{
+		Status:     status,
+		Candidates: out,
+	}
 }

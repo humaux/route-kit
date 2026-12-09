@@ -110,7 +110,7 @@ The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 
 - `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --out dist` fetches the pinned upstreams and writes all client formats.
 - `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --samples data/samples/first-match.json` checks the first-match regression table.
-- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment (redacted to prefix by default) and Mihomo controller status.
+- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default).
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
@@ -131,7 +131,7 @@ Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go bui
 route-kit 提供三样东西：
 
 1. **规则**：`private`、`ai`、`reject`、`proxy`、`direct`、`cn-ip`、`webrtc-guard`，按首条命中顺序校验后发布（`ai` 排在 `reject` 前）。
-2. **doctor**：只读体检，检查双源出口位置/时区一致性（默认脱敏为前缀）与 Mihomo 控制器状态。
+2. **doctor**：只读体检，检查双源出口位置/时区一致性、DNS fake-ip、IPv6 接管、WebRTC STUN 泄露候选、系统定位状态与 Mihomo 控制器状态（默认脱敏为前缀）。
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
 
 使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。
