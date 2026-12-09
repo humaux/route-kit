@@ -1,6 +1,6 @@
 # ADR-0002：客户端分发方式（单文件入口）
 
-- 状态：草案（Proposed，2026-12-09），待 Owner 确认后改为“已接受”
+- 状态：已接受（Accepted，2026-12-09）
 - 日期：2026-12-09
 - 决策人：Owner（luogangan7-lgtm）
 - 关联：ADR-0001 §2.1、§2.2；`docs/adr/0001-scope-architecture-boundaries.md`
