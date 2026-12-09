@@ -1,0 +1,51 @@
+name: coverage-report
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "data/samples/coverage-domains.json"
+      - "scripts/coverage-report.js"
+      - ".github/workflows/coverage-report.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build current route-kit rules
+        run: |
+          EXTRA_ARGS=""
+          if [ -f data/sets/reject-extra.json ]; then
+            EXTRA_ARGS="--reject-extra data/sets/reject-extra.json"
+          fi
+          go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json ${EXTRA_ARGS} --out dist
+      - name: Fetch previous coverage baseline (best-effort)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p prev-baseline
+          RUN_ID=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow coverage-report.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // ""' || true)
+          if [ -n "${RUN_ID}" ]; then
+            gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name coverage-score --dir prev-baseline || true
+          fi
+      - name: Run coverage report and write job summary
+        run: node scripts/coverage-report.js dist data/samples/coverage-domains.json prev-baseline/coverage-score.json coverage-score.json
+      - name: Upload coverage score baseline
+        uses: actions/upload-artifact@cf430e0384624c7f2076719a9114c4902267580d # v7.0.2
+        with:
+          name: coverage-score
+          path: coverage-score.json
+          retention-days: 90
