@@ -155,13 +155,21 @@ jobs:
             echo "::error::tag ${TAG} already exists; released tags are immutable"
             exit 1
           fi
+      - name: Render release notes
+        run: |
+          set -euo pipefail
+          sed "s/__TAG__/${TAG}/g" .github/release-notes.md > release-notes.md
+          if grep -qE '__TAG__|<tag>' release-notes.md; then
+            echo "::error::release-notes.md still contains unreplaced tag placeholder"
+            exit 1
+          fi
       - name: Create the release from the built commit
         run: |
           set -euo pipefail
           gh release create "${TAG}" release/* \
             --target "${GITHUB_SHA}" \
             --title "route-kit ${TAG}" \
-            --generate-notes
+            --notes-file release-notes.md
       - name: Verify the release is immutable
         run: |
           set -euo pipefail
