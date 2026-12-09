@@ -149,7 +149,14 @@ route-kit/
 ## 4. 待确认（实现前逐条核实）
 
 1. ~~mihomo / sing-box 编码 `.mrs` / `.srs` 的具体包路径和许可证条款~~ 已解决（2026-12-09）：改为 CI 中运行官方发布二进制，go.mod 保持无外部依赖。
-2. Owner 当前 macOS 版本下：`systemsetup` 改时区是否需要关闭自动时区、自动时区开关写在哪里、定位开关能否用程序读取状态
+2. Owner 当前 macOS 版本下：`systemsetup` 改时区是否需要关闭自动时区、自动时区开关写在哪里、定位开关能否用程序读取状态。
+
+   部分已实测（2026-12-09，macOS 27.2.1 build 26B131，只做读取，未修改任何设置）：
+   - `systemsetup` 读取和修改都需要管理员权限，非管理员运行直接退出（`You need administrator access`）。doctor 不能用 `systemsetup` 读时区，改用 `/etc/localtime` 符号链接（当前指向 `America/Los_Angeles`）。
+   - 自动时区开关可非特权读取：`/Library/Preferences/com.apple.timezone.auto` 的 `Active`，实测为 `0`（关）。
+   - 定位服务状态不可非特权读取：`/var/db/locationd` 返回 Permission denied。doctor 只能报告“未知”，修改定位须引导用户到系统设置手动关闭。
+   - SIP 为开启（`csrutil status`）。
+   - 未验证：`systemsetup -settimezone` 在自动时区开启时是否会被系统改回；需要管理员权限，属于会改系统的操作，待 Owner 批准后再实测。
 3. 出口位置查询选哪两个来源（在线接口 + 本地 GeoLite2？），GeoLite2 的许可证要求用户自己下载
 
 ## 5. 被否决的方案
