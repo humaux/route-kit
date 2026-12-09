@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pin every upstream in upstream.lock to the head of its branch and record the
-# sha256 of the file at that commit. Exits 1 if any upstream has not changed in
-# 14 days (docs/adr/0001-scope-architecture-boundaries.md, section 2.7).
+# sha256 of the file at that commit. An upstream that has not changed in 14 days
+# is reported as stale (GITHUB_OUTPUT stale=true) but does not block the pin;
+# the workflow turns that into a red run (docs/adr/0001-scope-architecture-boundaries.md, section 2.7).
 set -euo pipefail
 
 lock="${1:-upstream.lock}"
@@ -56,5 +57,5 @@ done
 cp "${work}/lock.json" "${lock}"
 
 if [ "${stale}" -ne 0 ]; then
-  exit 1
+  echo "stale=true" >> "${GITHUB_OUTPUT:-/dev/null}"
 fi

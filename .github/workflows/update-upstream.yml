@@ -25,9 +25,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true
-      - name: Pin upstream sources to their branch heads
+      - id: pin
+        name: Pin upstream sources to their branch heads
         run: bash scripts/update-upstream.sh upstream.lock
       - name: Open a PR, run CI on it, and merge when green
+        if: steps.pin.outcome == 'success'
         run: |
           set -euo pipefail
           if git diff --quiet -- upstream.lock; then
@@ -61,3 +63,8 @@ jobs:
           fi
           gh run watch "${run_id}" --exit-status
           gh pr merge "${branch}" --squash --delete-branch --match-head-commit "${sha}"
+      - name: Fail the run if an upstream is stale
+        if: steps.pin.outputs.stale == 'true'
+        run: |
+          echo "::error::at least one upstream has not changed in 14 days; see the pin step"
+          exit 1
