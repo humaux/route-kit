@@ -188,7 +188,9 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail
-          (cd dist && find . -type f | sort | xargs sha256sum) > dist/SHA256SUMS
+          (cd dist && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum) > SHA256SUMS.tmp
+          mv SHA256SUMS.tmp dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS > /dev/null)
           cat dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
