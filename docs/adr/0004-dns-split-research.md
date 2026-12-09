@@ -2,7 +2,7 @@
 
 关联：ADR-0002（客户端分发方式）、第六轮清单 R6-9、覆写脚本 `scripts/route-kit-mihomo.js.tmpl`。
 
-状态：**调研，未改代码**。覆写脚本当前不修改 `dns` 段。是否改动需 Owner 批准（见第 4 节）。
+状态：**A 已批准；B 进入第 1 步（仅 CI 验证）；C 否决**。覆写脚本 `scripts/route-kit-mihomo.js.tmpl` 仍未修改。
 
 ## 结论
 
@@ -41,14 +41,14 @@
 
 **建议**：先做 A（写清订阅 DNS 的责任归属），并在 Owner 实测 `route-evidence` 后再决定是否做 B。C 暂不做。
 
-## 4. 决策与待确认
+## 4. 决策与实施步骤（Owner 2026-12-09 决定）
 
-- **需要 Owner 决定**：采用 A 还是 B。B 会修改 `dns` 段，属于覆写脚本的行为变更，必须先批准。
-- **在 B 被批准之前必须完成的验证**：
-  1. 在 CI 的 `mihomo -t` 中验证 `nameserver-policy` 使用 `rule-set:` 键能通过解析。
-  2. 在 ProjectClash 中验证 DoH 域名能通过 `proxy-server-nameserver` 解析，且 AI 域名走 `route-kit-ai`。
-  3. 记录 `fake-ip` 与 `redir-host` 下 AI 域名查询的实际去向（抓包或日志）。
-- **不做**：不引入新的 DNS 服务器地址；不修改订阅的 `dns` 段，除非 Owner 明确批准。
+- **方案 A：已批准**。当前维持订阅原有 DNS 配置，不修改覆写脚本。
+- **方案 C（`respect-rules`）：否决**，不做。
+- **方案 B：采用 `nameserver-policy` + `#<group>` 后缀**（不使用 `respect-rules`）：
+  - 条目：`'rule-set:rk-ai': 'https://1.1.1.1/dns-query#route-kit-ai'`（Mihomo 支持在 nameserver URL 后用 `#<group>` 指定代理组，见 Meta-Docs `docs/config/dns/index.md`）。
+  - **第 1 步（仅 CI）**：在 `.github/workflows/ci.yml` 中增加测试配置，用 `mihomo -t` 验证 `nameserver-policy` 的 `rule-set:rk-ai`（配合 `.mrs` provider）和 `#route-kit-ai` 后缀都能加载。**第 1 步变绿且 Owner 批准前，不改覆写脚本。**
+  - **第 2 步（待第 1 步通过且 Owner 批准后实施）**：修改 `scripts/route-kit-mihomo.js.tmpl`，仅在 `dns.enable === true` 时追加，合并进已有的 `nameserver-policy`（不覆盖已有键），没有 `dns` 段的配置保持不动。
 
 ## 来源
 
