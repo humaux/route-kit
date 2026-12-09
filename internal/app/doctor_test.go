@@ -81,3 +81,38 @@ func TestDoctorConflictAndUnreachableMihomo(t *testing.T) {
 		t.Fatalf("expected unreachable mihomo")
 	}
 }
+
+type fakeNetProbe struct {
+	dns port.DNSCheck
+	v6  port.IPv6Check
+}
+
+func (f fakeNetProbe) CheckDNS(_ context.Context, _ string) port.DNSCheck { return f.dns }
+func (f fakeNetProbe) CheckIPv6(_ context.Context) port.IPv6Check         { return f.v6 }
+
+func TestDoctorNetProbeRedaction(t *testing.T) {
+	ports := DoctorPorts{
+		NetProbe: fakeNetProbe{
+			dns: port.DNSCheck{Host: "example.com", Addresses: []string{"198.51.100.5"}, FakeIP: false},
+			v6:  port.IPv6Check{Reachable: true, IP: "2001:db8:abcd:1234::1", Prefix: "2001:db8:abcd::/48"},
+		},
+	}
+	rep, err := Doctor(context.Background(), DoctorConfig{Raw: false, DNSHost: "example.com"}, ports)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if rep.DNS == nil || len(rep.DNS.Addresses) != 0 {
+		t.Fatalf("expected non-fake-ip DNS addresses redacted, got %+v", rep.DNS)
+	}
+	if rep.IPv6 == nil || rep.IPv6.IP != "" || rep.IPv6.Prefix != "2001:db8:abcd::/48" {
+		t.Fatalf("expected redacted IPv6 prefix only, got %+v", rep.IPv6)
+	}
+
+	rawRep, err := Doctor(context.Background(), DoctorConfig{Raw: true, DNSHost: "example.com"}, ports)
+	if err != nil {
+		t.Fatalf("Doctor raw: %v", err)
+	}
+	if len(rawRep.DNS.Addresses) != 1 || rawRep.IPv6.IP != "2001:db8:abcd:1234::1" {
+		t.Fatalf("expected raw values preserved, got dns=%+v v6=%+v", rawRep.DNS, rawRep.IPv6)
+	}
+}

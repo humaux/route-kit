@@ -99,3 +99,22 @@ type BackupStore interface {
 	SaveBackup(path string, state SystemState) error
 	LoadBackup(path string) (SystemState, error)
 }
+
+type DNSCheck struct {
+	Host      string   `json:"host"`
+	Addresses []string `json:"addresses,omitempty"`
+	FakeIP    bool     `json:"fake_ip"`
+	Error     string   `json:"error,omitempty"`
+}
+
+type IPv6Check struct {
+	Reachable bool   `json:"reachable"`
+	IP        string `json:"ip,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+type NetProbe interface {
+	CheckDNS(ctx context.Context, host string) DNSCheck
+	CheckIPv6(ctx context.Context) IPv6Check
+}

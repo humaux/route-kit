@@ -10,20 +10,29 @@ import (
 type DoctorConfig struct {
 	Raw        bool
 	SystemZone string
+	DNSHost    string
+	Verify     *VerifyConfig
 }
 
 type DoctorPorts struct {
-	GeoIP  port.GeoIPClient
-	Mihomo port.MihomoClient
+	GeoIP    port.GeoIPClient
+	Mihomo   port.MihomoClient
+	NetProbe port.NetProbe
+	Verify   VerifyPorts
 }
 
 type DoctorReport struct {
-	Egress           []port.EgressObservation `json:"egress"`
-	SystemTimezone   string                   `json:"system_timezone"`
-	EgressTimezone   string                   `json:"egress_timezone,omitempty"`
-	TimezoneAligned  bool                     `json:"timezone_aligned"`
-	TimezoneConflict string                   `json:"timezone_conflict,omitempty"`
-	Mihomo           port.MihomoStatus        `json:"mihomo"`
+	Egress            []port.EgressObservation `json:"egress"`
+	SystemTimezone    string                   `json:"system_timezone"`
+	EgressTimezone    string                   `json:"egress_timezone,omitempty"`
+	TimezoneAligned   bool                     `json:"timezone_aligned"`
+	TimezoneConflict  string                   `json:"timezone_conflict,omitempty"`
+	Mihomo            port.MihomoStatus        `json:"mihomo"`
+	DNS               *port.DNSCheck           `json:"dns,omitempty"`
+	IPv6              *port.IPv6Check          `json:"ipv6,omitempty"`
+	FirstMatchChecked bool                     `json:"first_match_checked,omitempty"`
+	FirstMatchPass    bool                     `json:"first_match_pass,omitempty"`
+	FirstMatchFails   int                      `json:"first_match_fails,omitempty"`
 }
 
 func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorReport, error) {
@@ -61,6 +70,31 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		status, err := ports.Mihomo.Inspect(ctx)
 		if err == nil {
 			report.Mihomo = status
+		}
+	}
+	if ports.NetProbe != nil {
+		dnsHost := cfg.DNSHost
+		if dnsHost == "" {
+			dnsHost = "statsig.anthropic.com"
+		}
+		dnsRes := ports.NetProbe.CheckDNS(ctx, dnsHost)
+		if !cfg.Raw && !dnsRes.FakeIP {
+			dnsRes.Addresses = nil
+		}
+		report.DNS = &dnsRes
+
+		v6Res := ports.NetProbe.CheckIPv6(ctx)
+		if !cfg.Raw {
+			v6Res.IP = ""
+		}
+		report.IPv6 = &v6Res
+	}
+	if cfg.Verify != nil {
+		mismatches, err := Verify(*cfg.Verify, ports.Verify)
+		if err == nil {
+			report.FirstMatchChecked = true
+			report.FirstMatchFails = len(mismatches)
+			report.FirstMatchPass = len(mismatches) == 0
 		}
 	}
 	return report, nil
