@@ -65,8 +65,8 @@ func TestRoutingOrderMatchesDomainOrder(t *testing.T) {
 	if items[2]["domain"].([]any)[0] != "keyword:stun" {
 		t.Fatalf("webrtc keyword item = %v", items[2]["domain"])
 	}
-	if items[8]["port"] != "0-65535" {
-		t.Fatalf("final item = %v", items[8])
+	if items[len(items)-1]["port"] != "0-65535" {
+		t.Fatalf("final item = %v", items[len(items)-1])
 	}
 }
 
