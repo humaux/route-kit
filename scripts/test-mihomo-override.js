@@ -26,7 +26,7 @@ const sample = {
   rules: ["MATCH,DIRECT"]
 };
 
-const result = sandbox.main(sample, "test-profile");
+const result = JSON.parse(JSON.stringify(sandbox.main(sample, "test-profile")));
 const expectedProviders = [
   "rk-private",
   "rk-webrtc-guard",
