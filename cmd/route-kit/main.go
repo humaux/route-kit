@@ -13,6 +13,7 @@ import (
 	"github.com/humaux/route-kit/internal/adapter/emit/multi"
 	"github.com/humaux/route-kit/internal/adapter/emit/singbox"
 	"github.com/humaux/route-kit/internal/adapter/emit/surge"
+	"github.com/humaux/route-kit/internal/adapter/emit/v2dat"
 	"github.com/humaux/route-kit/internal/adapter/fs"
 	"github.com/humaux/route-kit/internal/adapter/geoip"
 	"github.com/humaux/route-kit/internal/adapter/mihomoapi"
@@ -86,6 +87,7 @@ func runBuild(args []string) {
 			surge.NewEmitter(),
 			singbox.NewEmitter(),
 		),
+		Bundle:   v2dat.NewBundle(),
 		Sink:     a,
 		Manifest: a,
 	}
