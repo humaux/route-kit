@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,21 +86,6 @@ func (rt *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return http.DefaultTransport.RoundTrip(req2)
 }
 
-type redirectTransport struct {
-	target string
-}
-
-func (r redirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	u, err := url.Parse(r.target)
-	if err != nil {
-		return nil, err
-	}
-	req = req.Clone(req.Context())
-	req.URL.Scheme = u.Scheme
-	req.URL.Host = u.Host
-	return http.DefaultTransport.RoundTrip(req)
-}
-
 func TestFetchTimesOutOnSilentServer(t *testing.T) {
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
@@ -111,7 +95,7 @@ func TestFetchTimesOutOnSilentServer(t *testing.T) {
 	defer close(block)
 
 	f := newWithTimeout(200 * time.Millisecond)
-	f.Client.Transport = redirectTransport{target: srv.URL}
+	f.Client.Transport = &redirectTransport{base: srv.URL}
 	_, err := f.Fetch(port.LockEntry{ID: "reject", Repo: "r", Commit: "c", Path: "p", SHA256: "x"})
 	if err == nil {
 		t.Fatal("Fetch against a silent server returned no error")
