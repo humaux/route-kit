@@ -2,71 +2,81 @@ function main(config, profileName) {
   if (!config || !Array.isArray(config.proxies) || config.proxies.length === 0) {
     throw new Error("订阅没有节点");
   }
-  const base = "https://github.com/humaux/route-kit/releases/download/__TAG__";
-  const providers = Object.assign({}, config["rule-providers"] || {}, {
-    "rk-private": {
-      type: "http",
-      behavior: "domain",
-      format: "mrs",
-      url: base + "/mihomo-private.mrs",
-      interval: 86400
-    },
-    "rk-webrtc-guard": {
-      type: "http",
-      behavior: "classical",
-      format: "text",
-      url: base + "/mihomo-webrtc-guard.list",
-      interval: 86400
-    },
-    "rk-ai": {
-      type: "http",
-      behavior: "domain",
-      format: "mrs",
-      url: base + "/mihomo-ai.mrs",
-      interval: 86400
-    },
-    "rk-reject": {
-      type: "http",
-      behavior: "domain",
-      format: "mrs",
-      url: base + "/mihomo-reject.mrs",
-      interval: 86400
-    },
-    "rk-proxy": {
-      type: "http",
-      behavior: "domain",
-      format: "mrs",
-      url: base + "/mihomo-proxy.mrs",
-      interval: 86400
-    },
-    "rk-direct": {
-      type: "http",
-      behavior: "domain",
-      format: "mrs",
-      url: base + "/mihomo-direct.mrs",
-      interval: 86400
-    },
-    "rk-cn-ip": {
-      type: "http",
-      behavior: "ipcidr",
-      format: "mrs",
-      url: base + "/mihomo-cn-ip.mrs",
-      interval: 86400
+  var base = "https://github.com/humaux/route-kit/releases/download/__TAG__";
+  var providers = {};
+  var existingProviders = config["rule-providers"];
+  if (existingProviders && typeof existingProviders === "object") {
+    for (var key in existingProviders) {
+      if (Object.prototype.hasOwnProperty.call(existingProviders, key)) {
+        providers[key] = existingProviders[key];
+      }
     }
-  });
+  }
+  providers["rk-private"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-private.mrs",
+    interval: 86400
+  };
+  providers["rk-webrtc-guard"] = {
+    type: "http",
+    behavior: "classical",
+    format: "text",
+    url: base + "/mihomo-webrtc-guard.list",
+    interval: 86400
+  };
+  providers["rk-ai"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-ai.mrs",
+    interval: 86400
+  };
+  providers["rk-reject"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-reject.mrs",
+    interval: 86400
+  };
+  providers["rk-proxy"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-proxy.mrs",
+    interval: 86400
+  };
+  providers["rk-direct"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-direct.mrs",
+    interval: 86400
+  };
+  providers["rk-cn-ip"] = {
+    type: "http",
+    behavior: "ipcidr",
+    format: "mrs",
+    url: base + "/mihomo-cn-ip.mrs",
+    interval: 86400
+  };
 
-  const existingGroups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
-  const members = [];
-  const seen = new Set();
-  for (const g of existingGroups) {
-    if (g && typeof g.name === "string" && g.name !== "" && g.name !== "route-kit" && !seen.has(g.name)) {
-      seen.add(g.name);
+  var existingGroups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
+  var members = [];
+  var seen = {};
+  var i;
+  for (i = 0; i < existingGroups.length; i++) {
+    var g = existingGroups[i];
+    if (g && typeof g.name === "string" && g.name !== "" && g.name !== "route-kit" && !seen[g.name]) {
+      seen[g.name] = true;
       members.push(g.name);
     }
   }
-  for (const p of config.proxies) {
-    if (p && typeof p.name === "string" && p.name !== "" && !seen.has(p.name)) {
-      seen.add(p.name);
+  for (i = 0; i < config.proxies.length; i++) {
+    var p = config.proxies[i];
+    if (p && typeof p.name === "string" && p.name !== "" && !seen[p.name]) {
+      seen[p.name] = true;
       members.push(p.name);
     }
   }
@@ -74,8 +84,13 @@ function main(config, profileName) {
     throw new Error("订阅没有节点");
   }
 
-  const filteredGroups = existingGroups.filter((g) => g && g.name !== "route-kit");
-  const rkGroup = {
+  var filteredGroups = [];
+  for (i = 0; i < existingGroups.length; i++) {
+    if (existingGroups[i] && existingGroups[i].name !== "route-kit") {
+      filteredGroups.push(existingGroups[i]);
+    }
+  }
+  var rkGroup = {
     name: "route-kit",
     type: "select",
     proxies: members
