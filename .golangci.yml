@@ -14,6 +14,9 @@ linters:
           list-mode: lax
           files:
             - "**/internal/domain/**"
+          allow:
+            - pkg: "net/netip$"
+              desc: pure value types allowed in domain
           deny:
             - pkg: "net"
               desc: domain must not touch the network; add a port in internal/port
