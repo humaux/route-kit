@@ -216,16 +216,102 @@ jobs:
 
   subscription-wiring:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [test]
+    needs: [test, native]
     runs-on: ubuntu-latest
     environment: SUBSCRIPTION_URL
     steps:
-      - name: Confirm the subscription secret reaches this job
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-native
+          path: dist/
+      - name: Download and verify mihomo
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_TAG}/${MIHOMO_ASSET}" -o mihomo.gz
+          echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c
+          gunzip -c mihomo.gz > mihomo
+          chmod +x mihomo
+      - name: Smoke-test route-kit .mrs rules with live subscription in mihomo
         env:
           SUBSCRIPTION_URL: ${{ secrets.SUBSCRIPTION_URL }}
         run: |
+          set -euo pipefail
           if [ -z "${SUBSCRIPTION_URL}" ]; then
             echo "::error::SUBSCRIPTION_URL is empty in environment SUBSCRIPTION_URL"
             exit 1
           fi
-          echo "subscription secret is present"
+          curl -fsSL --max-time 30 -A "clash.meta/${MIHOMO_TAG}" "${SUBSCRIPTION_URL}" -o sub.yaml
+          python3 - <<'PY'
+          import yaml, sys
+          with open("sub.yaml", "r", encoding="utf-8") as f:
+              sub = yaml.safe_load(f)
+          if not isinstance(sub, dict) or not isinstance(sub.get("proxies"), list) or len(sub["proxies"]) == 0:
+              print("::error::subscription did not return a Clash/Mihomo YAML with proxies", file=sys.stderr)
+              sys.exit(1)
+          names = [p["name"] for p in sub["proxies"] if isinstance(p, dict) and p.get("name")]
+          if not names:
+              print("::error::no named proxies found in subscription", file=sys.stderr)
+              sys.exit(1)
+          cfg = {
+              "mixed-port": 17890,
+              "allow-lan": False,
+              "mode": "rule",
+              "log-level": "silent",
+              "external-controller": "127.0.0.1:19090",
+              "proxies": sub["proxies"],
+              "proxy-groups": [
+                  {
+                      "name": "PROXY",
+                      "type": "url-test",
+                      "proxies": names,
+                      "url": "https://www.gstatic.com/generate_204",
+                      "interval": 300,
+                      "tolerance": 150,
+                  }
+              ],
+              "rule-providers": {
+                  "private": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/private.mrs"},
+                  "ai": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/ai.mrs"},
+                  "reject": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/reject.mrs"},
+                  "proxy": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/proxy.mrs"},
+                  "direct": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/direct.mrs"},
+                  "cn-ip": {"type": "file", "behavior": "ipcidr", "format": "mrs", "path": "./dist/mihomo/cn-ip.mrs"},
+              },
+              "rules": [
+                  "RULE-SET,private,DIRECT",
+                  "RULE-SET,ai,PROXY",
+                  "RULE-SET,reject,REJECT",
+                  "RULE-SET,proxy,PROXY",
+                  "RULE-SET,direct,DIRECT",
+                  "RULE-SET,cn-ip,DIRECT",
+                  "MATCH,PROXY",
+              ],
+          }
+          with open("config.yaml", "w", encoding="utf-8") as f:
+              yaml.safe_dump(cfg, f, sort_keys=False)
+          print(f"loaded {len(names)} proxies from subscription")
+          PY
+          ./mihomo -t -d . -f config.yaml > /dev/null
+          echo "mihomo config and .mrs rule-providers validated"
+          ./mihomo -d . -f config.yaml > /dev/null 2>&1 &
+          pid=$!
+          trap 'kill "${pid}" 2>/dev/null || true; rm -f sub.yaml config.yaml' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:19090/version > /dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
+          egress_ip="$(curl -fsS --max-time 20 -x http://127.0.0.1:17890 https://api.ipify.org || true)"
+          if [ -z "${egress_ip}" ]; then
+            echo "::warning::egress check through proxy returned empty (runner IP may be blocked or node unreachable)"
+          else
+            python3 - "${egress_ip}" <<'PY'
+          import ipaddress, sys
+          ip = ipaddress.ip_address(sys.argv[1].strip())
+          if ip.version == 4:
+              net = ipaddress.ip_network(f"{ip}/24", strict=False)
+          else:
+              net = ipaddress.ip_network(f"{ip}/48", strict=False)
+          print(f"redacted egress prefix: {net}")
+          PY
+          fi
