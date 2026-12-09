@@ -18,7 +18,7 @@ type aiExcludeEntry struct {
 
 func TestAISetRespectsExcludeList(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	aiRules, err := NewStore().ReadAI(filepath.Join(root, "data", "sets", "ai.json"))
+	aiRules, err := New().ReadAI(filepath.Join(root, "data", "sets", "ai.json"))
 	if err != nil {
 		t.Fatalf("ReadAI: %v", err)
 	}
