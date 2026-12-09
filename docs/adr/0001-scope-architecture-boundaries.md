@@ -39,7 +39,7 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 
 规则集合：`private`、`reject`、`proxy`、`direct`、`cn-ip`、`ai`（自己维护的窄范围集合）、`webrtc-guard`。
 
-规则顺序：`ai` 排在 `reject` 前面，保证 `statsig.anthropic.com` 这类 AI 服务的功能开关不会被广告规则拦掉。由 `verify` 强制检查。
+规则顺序：`ai` 排在 `reject` 前面，保证 `cdn.usefathom.com` 这类同时出现在广告名单里的 AI 服务域名不会被广告规则拦掉。由 `verify` 强制检查。
 
 ### 2.3 设备环境模块（时区与定位）
 
@@ -118,6 +118,7 @@ route-kit/
 - 可变的“最新版”指针只在 README 里提供；推荐使用者用固定 tag 的地址。
 - CI 里的 Actions 按 SHA 固定，发布任务只给最小写权限。
 - 上游超过 14 天没更新时，CI 报红，但不阻止发布已固定的版本。
+- 例外记录（2026-12-09）：tag `v2026.12.09` 最早指向 `6b008da6`（12:33Z 发布，42 个资源），当时仓库尚未开启 Release immutability；随后在测试阶段被删除并以同名 tag 指向 `d70e8511` 重新发布（15:17Z，43 个资源，release id `475386105`，开启不可变后 `immutable=true`）。`6b008da6` 对应版本的 `SHA256SUMS` 作废，任何人手上的旧文件均以新版 `v2026.12.09`（`d70e8511`）的 `SHA256SUMS` 为准。此后 `release.yml` 在 `build` 阶段即拒绝重复 tag，不再覆盖已有发布。
 
 ### 2.8 许可证
 

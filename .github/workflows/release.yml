@@ -29,9 +29,15 @@ jobs:
         with:
           persist-credentials: false
       - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="v$(date -u +%Y.%m.%d)"
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
+            echo "::error::tag ${tag} already exists; only one release per UTC date is allowed"
+            exit 1
+          fi
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
           echo "release tag: ${tag}"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

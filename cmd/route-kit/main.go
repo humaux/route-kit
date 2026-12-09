@@ -122,9 +122,26 @@ func runVerify(args []string) {
 	}
 	if len(mismatches) == 0 {
 		fmt.Println("verify: all samples pass")
+		if list, rerr := a.ReadSamples(*samples); rerr == nil {
+			for _, s := range list {
+				if s.Note != "" {
+					fmt.Printf("NOTE host=%s ip=%s note=%q\n", s.Host, s.IP, s.Note)
+				}
+			}
+		}
 		return
 	}
 	for _, m := range mismatches {
+		if m.Sample.Note != "" {
+			fmt.Printf("FAIL host=%s ip=%s port=%d want action=%s set=%q got action=%s set=%q note=%q\n",
+				m.Sample.Host,
+				m.Sample.IP,
+				m.Sample.Port,
+				m.Sample.Action, m.Sample.Set,
+				m.Got.Action, m.Got.Set,
+				m.Sample.Note)
+			continue
+		}
 		fmt.Printf("FAIL host=%s ip=%s port=%d want action=%s set=%q got action=%s set=%q\n",
 			m.Sample.Host,
 			m.Sample.IP,
@@ -140,7 +157,7 @@ func runDoctor(args []string) {
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
 	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
-	dnsHost := fs2.String("dns-host", "statsig.anthropic.com", "host to probe for DNS / fake-ip resolution")
+	dnsHost := fs2.String("dns-host", "cdn.usefathom.com", "host to probe for DNS / fake-ip resolution")
 	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
 	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
