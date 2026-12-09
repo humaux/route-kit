@@ -1,0 +1,84 @@
+# ADR-0002：客户端分发方式（单文件入口）
+
+- 状态：草案（Proposed，2026-12-09），待 Owner 确认后改为“已接受”
+- 日期：2026-12-09
+- 决策人：Owner（luogangan7-lgtm）
+- 关联：ADR-0001 §2.1、§2.2；`docs/adr/0001-scope-architecture-boundaries.md`
+
+## 1. 背景
+
+route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.srs`）和 CLI。不同客户端导入规则的方式不同，普通用户需要的是“导入一个文件或一条链接，就能用”，而不是逐个拼接规则集地址。
+
+已确认的约束（有来源）：
+
+- **ProjectClash 每个订阅只能挂一个覆写脚本**：overwriteMode 只有 `standard` / `script` / `custom`；`script` 模式只能选一个 `selectedScriptID`，另有可选的 `postMergeScriptID`。覆写脚本入口为 `main(config, profileName)`，必须返回 `config`（源码 ScriptEngine.swift，2026-12-09 调研）。
+- **Mihomo 一个 rule-provider 只对应一个动作**：7 个规则集合不能合并成一个规则文件；规则必须由入口文件统一编排（`route-kit-mihomo.js` 已实现这一点，P2-9）。
+- **ProjectClash 没有看到定时自动更新覆写脚本**：只有手动“更新 / 全部更新”（2026-12-09 源码调研）。
+
+## 2. 决策
+
+### 2.1 每个客户端家族一个单文件入口
+
+| 客户端家族 | 单文件入口 | 状态 |
+|---|---|---|
+| Clash 系（ProjectClash、Clash Verge Rev、FlClash、Clash Party、Clash Nyanpasu） | `route-kit-mihomo.js` | 已发布（P2-9）；其他客户端入口约定待核实（见 R3-1） |
+| 小火箭（Shadowrocket） | `route-kit-shadowrocket.conf` | 待实现（R3-2） |
+| Surge | `route-kit-surge.sgmodule` | 待实现（R3-2） |
+| v2 系（v2rayN、v2rayNG、Xray） | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 待调研（R3-3a），再实现（R3-3b） |
+| sing-box | 暂不做单文件；保留 `sing-box-*.srs` | 下一轮再评估 |
+
+### 2.2 原始资源永久保留
+
+`mihomo-*`、`surge-*`、`sing-box-*` 单个规则集资源继续发布，文件名不改，给按地址单独订阅的人用。单文件入口是在它们之上的一层，不替代它们。
+
+### 2.3 规则顺序在所有入口里一致
+
+所有入口必须使用同一顺序，并由 domain 层定义、由生成器输出：
+
+1. `private` → DIRECT
+2. `webrtc-guard` → REJECT
+3. `ai` → PROXY
+4. `reject` → REJECT
+5. `proxy` → PROXY
+6. `direct` → DIRECT
+7. `cn-ip` → DIRECT（`no-resolve`）
+8. 兜底 → PROXY
+
+`ai` 必须排在 `reject` 前（ADR-0001 §2.2）。顺序一致性由测试比对，不靠人工核对。
+
+### 2.4 不做覆盖机制
+
+与 ADR-0001 §2.1 一致：单文件入口不接受用户覆盖。用户要加规则，在客户端配置里加，或 fork。
+
+## 3. 验收要求
+
+- 每个入口生成后都要有机器可检查的校验（CI 内完成，见第三轮清单）。
+- 客户端实测结果写回本 ADR 的第 4 节表格；未实测的客户端标“未实测”，不写“已支持”。
+
+## 4. 客户端实测表
+
+| 客户端 | 版本 | 平台 | 入口文件 | 实测方式 | 结果 |
+|---|---|---|---|---|---|
+| ProjectClash | 1.0.15 | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测（P2-9 前期） |
+| Clash Verge Rev | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| FlClash | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| Clash Party | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| Clash Nyanpasu | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动 | 未实测 |
+| Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
+| v2rayN | | Windows | dat × 2 + 路由 JSON | CI 用固定版 Xray-core 校验；Windows 实机待定 | 未实测 |
+| v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
+
+## 5. 不支持的客户端
+
+按 README 写清楚，不承诺单文件入口：
+
+- Clash Meta for Android（CMFA）、OpenClash、老版 Clash for Windows：没有 JS 覆写脚本（待核实）。改用单个 `mihomo-*.mrs` 地址手动配置。
+
+## 6. 被否决的方案
+
+| 方案 | 否决原因 |
+|---|---|
+| 一个 zip 包含所有客户端文件 | 解压后仍是零散文件，用户还要自己摆放（Owner 判断正确） |
+| 每个客户端一份不同逻辑的脚本 | 维护成本高，规则容易分叉；只允许薄包装调用同一份 `main` |
+| 在覆写脚本里内嵌规则内容而不是 rule-provider | 规则更新要靠换脚本，无法自动跟随 release |

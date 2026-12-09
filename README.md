@@ -116,7 +116,7 @@ The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
 - `route-kit version` prints the release tag.
 
-See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries.
+See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries, and [ADR-0002](docs/adr/0002-client-distribution.md) for how each client family imports a single entry file.
 
 ## Own rules
 
