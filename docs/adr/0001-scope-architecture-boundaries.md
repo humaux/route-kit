@@ -39,6 +39,8 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 
 规则集合：`private`、`reject`、`proxy`、`direct`、`cn-ip`、`ai`（自己维护的窄范围集合）、`webrtc-guard`。
 
+`ai` 集合的收录与排除原则（见 `data/sets/ai.json` 与 `data/sets/ai-exclude.json`）：仅收录主流海外 AI 服务（及 Owner 决定的 DeepL）的专属主域名后缀或精确 API 端点，每条注明固定 commit 来源；严格排除共享基础设施宽后缀（如 `google.com`、`googleapis.com`、`github.com`、`githubusercontent.com`、`amazonaws.com` 等）、上游误归类的非 AI 域名，以及所有国内 AI 服务及其海外版（如 `kimi.ai`、`moonshot.ai`、`deepseek.com`、`doubao.com` 等），由单元测试强制比对。
+
 规则顺序：`ai` 排在 `reject` 前面，保证 `cdn.usefathom.com` 这类同时出现在广告名单里的 AI 服务域名不会被广告规则拦掉。由 `verify` 强制检查。
 
 ### 2.3 设备环境模块（时区与定位）
