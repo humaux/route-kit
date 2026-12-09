@@ -29,8 +29,8 @@ func TestEncodeDomainFields(t *testing.T) {
 }
 
 func TestEncodeCIDR(t *testing.T) {
-	got := encodeCIDR(netip.MustParsePrefix("1.1.8.0/24"))
-	want := []byte{0x0a, 0x04, 0x01, 0x01, 0x08, 0x00, 0x10, 0x18}
+	got := encodeCIDR(netip.MustParsePrefix("192.0.2.0/24"))
+	want := []byte{0x0a, 0x04, 0xc0, 0x00, 0x02, 0x00, 0x10, 0x18}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("cidr = %x, want %x", got, want)
 	}
