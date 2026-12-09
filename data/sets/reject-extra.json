@@ -1,0 +1,4 @@
+[
+  {"kind":"suffix","value":"tanx.com","reason":"Alimama ad exchange domain (e.g. cdn.tanx.com)","source":"self-maintained; Alimama ad exchange platform domain (verified 2026-12-09)","added":"2026-12-09"},
+  {"kind":"exact","value":"alog.umeng.com","reason":"Umeng analytics reporting endpoint; umeng.com apex excluded to preserve msg.umeng.com push","source":"self-maintained; Umeng analytics log endpoint (verified 2026-12-09)","added":"2026-12-09"}
+]

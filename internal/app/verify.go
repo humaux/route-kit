@@ -8,18 +8,20 @@ import (
 )
 
 type VerifyConfig struct {
-	LockPath    string
-	AIPath      string
-	WebRTCPath  string
-	SamplesPath string
+	LockPath        string
+	AIPath          string
+	WebRTCPath      string
+	RejectExtraPath string
+	SamplesPath     string
 }
 
 type VerifyPorts struct {
-	Lock    port.LockReader
-	AI      port.AIReader
-	WebRTC  port.WebRTCReader
-	Source  port.Source
-	Samples port.SamplesReader
+	Lock        port.LockReader
+	AI          port.AIReader
+	WebRTC      port.WebRTCReader
+	RejectExtra port.RejectExtraReader
+	Source      port.Source
+	Samples     port.SamplesReader
 }
 
 func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
@@ -34,6 +36,13 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
 		return nil, err
+	}
+	var rejectExtraRules []routing.Rule
+	if cfg.RejectExtraPath != "" && ports.RejectExtra != nil {
+		rejectExtraRules, err = ports.RejectExtra.ReadRejectExtra(cfg.RejectExtraPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	samples, err := ports.Samples.ReadSamples(cfg.SamplesPath)
 	if err != nil {
@@ -72,7 +81,11 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 				continue
 			}
 			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
+			rules := pr.Rules
+			if sd.ID == "reject" && len(rejectExtraRules) > 0 {
+				rules = append(rules, rejectExtraRules...)
+			}
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: rules})
 		}
 	}
 

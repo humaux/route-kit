@@ -8,6 +8,10 @@ route-kit is licensed under GPL-3.0-or-later (see `LICENSE`).
 - **Loyalsoldier/v2ray-rules-dat** (`reject-list.txt`, `proxy-list.txt`, `direct-list.txt`) — GPL-3.0
 - **Loyalsoldier/geoip** (`text/cn.txt`, `release` branch) — GPL-3.0
 
+## Self-Maintained Rule Data
+
+- `data/sets/ai.json`, `data/sets/webrtc-guard.json`, `data/sets/reject-extra.json` — maintained in this repository under GPL-3.0-or-later; each entry records its reason and provenance.
+
 ## CI Build Tools (pinned by version and SHA-256 in `.github/workflows/ci.yml`)
 
 - **MetaCubeX/mihomo** (`convert-ruleset` for `.mrs` output) — GPL-3.0

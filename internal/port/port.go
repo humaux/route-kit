@@ -53,6 +53,10 @@ type WebRTCReader interface {
 	ReadWebRTC(path string) ([]routing.Rule, error)
 }
 
+type RejectExtraReader interface {
+	ReadRejectExtra(path string) ([]routing.Rule, error)
+}
+
 type SamplesReader interface {
 	ReadSamples(path string) ([]routing.Sample, error)
 }
