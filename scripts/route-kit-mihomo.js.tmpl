@@ -68,7 +68,7 @@ function main(config, profileName) {
   var i;
   for (i = 0; i < existingGroups.length; i++) {
     var g = existingGroups[i];
-    if (g && typeof g.name === "string" && g.name !== "" && g.name !== "route-kit" && !seen[g.name]) {
+    if (g && typeof g.name === "string" && g.name !== "" && g.name !== "route-kit" && g.name !== "route-kit-ai" && !seen[g.name]) {
       seen[g.name] = true;
       members.push(g.name);
     }
@@ -86,7 +86,7 @@ function main(config, profileName) {
 
   var filteredGroups = [];
   for (i = 0; i < existingGroups.length; i++) {
-    if (existingGroups[i] && existingGroups[i].name !== "route-kit") {
+    if (existingGroups[i] && existingGroups[i].name !== "route-kit" && existingGroups[i].name !== "route-kit-ai") {
       filteredGroups.push(existingGroups[i]);
     }
   }
@@ -95,9 +95,14 @@ function main(config, profileName) {
     type: "select",
     proxies: members
   };
+  var aiGroup = {
+    name: "route-kit-ai",
+    type: "select",
+    proxies: ["route-kit"].concat(members)
+  };
 
   config["rule-providers"] = providers;
-  config["proxy-groups"] = [rkGroup].concat(filteredGroups);
+  config["proxy-groups"] = [rkGroup, aiGroup].concat(filteredGroups);
   if (!config.sniffer) {
     config.sniffer = {
       enable: true,
@@ -112,7 +117,7 @@ function main(config, profileName) {
   config.rules = [
     "RULE-SET,rk-private,DIRECT",
     "RULE-SET,rk-webrtc-guard,REJECT",
-    "RULE-SET,rk-ai,route-kit",
+    "RULE-SET,rk-ai,route-kit-ai",
     "RULE-SET,rk-reject,REJECT",
     "RULE-SET,rk-proxy,route-kit",
     "RULE-SET,rk-direct,DIRECT",

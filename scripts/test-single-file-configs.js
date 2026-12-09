@@ -43,14 +43,19 @@ checkFile(confPath, 1);
 checkFile(sgmodulePath, 0);
 
 const sgText = fs.readFileSync(sgmodulePath, "utf8");
-assert.ok(sgText.split(/\r?\n/).includes("#!arguments=proxy"), sgmodulePath + " must declare #!arguments=proxy");
-const sgPolicies = sgText
-  .split(/\r?\n/)
+const sgLines = sgText.split(/\r?\n/).map((l) => l.trim());
+const argLine = sgLines.find((l) => l.startsWith("#!arguments="));
+assert.ok(argLine, sgmodulePath + " must declare #!arguments");
+const declaredArgs = argLine.slice("#!arguments=".length).split(",").map((p) => p.split(":")[0]);
+assert.ok(declaredArgs.includes("proxy") && declaredArgs.includes("ai"), sgmodulePath + " must declare proxy and ai arguments");
+const sgPolicies = sgLines
   .filter((l) => l.startsWith("DOMAIN-SET,") || l.startsWith("RULE-SET,"))
   .map((l) => l.split(",")[2]);
-const allowedSgPolicies = ["DIRECT", "REJECT", "{{{proxy}}}"];
+const allowedSgPolicies = ["DIRECT", "REJECT", "{{{proxy}}}", "{{{ai}}}"];
 for (const policy of sgPolicies) {
   assert.ok(allowedSgPolicies.includes(policy), sgmodulePath + " uses policy " + policy + " which a Surge module cannot assume");
 }
 assert.ok(sgPolicies.includes("{{{proxy}}}"), sgmodulePath + " must route through the {{{proxy}}} argument");
+const aiRuleLine = sgLines.find((l) => l.includes("/surge-ai.txt,"));
+assert.ok(aiRuleLine && aiRuleLine.endsWith(",{{{ai}}}"), sgmodulePath + " ai rule must route through the {{{ai}}} argument");
 console.log("Shadowrocket .conf and Surge .sgmodule static checks passed");
