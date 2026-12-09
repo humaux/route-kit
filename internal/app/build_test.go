@@ -54,6 +54,7 @@ func (f *fakeEmitter) Emit(setID string, rules []routing.Rule) []port.EmitOutput
 			buf = append(buf, []byte("+."+r.Value+"\n")...)
 		case routing.MatchExact:
 			buf = append(buf, []byte(r.Value+"\n")...)
+		case routing.MatchKeyword, routing.MatchCIDR, routing.MatchPort:
 		}
 	}
 	return []port.EmitOutput{{Name: name, Data: buf}}
