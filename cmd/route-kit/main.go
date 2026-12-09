@@ -16,6 +16,7 @@ import (
 	"github.com/humaux/route-kit/internal/adapter/fs"
 	"github.com/humaux/route-kit/internal/adapter/geoip"
 	"github.com/humaux/route-kit/internal/adapter/mihomoapi"
+	"github.com/humaux/route-kit/internal/adapter/netprobe"
 	"github.com/humaux/route-kit/internal/adapter/system"
 	"github.com/humaux/route-kit/internal/adapter/upstream"
 	"github.com/humaux/route-kit/internal/app"
@@ -137,7 +138,12 @@ func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
-	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP lookups")
+	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
+	dnsHost := fs2.String("dns-host", "statsig.anthropic.com", "host to probe for DNS / fake-ip resolution")
+	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
+	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
+	webrtc := fs2.String("webrtc", "", "optional path to webrtc-guard.json for embedded first-match check")
+	samples := fs2.String("samples", "", "optional path to first-match.json for embedded first-match check")
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
 	asJSON := fs2.Bool("json", false, "output report as JSON")
 	mustParse(fs2, args)
@@ -147,15 +153,40 @@ func runDoctor(args []string) {
 		fmt.Fprintln(os.Stderr, "doctor:", err)
 		os.Exit(2)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	rep, err := app.Doctor(ctx, app.DoctorConfig{
+	probe, err := netprobe.New(*proxyURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "doctor:", err)
+		os.Exit(2)
+	}
+	a := fs.New()
+	docCfg := app.DoctorConfig{
 		Raw:        *raw,
 		SystemZone: localTimezone(),
-	}, app.DoctorPorts{
-		GeoIP:  geoClient,
-		Mihomo: mihomoapi.New(*mihomoURL, *secret),
-	})
+		DNSHost:    *dnsHost,
+	}
+	docPorts := app.DoctorPorts{
+		GeoIP:    geoClient,
+		Mihomo:   mihomoapi.New(*mihomoURL, *secret),
+		NetProbe: probe,
+	}
+	if *lock != "" && *ai != "" && *webrtc != "" && *samples != "" {
+		docCfg.Verify = &app.VerifyConfig{
+			LockPath:    *lock,
+			AIPath:      *ai,
+			WebRTCPath:  *webrtc,
+			SamplesPath: *samples,
+		}
+		docPorts.Verify = app.VerifyPorts{
+			Lock:    a,
+			AI:      a,
+			WebRTC:  a,
+			Source:  upstream.New(),
+			Samples: a,
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rep, err := app.Doctor(ctx, docCfg, docPorts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "doctor:", err)
 		os.Exit(1)
@@ -181,6 +212,19 @@ func runDoctor(args []string) {
 		} else {
 			fmt.Printf("egress[%s]: prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.Prefix, o.ASN, o.Country, o.Timezone)
 		}
+	}
+	if rep.DNS != nil {
+		fmt.Printf("dns[%s]: fake_ip=%v err=%q\n", rep.DNS.Host, rep.DNS.FakeIP, rep.DNS.Error)
+	}
+	if rep.IPv6 != nil {
+		if rep.IPv6.Reachable {
+			fmt.Printf("ipv6: reachable prefix=%s\n", rep.IPv6.Prefix)
+		} else {
+			fmt.Println("ipv6: unreachable")
+		}
+	}
+	if rep.FirstMatchChecked {
+		fmt.Printf("first_match: pass=%v fails=%d\n", rep.FirstMatchPass, rep.FirstMatchFails)
 	}
 	if rep.Mihomo.Reachable {
 		fmt.Printf("mihomo: reachable version=%s mode=%s proxies=%d rules=%d\n", rep.Mihomo.Version, rep.Mihomo.Mode, rep.Mihomo.ProxyCount, rep.Mihomo.RuleCount)
