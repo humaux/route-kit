@@ -45,7 +45,7 @@ Import the single ES5 override script `route-kit-mihomo.js`:
 - Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
 - Follow latest release: `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
 
-ProjectClash steps: **覆写库 → 从链接添加 → 粘贴上方脚本链接 → 在对应订阅的覆写模式中选择“脚本”并选中该脚本**。The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
+Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The ProjectClash import path is not verified yet. The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
 
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
@@ -75,13 +75,17 @@ rule-providers:
 
 ### Surge
 
+Install `route-kit-surge.sgmodule` as a module. When enabling it, fill the `proxy` argument with a proxy group or policy name that already exists in your profile. Surge modules can only reference policies that the profile already defines.
+
+Manual profile snippet (replace `<your-proxy-group>` with a policy that exists in your profile):
+
 ```ini
 [Rule]
 DOMAIN,my-own-host.example.com,DIRECT
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
 RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
-FINAL,PROXY
+FINAL,<your-proxy-group>
 ```
 
 ### sing-box
