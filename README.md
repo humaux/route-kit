@@ -38,7 +38,16 @@ curl -fsSLO https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-a
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-### Mihomo
+### Mihomo (ProjectClash / Clash Verge Rev)
+
+Import the single override script `route-kit-mihomo.js`:
+
+- Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
+- Follow latest release: `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+
+ProjectClash steps: **覆写库 → 从链接添加 → 粘贴上方脚本链接 → 在对应订阅的覆写模式中选择“脚本”并选中该脚本**。The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, and sets the 8-rule first-match order.
+
+Manual rule-provider config (if not using the script):
 
 ```yaml
 rules:
