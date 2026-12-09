@@ -38,14 +38,16 @@ curl -fsSLO https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-a
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-### Mihomo (ProjectClash / Clash Verge Rev)
+### Mihomo / Clash family (ProjectClash / Clash Verge Rev / FlClash / Clash Party / Clash Nyanpasu)
 
-Import the single override script `route-kit-mihomo.js`:
+Import the single ES5 override script `route-kit-mihomo.js`:
 
 - Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
 - Follow latest release: `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
 
 ProjectClash steps: **覆写库 → 从链接添加 → 粘贴上方脚本链接 → 在对应订阅的覆写模式中选择“脚本”并选中该脚本**。The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
+
+Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
 Manual rule-provider config (if not using the script):
 
@@ -116,7 +118,7 @@ The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
 - `route-kit version` prints the release tag.
 
-See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries.
+See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries, and [ADR-0002](docs/adr/0002-client-distribution.md) for how each client family imports a single entry file.
 
 ## Own rules
 

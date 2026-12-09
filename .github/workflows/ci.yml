@@ -25,6 +25,9 @@ env:
   SINGBOX_TAG: v1.14.8
   SINGBOX_ASSET: sing-box-1.14.8-linux-amd64.tar.gz
   SINGBOX_SHA256: 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7
+  QJS_TAG: v0.18.0
+  QJS_ASSET: qjs-linux-x86_64
+  QJS_SHA256: 85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d
 
 jobs:
   test:
@@ -205,8 +208,16 @@ jobs:
       - name: Test route-kit-mihomo.js override script and validate with mihomo -t
         run: |
           set -euo pipefail
+          if grep -nE '=>|\bconst |\blet |`|\.\.\.|new Set|Object\.assign|\bexport ' scripts/route-kit-mihomo.js.tmpl; then
+            echo "::error::scripts/route-kit-mihomo.js.tmpl must stay ES5-compatible"
+            exit 1
+          fi
+          curl -fsSL "https://github.com/quickjs-ng/quickjs/releases/download/${QJS_TAG}/${QJS_ASSET}" -o qjs
+          echo "${QJS_SHA256}  qjs" | sha256sum -c
+          chmod +x qjs
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > route-kit-mihomo.js
           node scripts/test-mihomo-override.js route-kit-mihomo.js override-out.json
+          ./qjs scripts/test-mihomo-override-qjs.js route-kit-mihomo.js
           python3 - <<'PY'
           import json, yaml
           with open("override-out.json", "r", encoding="utf-8") as f:
@@ -231,7 +242,10 @@ jobs:
           PY
           ./mihomo -t -d . -f override-test.yaml > /dev/null
           echo "mihomo -t validated override script output"
-          rm -f route-kit-mihomo.js override-out.json override-test.yaml
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-shadowrocket.conf.tmpl > route-kit-shadowrocket.conf
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-surge.sgmodule.tmpl > route-kit-surge.sgmodule
+          node scripts/test-single-file-configs.js route-kit-shadowrocket.conf route-kit-surge.sgmodule dist
+          rm -f route-kit-mihomo.js override-out.json override-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail

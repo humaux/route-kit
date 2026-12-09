@@ -121,6 +121,9 @@ jobs:
             exit 1
           fi
           node scripts/test-mihomo-override.js release/route-kit-mihomo.js
+          sed "s/__TAG__/${TAG}/g" scripts/route-kit-shadowrocket.conf.tmpl > release/route-kit-shadowrocket.conf
+          sed "s/__TAG__/${TAG}/g" scripts/route-kit-surge.sgmodule.tmpl > release/route-kit-surge.sgmodule
+          node scripts/test-single-file-configs.js release/route-kit-shadowrocket.conf release/route-kit-surge.sgmodule release
           cp cli/* release/
           (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
           (cd release && sha256sum -c SHA256SUMS > /dev/null)
