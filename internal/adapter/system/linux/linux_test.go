@@ -1,0 +1,46 @@
+package linux
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/humaux/route-kit/internal/domain/posture"
+	"github.com/humaux/route-kit/internal/port"
+)
+
+func TestApplyAndRestore(t *testing.T) {
+	var calls []string
+	a := &Adapter{
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			return nil, nil
+		},
+	}
+	if err := a.ApplyStep(context.Background(), posture.Step{Kind: posture.StepDisableAutoTimezone}); err != nil {
+		t.Fatalf("disable auto-tz: %v", err)
+	}
+	if err := a.ApplyStep(context.Background(), posture.Step{Kind: posture.StepSetTimezone, To: "Asia/Tokyo"}); err != nil {
+		t.Fatalf("set tz: %v", err)
+	}
+	if err := a.ApplyStep(context.Background(), posture.Step{Kind: posture.StepDisableLocation}); err != nil {
+		t.Fatalf("disable location: %v", err)
+	}
+	if err := a.Restore(context.Background(), port.SystemState{Timezone: "UTC", LocationServices: true}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	want := []string{
+		"timedatectl set-timezone Asia/Tokyo",
+		"systemctl disable --now geoclue",
+		"timedatectl set-timezone UTC",
+		"systemctl enable --now geoclue",
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("got %d calls (%v), want %d", len(calls), calls, len(want))
+	}
+	for i := range want {
+		if calls[i] != want[i] {
+			t.Fatalf("call[%d] = %q, want %q", i, calls[i], want[i])
+		}
+	}
+}
