@@ -2,42 +2,43 @@
 
 ## 客户端对照
 
-| 客户端 | 平台 | 入口文件（本版本附带） | 状态 |
-|---|---|---|---|
-| ProjectClash、Clash Verge Rev、FlClash、Clash Party、Nyanpasu（Mihomo 内核） | macOS / Windows / Linux / Android | `route-kit-mihomo.js` | 未实测（配置校验以 Mihomo v1.19.34 为准）；扩展脚本需手动粘贴 |
-| 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | 未实测（Owner 手动） |
-| Surge | macOS / iOS | `route-kit-surge.sgmodule` | 未实测（Owner 手动） |
-| sing-box | 多平台 | `sing-box-*.srs` 规则集 | CI 用 sing-box v1.14.8 编译校验；客户端未实测 |
-| v2rayN、v2rayNG（Xray 内核） | Windows / Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
+| 客户端 | 平台 | 入口文件（本版本附带） | 导入方式 | 状态 |
+|---|---|---|---|---|
+| ProjectClash、Clash Verge Rev、FlClash、Clash Party、Nyanpasu（Mihomo 内核） | macOS / Windows / Linux / Android | `route-kit-mihomo.js` | **文件导入**（下载文件后粘贴/导入到扩展脚本） | 未实测（配置校验以 Mihomo v1.19.34 为准） |
+| 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | **链接导入**（可自动更新）或下载文件导入 | 未实测（Owner 手动） |
+| Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 未实测（Owner 手动） |
+| sing-box | 多平台 | `sing-box-*.srs` 规则集 | **文件/远程规则集** | CI 用 sing-box v1.14.8 编译校验；客户端未实测 |
+| v2rayN（Xray 内核） | Windows | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | dat **文件放入目录**；路由 JSON 支持链接或文件导入 | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
+| v2rayNG（Xray 内核） | Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | **文件导入**（dat 放入资源目录，路由 JSON 复制到剪贴板导入） | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
 
 未列出的客户端（如 CMFA、OpenClash、旧版 Clash for Windows）本版本不保证可用。
 
-## Mihomo / Clash 系
+## Mihomo / Clash 系（文件形式）
 
-下载 **`route-kit-mihomo.js`**，把内容粘贴到客户端的扩展脚本（覆写脚本）编辑器中，保存后在对应订阅上启用。
+不支持按链接直接导入扩展脚本的客户端（如 Clash Verge Rev），直接从本版本资产下载 **`route-kit-mihomo.js`** 文件，将内容粘贴或导入到客户端的扩展脚本（覆写脚本）编辑器中，保存后在对应订阅上启用。
 
-- 固定版本地址：`https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-mihomo.js`
-- 跟随最新版地址：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+- 扩展脚本不会自动更新，发新版本后重新下载文件替换即可。
+- 规则内容本身（`rule-providers` 里的 `.mrs`）会由内核按 `interval: 86400` 自动拉取。
 
-注意：
+## 小火箭（Shadowrocket，支持链接直接导入）
 
-- Clash Verge Rev 的扩展脚本不支持按链接导入，也不会自动更新。每个新版本都需要重新粘贴。（已对照官方文档核实。）
-- ProjectClash 的导入路径未核实，请以客户端实际界面为准。
+- 链接导入：配置 → ＋ → 粘贴下方链接 → 下载 → 使用配置
+  - 固定版本：`https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-shadowrocket.conf`
+  - 跟随最新：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
+- 文件导入：也可直接下载本版本附带的 **`route-kit-shadowrocket.conf`** 导入。
+- 文件已包含统一规则顺序（`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip`），并以 `FINAL,PROXY` 结尾。可开启「自动后台更新」（1–7 天，需允许后台 App 刷新；更新会覆盖本地修改）。规则中的 `PROXY` 策略名未在真机核实。
 
-## 小火箭（Shadowrocket）
+## Surge（支持链接直接安装）
 
-下载 **`route-kit-shadowrocket.conf`**：配置 → ＋ → 粘贴链接 → 下载 → 使用配置。文件已包含统一的规则顺序（`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip`），并以 `FINAL,PROXY` 结尾。
-
-- 可开启「自动后台更新」（1–7 天），需要在系统设置中允许后台 App 刷新；更新会覆盖本地修改。
-- 规则中的 `PROXY` 策略名未在真机核实。
-
-## Surge
-
-下载 **`route-kit-surge.sgmodule`**，作为模块安装（也可用 `surge:///install-module?url=<编码后的链接>`）。模块已声明参数 `proxy`，启用时填写你配置里已有的策略组名（例如 `代理`）。规则顺序与小火箭配置一致，模块本身不包含 `FINAL`。
+- 链接安装：使用下方链接作为模块 URL 安装（也可用 `surge:///install-module?url=<编码后的链接>`）
+  - 固定版本：`https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-surge.sgmodule`
+  - 跟随最新：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
+- 文件导入：也可直接下载 **`route-kit-surge.sgmodule`** 作为本地模块导入。
+- 模块已声明参数 `proxy`，启用时填写你配置里已有的策略组名（例如 `代理`）。规则顺序与小火箭配置一致，模块本身不包含 `FINAL`。
 
 ## sing-box
 
-使用 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
+使用本版本附带的 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
 
 ```json
 {
@@ -66,12 +67,12 @@
 }
 ```
 
-## v2rayN / v2rayNG（Xray 内核）
+## v2rayN / v2rayNG（Xray 内核，文件形式）
 
-1. 把 **`route-kit-geosite.dat`** 和 **`route-kit-geoip.dat`** 放到客户端的核心资源目录，与自带的 `geosite.dat`、`geoip.dat` 同一目录。不替换自带文件。两个 dat 不能按链接导入，也不会自动更新，需要手动替换。
-2. 导入 **`route-kit-v2rayn-routing.json`**：
-   - v2rayN：路由设置 → 添加规则集 → 在「可选地址 (Url)」中粘贴链接 → 「从订阅 Url 中导入规则」。规则更新需要手动重新点一次导入。
-   - v2rayNG：只能从剪贴板导入规则集（会替换现有规则）。
+1. 从本版本资产下载 **`route-kit-geosite.dat`** 和 **`route-kit-geoip.dat`**，放到客户端的核心资源目录（与自带 `geosite.dat`、`geoip.dat` 同目录，不替换自带文件）。两个 `.dat` 不会自动更新，新版本需手动替换。
+2. 下载 **`route-kit-v2rayn-routing.json`**：
+   - v2rayN：可在「路由设置 → 添加规则集」中直接粘贴本文件链接导入，或导入下载好的 JSON 文件。更新时需手动重新导入。
+   - v2rayNG：打开下载好的 JSON 文件复制内容，在路由设置中「从剪贴板导入规则集」（会替换现有规则）。
 
 规则通过 `ext:route-kit-geosite.dat:rk-*` 与 `ext:route-kit-geoip.dat:rk-cn-ip` 引用上面两个文件。路由顺序与其他客户端一致，最后一条为 `proxy`。GUI 导入步骤未在 CI 中运行，以客户端实测为准。
 
