@@ -1,6 +1,10 @@
 package port
 
-import "github.com/humaux/route-kit/internal/domain/routing"
+import (
+	"context"
+
+	"github.com/humaux/route-kit/internal/domain/routing"
+)
 
 type LockEntry struct {
 	ID     string
@@ -50,4 +54,29 @@ type SamplesReader interface {
 
 type ManifestWriter interface {
 	WriteManifest(outDir string, lockPath string, files map[string][]byte) error
+}
+
+type EgressObservation struct {
+	Source   string
+	IP       string
+	Prefix   string
+	ASN      string
+	Country  string
+	Timezone string
+}
+
+type GeoIPClient interface {
+	Lookup(ctx context.Context) ([]EgressObservation, error)
+}
+
+type MihomoStatus struct {
+	Reachable  bool
+	Version    string
+	Mode       string
+	ProxyCount int
+	RuleCount  int
+}
+
+type MihomoClient interface {
+	Inspect(ctx context.Context) (MihomoStatus, error)
 }
