@@ -2,6 +2,12 @@ name: release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag_suffix:
+        description: Optional numeric/alphanumeric suffix appended as .<suffix> (e.g. 1 -> vYYYY.MM.DD.1)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -31,11 +37,19 @@ jobs:
       - id: tag
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_SUFFIX: ${{ inputs.tag_suffix }}
         run: |
           set -euo pipefail
           tag="v$(date -u +%Y.%m.%d)"
+          if [ -n "${TAG_SUFFIX}" ]; then
+            if [[ ! "${TAG_SUFFIX}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+              echo "::error::invalid tag_suffix: ${TAG_SUFFIX}"
+              exit 1
+            fi
+            tag="${tag}.${TAG_SUFFIX}"
+          fi
           if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
-            echo "::error::tag ${tag} already exists; only one release per UTC date is allowed"
+            echo "::error::tag ${tag} already exists"
             exit 1
           fi
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
