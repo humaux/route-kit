@@ -1,0 +1,140 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  MIHOMO_TAG: v1.19.34
+  MIHOMO_ASSET: mihomo-linux-amd64-v1.19.34.gz
+  MIHOMO_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
+  SINGBOX_TAG: v1.14.8
+  SINGBOX_ASSET: sing-box-1.14.8-linux-amd64.tar.gz
+  SINGBOX_SHA256: 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tag
+        run: |
+          set -euo pipefail
+          tag="v$(date -u +%Y.%m.%d)"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "release tag: ${tag}"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Verify first-match samples
+        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --samples data/samples/first-match.json
+      - name: Build rule sets
+        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --out dist
+      - name: Download and verify mihomo
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_TAG}/${MIHOMO_ASSET}" -o mihomo.gz
+          echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c
+          gunzip -c mihomo.gz > mihomo
+          chmod +x mihomo
+      - name: Download and verify sing-box
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SINGBOX_TAG}/${SINGBOX_ASSET}" -o sing-box.tar.gz
+          echo "${SINGBOX_SHA256}  sing-box.tar.gz" | sha256sum -c
+          tar -xzf sing-box.tar.gz --strip-components=1 --wildcards "*/sing-box"
+          chmod +x sing-box
+      - name: Compile sing-box .srs binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sing-box
+          for f in dist/sing-box/*.json; do
+            base="$(basename "${f}" .json)"
+            ./sing-box rule-set compile --output "dist/sing-box/${base}.srs" "${f}"
+          done
+      - name: Convert mihomo domain sets to .mrs
+        run: |
+          set -euo pipefail
+          mkdir -p dist/mihomo
+          for setid in private ai reject proxy direct; do
+            src="dist/mihomo/${setid}.list"
+            if [ -f "${src}" ]; then
+              ./mihomo convert-ruleset domain text "${src}" "dist/mihomo/${setid}.mrs"
+            fi
+          done
+          if [ -f "dist/mihomo/cn-ip.list" ]; then
+            ./mihomo convert-ruleset ipcidr text "dist/mihomo/cn-ip.list" "dist/mihomo/cn-ip.mrs"
+          fi
+      - name: Build CLI binaries
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p cli
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            ext=""
+            if [ "${goos}" = "windows" ]; then ext=".exe"; fi
+            GOOS="${goos}" GOARCH="${goarch}" CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X main.version=${TAG}" \
+              -o "cli/route-kit-${TAG}-${goos}-${goarch}${ext}" ./cmd/route-kit
+          done
+      - name: Assemble release assets
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -rf release && mkdir release
+          while IFS= read -r f; do
+            rel="${f#dist/}"
+            cp "${f}" "release/${rel//\//-}"
+          done < <(find dist -type f ! -name SHA256SUMS | sort)
+          cp cli/* release/
+          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS > /dev/null)
+          cat release/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release/
+      - name: Refuse to reuse an existing tag
+        run: |
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
+            echo "::error::tag ${TAG} already exists; released tags are immutable"
+            exit 1
+          fi
+      - name: Create the release from the built commit
+        run: |
+          set -euo pipefail
+          gh release create "${TAG}" release/* \
+            --target "${GITHUB_SHA}" \
+            --title "route-kit ${TAG}" \
+            --generate-notes

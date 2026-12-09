@@ -1,0 +1,63 @@
+name: update-upstream
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-upstream
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - name: Pin upstream sources to their branch heads
+        run: bash scripts/update-upstream.sh upstream.lock
+      - name: Open a PR, run CI on it, and merge when green
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- upstream.lock; then
+            echo "upstream sources unchanged; nothing to do"
+            exit 0
+          fi
+          branch="chore/upstream-$(date -u +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${branch}"
+          git add upstream.lock
+          git commit -m "chore(upstream): bump pinned upstream sources"
+          git push -u origin "${branch}"
+          sha="$(git rev-parse HEAD)"
+          gh pr create \
+            --base main \
+            --head "${branch}" \
+            --title "chore(upstream): bump pinned upstream sources $(date -u +%Y-%m-%d)" \
+            --body "Automated daily bump of \`upstream.lock\` to the head of each upstream branch. The PR is merged only after the CI run on this exact commit is green."
+          gh workflow run ci.yml --ref "${branch}"
+          run_id=""
+          for _ in $(seq 1 60); do
+            run_id="$(gh run list --workflow ci.yml --branch "${branch}" --event workflow_dispatch --limit 10 \
+              --json databaseId,headSha --jq ".[] | select(.headSha == \"${sha}\") | .databaseId" | head -n 1)"
+            if [ -n "${run_id}" ]; then break; fi
+            sleep 10
+          done
+          if [ -z "${run_id}" ]; then
+            echo "::error::CI run for ${sha} did not appear"
+            exit 1
+          fi
+          gh run watch "${run_id}" --exit-status
+          gh pr merge "${branch}" --squash --delete-branch --match-head-commit "${sha}"
