@@ -83,6 +83,17 @@ function main(config, profileName) {
 
   config["rule-providers"] = providers;
   config["proxy-groups"] = [rkGroup].concat(filteredGroups);
+  if (!config.sniffer) {
+    config.sniffer = {
+      enable: true,
+      "parse-pure-ip": true,
+      sniff: {
+        HTTP: { ports: [80, "8080-8880"], "override-destination": true },
+        TLS: { ports: [443, 8443] },
+        QUIC: { ports: [443, 8443] }
+      }
+    };
+  }
   config.rules = [
     "RULE-SET,rk-private,DIRECT",
     "RULE-SET,rk-webrtc-guard,REJECT",
