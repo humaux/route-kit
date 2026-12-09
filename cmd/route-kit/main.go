@@ -69,6 +69,7 @@ func runBuild(args []string) {
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
+	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	out := fs2.String("out", "", "output directory")
 	mustParse(fs2, args)
 	if *lock == "" || *ai == "" || *webrtc == "" || *out == "" {
@@ -76,12 +77,13 @@ func runBuild(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, OutDir: *out}
+	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, OutDir: *out}
 	ports := app.BuildPorts{
-		Lock:   a,
-		AI:     a,
-		WebRTC: a,
-		Source: upstream.New(),
+		Lock:        a,
+		AI:          a,
+		WebRTC:      a,
+		RejectExtra: a,
+		Source:      upstream.New(),
 		Emitter: multi.New(
 			mihomo.NewEmitter(),
 			surge.NewEmitter(),
@@ -102,6 +104,7 @@ func runVerify(args []string) {
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
+	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	samples := fs2.String("samples", "", "path to first-match.json")
 	mustParse(fs2, args)
 	if *lock == "" || *ai == "" || *webrtc == "" || *samples == "" {
@@ -109,13 +112,14 @@ func runVerify(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, SamplesPath: *samples}
+	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
 	ports := app.VerifyPorts{
-		Lock:    a,
-		AI:      a,
-		WebRTC:  a,
-		Source:  upstream.New(),
-		Samples: a,
+		Lock:        a,
+		AI:          a,
+		WebRTC:      a,
+		RejectExtra: a,
+		Source:      upstream.New(),
+		Samples:     a,
 	}
 	mismatches, err := app.Verify(cfg, ports)
 	if err != nil {

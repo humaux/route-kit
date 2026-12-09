@@ -69,6 +69,10 @@ func (a *Adapter) ReadWebRTC(path string) ([]routing.Rule, error) {
 	return readSetJSON(path, "webrtc-guard", routing.ActionReject)
 }
 
+func (a *Adapter) ReadRejectExtra(path string) ([]routing.Rule, error) {
+	return readSetJSON(path, "reject", routing.ActionReject)
+}
+
 func readSetJSON(path, setID string, action routing.Action) ([]routing.Rule, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

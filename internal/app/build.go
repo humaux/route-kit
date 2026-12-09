@@ -9,21 +9,23 @@ import (
 )
 
 type BuildConfig struct {
-	LockPath   string
-	AIPath     string
-	WebRTCPath string
-	OutDir     string
+	LockPath        string
+	AIPath          string
+	WebRTCPath      string
+	RejectExtraPath string
+	OutDir          string
 }
 
 type BuildPorts struct {
-	Lock     port.LockReader
-	AI       port.AIReader
-	WebRTC   port.WebRTCReader
-	Source   port.Source
-	Emitter  port.Emitter
-	Bundle   port.BundleEmitter
-	Sink     port.Sink
-	Manifest port.ManifestWriter
+	Lock        port.LockReader
+	AI          port.AIReader
+	WebRTC      port.WebRTCReader
+	RejectExtra port.RejectExtraReader
+	Source      port.Source
+	Emitter     port.Emitter
+	Bundle      port.BundleEmitter
+	Sink        port.Sink
+	Manifest    port.ManifestWriter
 }
 
 func Build(cfg BuildConfig, ports BuildPorts) error {
@@ -38,6 +40,13 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
 		return err
+	}
+	var rejectExtraRules []routing.Rule
+	if cfg.RejectExtraPath != "" && ports.RejectExtra != nil {
+		rejectExtraRules, err = ports.RejectExtra.ReadRejectExtra(cfg.RejectExtraPath)
+		if err != nil {
+			return err
+		}
 	}
 
 	setData := map[string][]byte{}
@@ -72,7 +81,11 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 				continue
 			}
 			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
+			rules := pr.Rules
+			if sd.ID == "reject" && len(rejectExtraRules) > 0 {
+				rules = append(rules, rejectExtraRules...)
+			}
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: rules})
 		}
 	}
 
