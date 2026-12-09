@@ -7,7 +7,7 @@
 | ProjectClash、Clash Verge Rev、FlClash、Clash Party、Nyanpasu（Mihomo 内核） | macOS / Windows / Linux / Android | `route-kit-mihomo.js` | 未实测（以 Mihomo v1.19.34 配置校验为准） |
 | 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | 未实测（Owner 手动） |
 | Surge | macOS / iOS | `route-kit-surge.sgmodule` | 未实测（Owner 手动） |
-| sing-box | 多平台 | `sing-box-*.srs` 规则集 | CI 用 sing-box v1.14.8 编译校验 |
+| sing-box | 多平台 | `sing-box-*.srs` 规则集 | CI 用 sing-box v1.14.8 编译校验；客户端未实测 |
 | v2rayN、v2rayNG（Xray 内核） | Windows / Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
 
 未列出的客户端（如 CMFA、OpenClash、旧版 Clash for Windows）本版本不保证可用。
