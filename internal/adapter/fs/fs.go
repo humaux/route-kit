@@ -126,6 +126,7 @@ type sampleJSON struct {
 	Port   uint16 `json:"port"`
 	Action string `json:"action"`
 	Set    string `json:"set"`
+	Note   string `json:"note"`
 }
 
 func (a *Adapter) ReadSamples(path string) ([]routing.Sample, error) {
@@ -164,6 +165,7 @@ func (a *Adapter) ReadSamples(path string) ([]routing.Sample, error) {
 			Port:   r.Port,
 			Action: action,
 			Set:    r.Set,
+			Note:   r.Note,
 		})
 	}
 	return samples, nil

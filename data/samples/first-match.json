@@ -1,5 +1,5 @@
 [
-  {"host":"statsig.anthropic.com","action":"PROXY","set":"ai"},
+  {"host":"statsig.anthropic.com","action":"PROXY","set":"ai","note":"只验证 ai 排在 reject 前；该域名 2026-12-09 起 NXDOMAIN"},
   {"host":"api.anthropic.com","action":"PROXY","set":"ai"},
   {"host":"downloads.claude.ai","action":"PROXY","set":"ai"},
   {"host":"cdn.usefathom.com","action":"PROXY","set":"ai"},

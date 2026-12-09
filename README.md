@@ -6,7 +6,7 @@ Verifiable routing rules, a read-only doctor, and egress-aligned device posture 
 
 ## Rule sets
 
-Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service feature flags such as `statsig.anthropic.com` are never blocked by the ad list.
+Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service domains such as `cdn.usefathom.com` are never blocked by the ad list.
 
 | Set | Matches | Final action |
 |---|---|---|
@@ -22,7 +22,7 @@ Unmatched traffic takes the final action, `PROXY`.
 
 ## Using a release
 
-Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file.
+Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file. Only one release is published per UTC date; the next release uses the next date.
 
 ```text
 https://github.com/humaux/route-kit/releases/download/<tag>/<asset>
@@ -134,7 +134,7 @@ route-kit 提供三样东西：
 2. **doctor**：只读体检，检查双源出口位置/时区一致性、DNS fake-ip、IPv6 接管、WebRTC STUN 泄露候选、系统定位状态与 Mihomo 控制器状态（默认脱敏为前缀）。
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
 
-使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。
+使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。
 
 ## License
 
