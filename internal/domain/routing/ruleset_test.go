@@ -7,6 +7,8 @@ func TestResolveFirstMatch(t *testing.T) {
 	adblock := Rule{Set: "reject", Kind: MatchSuffix, Value: "statsig.anthropic.com", Action: ActionReject}
 	exactAPI := Rule{Set: "ai", Kind: MatchExact, Value: "api.anthropic.com", Action: ActionProxy}
 	direct := Rule{Set: "direct", Kind: MatchSuffix, Value: "example.cn", Action: ActionDirect}
+	datadogAI := Rule{Set: "ai", Kind: MatchExact, Value: "browser-intake-datadoghq.com", Action: ActionProxy}
+	datadogReject := Rule{Set: "reject", Kind: MatchSuffix, Value: "browser-intake-datadoghq.com", Action: ActionReject}
 	umengLog := Rule{Set: "reject", Kind: MatchExact, Value: "alog.umeng.com", Action: ActionReject}
 	umengDirect := Rule{Set: "direct", Kind: MatchSuffix, Value: "umeng.com", Action: ActionDirect}
 	gemini := Rule{Set: "ai", Kind: MatchSuffix, Value: "gemini.google.com", Action: ActionProxy}
@@ -26,6 +28,8 @@ func TestResolveFirstMatch(t *testing.T) {
 		{"sibling subdomain stays direct when reject is exact", []Rule{umengLog, umengDirect}, "msg.umeng.com", ActionDirect, "direct", false},
 		{"ai sub-service matches ai while parent stays proxy", []Rule{gemini, proxyGoogle}, "gemini.google.com", ActionProxy, "ai", false},
 		{"parent domain stays proxy when only ai sub-service is listed", []Rule{gemini, proxyGoogle}, "www.google.com", ActionProxy, "proxy", false},
+		{"exact ai telemetry host beats reject suffix", []Rule{datadogAI, datadogReject}, "browser-intake-datadoghq.com", ActionProxy, "ai", false},
+		{"sibling datadog host is not swept into ai", []Rule{datadogAI}, "api.datadoghq.com", ActionProxy, "", true},
 		{"suffix ignores lookalike domain", []Rule{ai}, "notanthropic.com", ActionProxy, "", true},
 		{"suffix matches apex with case and trailing dot", []Rule{ai}, "ANTHROPIC.COM.", ActionProxy, "ai", false},
 		{"exact does not match subdomain", []Rule{exactAPI}, "x.api.anthropic.com", ActionProxy, "", true},
