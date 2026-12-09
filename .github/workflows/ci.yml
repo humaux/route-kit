@@ -19,6 +19,12 @@ env:
   GOLANGCI_LINT_VERSION: v2.15.0
   GOVULNCHECK_VERSION: v1.10.0
   GITLEAKS_VERSION: v8.30.1
+  MIHOMO_TAG: v1.19.34
+  MIHOMO_ASSET: mihomo-linux-amd64-v1.19.34.gz
+  MIHOMO_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
+  SINGBOX_TAG: v1.14.8
+  SINGBOX_ASSET: sing-box-1.14.8-linux-amd64.tar.gz
+  SINGBOX_SHA256: 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7
 
 jobs:
   test:
@@ -118,12 +124,75 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify first-match samples
-        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --samples data/samples/first-match.json
+        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --samples data/samples/first-match.json
       - name: Build rule sets
-        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --out dist
+        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --out dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
+          path: dist/
+
+  native:
+    needs: [rules]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Download and verify mihomo
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_TAG}/${MIHOMO_ASSET}" -o mihomo.gz
+          echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c
+          gunzip -c mihomo.gz > mihomo
+          chmod +x mihomo
+          echo "mihomo ready"
+      - name: Download and verify sing-box
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SINGBOX_TAG}/${SINGBOX_ASSET}" -o sing-box.tar.gz
+          echo "${SINGBOX_SHA256}  sing-box.tar.gz" | sha256sum -c
+          tar -xzf sing-box.tar.gz --strip-components=1 --wildcards "*/sing-box"
+          chmod +x sing-box
+          echo "sing-box ready"
+      - name: Compile sing-box .srs binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sing-box
+          for f in dist/sing-box/*.json; do
+            base="$(basename "${f}" .json)"
+            ./sing-box rule-set compile --output "dist/sing-box/${base}.srs" "${f}"
+            echo "compiled ${base}.srs"
+          done
+      - name: Convert mihomo domain sets to .mrs
+        run: |
+          set -euo pipefail
+          mkdir -p dist/mihomo
+          for setid in private ai reject proxy direct; do
+            src="dist/mihomo/${setid}.list"
+            if [ -f "${src}" ]; then
+              ./mihomo convert-ruleset domain text "${src}" "dist/mihomo/${setid}.mrs"
+              echo "converted ${setid}.mrs"
+            fi
+          done
+          if [ -f "dist/mihomo/cn-ip.list" ]; then
+            ./mihomo convert-ruleset ipcidr text "dist/mihomo/cn-ip.list" "dist/mihomo/cn-ip.mrs"
+            echo "converted cn-ip.mrs"
+          fi
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          (cd dist && find . -type f | sort | xargs sha256sum) > dist/SHA256SUMS
+          cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-native
           path: dist/
 
   subscription-wiring:
