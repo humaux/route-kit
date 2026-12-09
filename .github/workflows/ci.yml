@@ -27,7 +27,7 @@ env:
   SINGBOX_SHA256: 6e8f1df4be5a483351e55a2e6ab24e21b7a2c804d2d787a7899c7a969ee9f9b7
   XRAY_TAG: v26.11.9
   XRAY_ASSET: Xray-linux-64.zip
-  XRAY_SHA256: b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+  CORE_LINUX64_SHA256: b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
   QJS_TAG: v0.18.0
   QJS_ASSET: qjs-linux-x86_64
   QJS_SHA256: 85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d
@@ -253,7 +253,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_TAG}/${XRAY_ASSET}" -o xray.zip
-          echo "${XRAY_SHA256}  xray.zip" | sha256sum -c
+          echo "${CORE_LINUX64_SHA256}  xray.zip" | sha256sum -c
           unzip -o -q xray.zip xray
           chmod +x xray
           mkdir -p xray-test
@@ -281,7 +281,7 @@ jobs:
             local host="$1" want="$2"
             curl -s -o /dev/null --max-time 8 -x socks5h://127.0.0.1:10808 "https://${host}/" || true
             sleep 1
-            if grep -F "${host}" xray-test/access.log | tail -1 | grep -q "\[${want}\]"; then
+            if grep -F "${host}" xray-test/access.log | tail -1 | grep -q ">> ${want}\]"; then
               echo "ok: ${host} routed to ${want}"
             else
               echo "::error::${host} did not route to ${want}"
