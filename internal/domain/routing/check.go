@@ -8,6 +8,7 @@ type Sample struct {
 	Port   uint16
 	Action Action
 	Set    string
+	Note   string
 }
 
 type Mismatch struct {

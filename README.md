@@ -6,7 +6,7 @@ Verifiable routing rules, a read-only doctor, and egress-aligned device posture 
 
 ## Rule sets
 
-Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service feature flags such as `statsig.anthropic.com` are never blocked by the ad list.
+Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service domains such as `cdn.usefathom.com` are never blocked by the ad list.
 
 | Set | Matches | Final action |
 |---|---|---|
