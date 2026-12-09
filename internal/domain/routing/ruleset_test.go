@@ -9,6 +9,8 @@ func TestResolveFirstMatch(t *testing.T) {
 	direct := Rule{Set: "direct", Kind: MatchSuffix, Value: "example.cn", Action: ActionDirect}
 	umengLog := Rule{Set: "reject", Kind: MatchExact, Value: "alog.umeng.com", Action: ActionReject}
 	umengDirect := Rule{Set: "direct", Kind: MatchSuffix, Value: "umeng.com", Action: ActionDirect}
+	gemini := Rule{Set: "ai", Kind: MatchSuffix, Value: "gemini.google.com", Action: ActionProxy}
+	proxyGoogle := Rule{Set: "proxy", Kind: MatchSuffix, Value: "google.com", Action: ActionProxy}
 
 	tests := []struct {
 		name  string
@@ -22,6 +24,8 @@ func TestResolveFirstMatch(t *testing.T) {
 		{"reject before ai blocks statsig", []Rule{adblock, ai, direct}, "statsig.anthropic.com", ActionReject, "reject", false},
 		{"exact reject blocks analytics while sibling stays direct", []Rule{umengLog, umengDirect}, "alog.umeng.com", ActionReject, "reject", false},
 		{"sibling subdomain stays direct when reject is exact", []Rule{umengLog, umengDirect}, "msg.umeng.com", ActionDirect, "direct", false},
+		{"ai sub-service matches ai while parent stays proxy", []Rule{gemini, proxyGoogle}, "gemini.google.com", ActionProxy, "ai", false},
+		{"parent domain stays proxy when only ai sub-service is listed", []Rule{gemini, proxyGoogle}, "www.google.com", ActionProxy, "proxy", false},
 		{"suffix ignores lookalike domain", []Rule{ai}, "notanthropic.com", ActionProxy, "", true},
 		{"suffix matches apex with case and trailing dot", []Rule{ai}, "ANTHROPIC.COM.", ActionProxy, "ai", false},
 		{"exact does not match subdomain", []Rule{exactAPI}, "x.api.anthropic.com", ActionProxy, "", true},
