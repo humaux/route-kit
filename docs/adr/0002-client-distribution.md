@@ -22,9 +22,9 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | 客户端家族 | 单文件入口 | 状态 |
 |---|---|---|
 | Clash 系（ProjectClash、Clash Verge Rev、FlClash、Clash Party、Clash Nyanpasu） | `route-kit-mihomo.js` | 已发布（P2-9）；其他客户端入口约定待核实（见 R3-1） |
-| 小火箭（Shadowrocket） | `route-kit-shadowrocket.conf` | 待实现（R3-2） |
-| Surge | `route-kit-surge.sgmodule` | 待实现（R3-2） |
-| v2 系（v2rayN、v2rayNG、Xray） | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 待调研（R3-3a），再实现（R3-3b） |
+| 小火箭（Shadowrocket） | `route-kit-shadowrocket.conf` | 已实现（R3-2，main 已合并） |
+| Surge | `route-kit-surge.sgmodule` | 已实现（R3-2，main 已合并） |
+| v2 系（v2rayN、v2rayNG、Xray） | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 已调研（R3-3a）；已实现并在 CI 用 Xray-core 校验（R3-3b，已合并 main，[PR #31](https://github.com/humaux/route-kit/pull/31)） |
 | sing-box | 暂不做单文件；保留 `sing-box-*.srs` | 下一轮再评估 |
 
 ### 2.2 原始资源永久保留
