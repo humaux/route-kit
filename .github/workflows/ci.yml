@@ -284,7 +284,7 @@ jobs:
             local host="$1" want="$2"
             curl -s -o /dev/null --max-time 8 -x socks5h://127.0.0.1:10808 "https://${host}/" || true
             sleep 1
-            if grep -F "${host}" xray-test/access.log | tail -1 | grep -q ">> ${want}\]"; then
+            if grep -F "${host}" xray-test/access.log | tail -1 | grep -q -- "-> ${want}\]"; then
               echo "ok: ${host} routed to ${want}"
             else
               echo "::error::${host} did not route to ${want}"
