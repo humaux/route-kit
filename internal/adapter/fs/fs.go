@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/humaux/route-kit/internal/domain/routing"
 	"github.com/humaux/route-kit/internal/port"
@@ -51,7 +53,7 @@ func (a *Adapter) ReadLock(path string) (port.Lock, error) {
 	return lock, nil
 }
 
-type aiEntry struct {
+type setEntry struct {
 	Kind   string `json:"kind"`
 	Value  string `json:"value"`
 	Reason string `json:"reason"`
@@ -60,37 +62,68 @@ type aiEntry struct {
 }
 
 func (a *Adapter) ReadAI(path string) ([]routing.Rule, error) {
+	return readSetJSON(path, "ai", routing.ActionProxy)
+}
+
+func (a *Adapter) ReadWebRTC(path string) ([]routing.Rule, error) {
+	return readSetJSON(path, "webrtc-guard", routing.ActionReject)
+}
+
+func readSetJSON(path, setID string, action routing.Action) ([]routing.Rule, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("ai: read %s: %w", path, err)
+		return nil, fmt.Errorf("set: read %s: %w", path, err)
 	}
-	var entries []aiEntry
+	var entries []setEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, fmt.Errorf("ai: parse %s: %w", path, err)
+		return nil, fmt.Errorf("set: parse %s: %w", path, err)
 	}
 	rules := make([]routing.Rule, 0, len(entries))
 	for _, e := range entries {
-		var kind routing.MatchKind
 		switch e.Kind {
 		case "suffix":
-			kind = routing.MatchSuffix
+			rules = append(rules, routing.Rule{
+				Set:    setID,
+				Kind:   routing.MatchSuffix,
+				Value:  e.Value,
+				Action: action,
+			})
 		case "exact":
-			kind = routing.MatchExact
+			rules = append(rules, routing.Rule{
+				Set:    setID,
+				Kind:   routing.MatchExact,
+				Value:  e.Value,
+				Action: action,
+			})
+		case "keyword":
+			rules = append(rules, routing.Rule{
+				Set:    setID,
+				Kind:   routing.MatchKeyword,
+				Value:  e.Value,
+				Action: action,
+			})
+		case "port":
+			p, err := strconv.ParseUint(e.Value, 10, 16)
+			if err != nil {
+				return nil, fmt.Errorf("set: invalid port %q in %s: %w", e.Value, path, err)
+			}
+			rules = append(rules, routing.Rule{
+				Set:    setID,
+				Kind:   routing.MatchPort,
+				Port:   uint16(p),
+				Action: action,
+			})
 		default:
-			return nil, fmt.Errorf("ai: unknown kind %q in %s", e.Kind, path)
+			return nil, fmt.Errorf("set: unknown kind %q in %s", e.Kind, path)
 		}
-		rules = append(rules, routing.Rule{
-			Set:    "ai",
-			Kind:   kind,
-			Value:  e.Value,
-			Action: routing.ActionProxy,
-		})
 	}
 	return rules, nil
 }
 
 type sampleJSON struct {
 	Host   string `json:"host"`
+	IP     string `json:"ip"`
+	Port   uint16 `json:"port"`
 	Action string `json:"action"`
 	Set    string `json:"set"`
 }
@@ -117,8 +150,18 @@ func (a *Adapter) ReadSamples(path string) ([]routing.Sample, error) {
 		default:
 			return nil, fmt.Errorf("samples: unknown action %q for host %s", r.Action, r.Host)
 		}
+		var ip netip.Addr
+		if r.IP != "" {
+			parsed, err := netip.ParseAddr(r.IP)
+			if err != nil {
+				return nil, fmt.Errorf("samples: invalid ip %q: %w", r.IP, err)
+			}
+			ip = parsed
+		}
 		samples = append(samples, routing.Sample{
 			Host:   r.Host,
+			IP:     ip,
+			Port:   r.Port,
 			Action: action,
 			Set:    r.Set,
 		})
