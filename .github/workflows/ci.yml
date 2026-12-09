@@ -202,6 +202,36 @@ jobs:
             ./mihomo convert-ruleset ipcidr text "dist/mihomo/cn-ip.list" "dist/mihomo/cn-ip.mrs"
             echo "converted cn-ip.mrs"
           fi
+      - name: Test route-kit-mihomo.js override script and validate with mihomo -t
+        run: |
+          set -euo pipefail
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > route-kit-mihomo.js
+          node scripts/test-mihomo-override.js route-kit-mihomo.js override-out.json
+          python3 - <<'PY'
+          import json, yaml
+          with open("override-out.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          local_map = {
+              "rk-private": "./dist/mihomo/private.mrs",
+              "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
+              "rk-ai": "./dist/mihomo/ai.mrs",
+              "rk-reject": "./dist/mihomo/reject.mrs",
+              "rk-proxy": "./dist/mihomo/proxy.mrs",
+              "rk-direct": "./dist/mihomo/direct.mrs",
+              "rk-cn-ip": "./dist/mihomo/cn-ip.mrs",
+          }
+          for name, path in local_map.items():
+              p = cfg["rule-providers"][name]
+              p["type"] = "file"
+              p.pop("url", None)
+              p.pop("interval", None)
+              p["path"] = path
+          with open("override-test.yaml", "w", encoding="utf-8") as f:
+              yaml.safe_dump(cfg, f, sort_keys=False)
+          PY
+          ./mihomo -t -d . -f override-test.yaml > /dev/null
+          echo "mihomo -t validated override script output"
+          rm -f route-kit-mihomo.js override-out.json override-test.yaml
       - name: Generate SHA256SUMS
         run: |
           set -euo pipefail
@@ -220,6 +250,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: SUBSCRIPTION_URL
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist-native
@@ -231,7 +264,7 @@ jobs:
           echo "${MIHOMO_SHA256}  mihomo.gz" | sha256sum -c
           gunzip -c mihomo.gz > mihomo
           chmod +x mihomo
-      - name: Smoke-test route-kit .mrs rules with live subscription in mihomo
+      - name: Smoke-test route-kit-mihomo.js with live subscription in mihomo
         env:
           SUBSCRIPTION_URL: ${{ secrets.SUBSCRIPTION_URL }}
         run: |
@@ -241,77 +274,68 @@ jobs:
             exit 1
           fi
           curl -fsSL --max-time 30 -A "clash.meta/${MIHOMO_TAG}" "${SUBSCRIPTION_URL}" -o sub.yaml
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > route-kit-mihomo.js
           python3 - <<'PY'
-          import yaml, sys
+          import json, yaml, sys
           with open("sub.yaml", "r", encoding="utf-8") as f:
               sub = yaml.safe_load(f)
           if not isinstance(sub, dict) or not isinstance(sub.get("proxies"), list) or len(sub["proxies"]) == 0:
               print("::error::subscription did not return a Clash/Mihomo YAML with proxies", file=sys.stderr)
               sys.exit(1)
-          names = [p["name"] for p in sub["proxies"] if isinstance(p, dict) and p.get("name")]
-          if not names:
-              print("::error::no named proxies found in subscription", file=sys.stderr)
-              sys.exit(1)
-          cfg = {
-              "mixed-port": 17890,
-              "allow-lan": False,
-              "mode": "rule",
-              "log-level": "silent",
-              "external-controller": "127.0.0.1:19090",
-              "proxies": sub["proxies"],
-              "proxy-groups": [
-                  {
-                      "name": "PROXY",
-                      "type": "url-test",
-                      "proxies": names,
-                      "url": "https://www.gstatic.com/generate_204",
-                      "interval": 300,
-                      "tolerance": 150,
-                  }
-              ],
-              "rule-providers": {
-                  "private": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/private.mrs"},
-                  "ai": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/ai.mrs"},
-                  "reject": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/reject.mrs"},
-                  "proxy": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/proxy.mrs"},
-                  "direct": {"type": "file", "behavior": "domain", "format": "mrs", "path": "./dist/mihomo/direct.mrs"},
-                  "cn-ip": {"type": "file", "behavior": "ipcidr", "format": "mrs", "path": "./dist/mihomo/cn-ip.mrs"},
-              },
-              "rules": [
-                  "RULE-SET,private,DIRECT",
-                  "RULE-SET,ai,PROXY",
-                  "RULE-SET,reject,REJECT",
-                  "RULE-SET,proxy,PROXY",
-                  "RULE-SET,direct,DIRECT",
-                  "RULE-SET,cn-ip,DIRECT",
-                  "MATCH,PROXY",
-              ],
+          with open("sub.json", "w", encoding="utf-8") as f:
+              json.dump(sub, f)
+          print("subscription parsed")
+          PY
+          node - <<'JS'
+          const fs = require("fs");
+          const vm = require("vm");
+          const sandbox = {};
+          vm.createContext(sandbox);
+          vm.runInContext(fs.readFileSync("route-kit-mihomo.js", "utf8"), sandbox);
+          const sub = JSON.parse(fs.readFileSync("sub.json", "utf8"));
+          const out = sandbox.main(sub, "ci-live");
+          fs.writeFileSync("merged.json", JSON.stringify(out));
+          JS
+          python3 - <<'PY'
+          import json, yaml
+          with open("merged.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          cfg["mixed-port"] = 17890
+          cfg["allow-lan"] = False
+          cfg["mode"] = "rule"
+          cfg["log-level"] = "silent"
+          cfg["external-controller"] = "127.0.0.1:19090"
+          local_map = {
+              "rk-private": "./dist/mihomo/private.mrs",
+              "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
+              "rk-ai": "./dist/mihomo/ai.mrs",
+              "rk-reject": "./dist/mihomo/reject.mrs",
+              "rk-proxy": "./dist/mihomo/proxy.mrs",
+              "rk-direct": "./dist/mihomo/direct.mrs",
+              "rk-cn-ip": "./dist/mihomo/cn-ip.mrs",
           }
+          for name, path in local_map.items():
+              p = cfg["rule-providers"][name]
+              p["type"] = "file"
+              p.pop("url", None)
+              p.pop("interval", None)
+              p["path"] = path
           with open("config.yaml", "w", encoding="utf-8") as f:
               yaml.safe_dump(cfg, f, sort_keys=False)
-          print(f"loaded {len(names)} proxies from subscription")
           PY
           ./mihomo -t -d . -f config.yaml > /dev/null
-          echo "mihomo config and .mrs rule-providers validated"
+          echo "mihomo config and route-kit-mihomo.js validated"
           ./mihomo -d . -f config.yaml > /dev/null 2>&1 &
           pid=$!
-          trap 'kill "${pid}" 2>/dev/null || true; rm -f sub.yaml config.yaml' EXIT
+          trap 'kill "${pid}" 2>/dev/null || true; rm -f sub.yaml sub.json merged.json config.yaml route-kit-mihomo.js' EXIT
           for _ in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:19090/version > /dev/null 2>&1; then break; fi
             sleep 0.5
           done
           curl -fsS http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
-          egress_ip="$(curl -fsS --max-time 20 -x http://127.0.0.1:17890 https://api.ipify.org || true)"
-          if [ -z "${egress_ip}" ]; then
-            echo "::warning::egress check through proxy returned empty (runner IP may be blocked or node unreachable)"
+          egress_ip="$(curl -fsS --max-time 20 -x http://127.0.0.1:17890 https://api.ipify.org 2>/dev/null || true)"
+          if [ -n "${egress_ip}" ]; then
+            echo "egress reachable through proxy: yes"
           else
-            python3 - "${egress_ip}" <<'PY'
-          import ipaddress, sys
-          ip = ipaddress.ip_address(sys.argv[1].strip())
-          if ip.version == 4:
-              net = ipaddress.ip_network(f"{ip}/24", strict=False)
-          else:
-              net = ipaddress.ip_network(f"{ip}/48", strict=False)
-          print(f"redacted egress prefix: {net}")
-          PY
+            echo "egress reachable through proxy: no"
           fi

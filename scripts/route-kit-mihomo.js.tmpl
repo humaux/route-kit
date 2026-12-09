@@ -1,0 +1,97 @@
+function main(config, profileName) {
+  if (!config || !Array.isArray(config.proxies) || config.proxies.length === 0) {
+    throw new Error("订阅没有节点");
+  }
+  const base = "https://github.com/humaux/route-kit/releases/download/__TAG__";
+  const providers = Object.assign({}, config["rule-providers"] || {}, {
+    "rk-private": {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: base + "/mihomo-private.mrs",
+      interval: 86400
+    },
+    "rk-webrtc-guard": {
+      type: "http",
+      behavior: "classical",
+      format: "text",
+      url: base + "/mihomo-webrtc-guard.list",
+      interval: 86400
+    },
+    "rk-ai": {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: base + "/mihomo-ai.mrs",
+      interval: 86400
+    },
+    "rk-reject": {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: base + "/mihomo-reject.mrs",
+      interval: 86400
+    },
+    "rk-proxy": {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: base + "/mihomo-proxy.mrs",
+      interval: 86400
+    },
+    "rk-direct": {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: base + "/mihomo-direct.mrs",
+      interval: 86400
+    },
+    "rk-cn-ip": {
+      type: "http",
+      behavior: "ipcidr",
+      format: "mrs",
+      url: base + "/mihomo-cn-ip.mrs",
+      interval: 86400
+    }
+  });
+
+  const existingGroups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
+  const members = [];
+  const seen = new Set();
+  for (const g of existingGroups) {
+    if (g && typeof g.name === "string" && g.name !== "" && g.name !== "route-kit" && !seen.has(g.name)) {
+      seen.add(g.name);
+      members.push(g.name);
+    }
+  }
+  for (const p of config.proxies) {
+    if (p && typeof p.name === "string" && p.name !== "" && !seen.has(p.name)) {
+      seen.add(p.name);
+      members.push(p.name);
+    }
+  }
+  if (members.length === 0) {
+    throw new Error("订阅没有节点");
+  }
+
+  const filteredGroups = existingGroups.filter((g) => g && g.name !== "route-kit");
+  const rkGroup = {
+    name: "route-kit",
+    type: "select",
+    proxies: members
+  };
+
+  config["rule-providers"] = providers;
+  config["proxy-groups"] = [rkGroup].concat(filteredGroups);
+  config.rules = [
+    "RULE-SET,rk-private,DIRECT",
+    "RULE-SET,rk-webrtc-guard,REJECT",
+    "RULE-SET,rk-ai,route-kit",
+    "RULE-SET,rk-reject,REJECT",
+    "RULE-SET,rk-proxy,route-kit",
+    "RULE-SET,rk-direct,DIRECT",
+    "RULE-SET,rk-cn-ip,DIRECT,no-resolve",
+    "MATCH,route-kit"
+  ];
+  return config;
+}

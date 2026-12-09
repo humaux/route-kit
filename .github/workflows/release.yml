@@ -91,6 +91,14 @@ jobs:
               -ldflags "-s -w -X main.version=${TAG}" \
               -o "cli/route-kit-${TAG}-${goos}-${goarch}${ext}" ./cmd/route-kit
           done
+      - name: Smoke-test linux-amd64 CLI binary
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          "./cli/route-kit-${TAG}-linux-amd64" version
+          "./cli/route-kit-${TAG}-linux-amd64" doctor --help > /dev/null
+          "./cli/route-kit-${TAG}-linux-amd64" posture plan --help > /dev/null
       - name: Assemble release assets
         env:
           TAG: ${{ steps.tag.outputs.tag }}
@@ -101,6 +109,12 @@ jobs:
             rel="${f#dist/}"
             cp "${f}" "release/${rel//\//-}"
           done < <(find dist -type f ! -name SHA256SUMS | sort)
+          sed "s/__TAG__/${TAG}/g" scripts/route-kit-mihomo.js.tmpl > release/route-kit-mihomo.js
+          if grep -qE '__TAG__|<tag>' release/route-kit-mihomo.js; then
+            echo "::error::route-kit-mihomo.js still contains unreplaced tag placeholder"
+            exit 1
+          fi
+          node scripts/test-mihomo-override.js release/route-kit-mihomo.js
           cp cli/* release/
           (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
           (cd release && sha256sum -c SHA256SUMS > /dev/null)

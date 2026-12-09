@@ -1,0 +1,66 @@
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+
+const scriptPath = process.argv[2];
+const outJsonPath = process.argv[3];
+const code = fs.readFileSync(scriptPath, "utf8");
+assert.ok(!code.includes("__TAG__") && !code.includes("<tag>"), "unreplaced tag placeholder");
+
+const sandbox = {};
+vm.createContext(sandbox);
+vm.runInContext(code, sandbox);
+assert.strictEqual(typeof sandbox.main, "function", "main must be a function");
+
+assert.throws(() => sandbox.main({ proxies: [] }, "empty"), /订阅没有节点/);
+assert.throws(() => sandbox.main({}, "missing"), /订阅没有节点/);
+
+const sample = {
+  proxies: [
+    { name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" },
+    { name: "node-b", type: "ss", server: "198.51.100.11", port: 8388, cipher: "aes-256-gcm", password: "test" }
+  ],
+  "proxy-groups": [
+    { name: "Auto", type: "url-test", proxies: ["node-a", "node-b"], url: "https://www.gstatic.com/generate_204", interval: 300 }
+  ],
+  rules: ["MATCH,DIRECT"]
+};
+
+const result = sandbox.main(sample, "test-profile");
+const expectedProviders = [
+  "rk-private",
+  "rk-webrtc-guard",
+  "rk-ai",
+  "rk-reject",
+  "rk-proxy",
+  "rk-direct",
+  "rk-cn-ip"
+];
+for (const name of expectedProviders) {
+  assert.ok(result["rule-providers"][name], "missing provider " + name);
+}
+assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].behavior, "classical");
+assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].format, "text");
+assert.strictEqual(result["rule-providers"]["rk-cn-ip"].behavior, "ipcidr");
+assert.strictEqual(result["rule-providers"]["rk-cn-ip"].format, "mrs");
+
+const rkGroup = result["proxy-groups"].find((g) => g.name === "route-kit");
+assert.ok(rkGroup, "missing route-kit group");
+assert.strictEqual(rkGroup.type, "select");
+assert.deepStrictEqual(rkGroup.proxies, ["Auto", "node-a", "node-b"]);
+
+assert.deepStrictEqual(result.rules, [
+  "RULE-SET,rk-private,DIRECT",
+  "RULE-SET,rk-webrtc-guard,REJECT",
+  "RULE-SET,rk-ai,route-kit",
+  "RULE-SET,rk-reject,REJECT",
+  "RULE-SET,rk-proxy,route-kit",
+  "RULE-SET,rk-direct,DIRECT",
+  "RULE-SET,rk-cn-ip,DIRECT,no-resolve",
+  "MATCH,route-kit"
+]);
+
+if (outJsonPath) {
+  fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));
+}
+console.log("route-kit-mihomo.js unit tests passed");
