@@ -118,3 +118,24 @@ type NetProbe interface {
 	CheckDNS(ctx context.Context, host string) DNSCheck
 	CheckIPv6(ctx context.Context) IPv6Check
 }
+
+type StunCandidate struct {
+	Endpoint string `json:"endpoint"`
+	IP       string `json:"ip,omitempty"`
+	Prefix   string `json:"prefix,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+type StunProbe interface {
+	Probe(ctx context.Context, endpoints []string) []StunCandidate
+}
+
+type LocationStatus struct {
+	Known   bool   `json:"known"`
+	Enabled bool   `json:"enabled"`
+	Note    string `json:"note,omitempty"`
+}
+
+type LocationReader interface {
+	ReadLocation(ctx context.Context) LocationStatus
+}

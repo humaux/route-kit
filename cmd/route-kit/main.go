@@ -17,6 +17,7 @@ import (
 	"github.com/humaux/route-kit/internal/adapter/geoip"
 	"github.com/humaux/route-kit/internal/adapter/mihomoapi"
 	"github.com/humaux/route-kit/internal/adapter/netprobe"
+	"github.com/humaux/route-kit/internal/adapter/stun"
 	"github.com/humaux/route-kit/internal/adapter/system"
 	"github.com/humaux/route-kit/internal/adapter/upstream"
 	"github.com/humaux/route-kit/internal/app"
@@ -140,6 +141,7 @@ func runDoctor(args []string) {
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
 	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
 	dnsHost := fs2.String("dns-host", "statsig.anthropic.com", "host to probe for DNS / fake-ip resolution")
+	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
 	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
 	webrtc := fs2.String("webrtc", "", "optional path to webrtc-guard.json for embedded first-match check")
@@ -159,15 +161,24 @@ func runDoctor(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
+	var stunEndpoints []string
+	for _, s := range strings.Split(*stunList, ",") {
+		if t := strings.TrimSpace(s); t != "" {
+			stunEndpoints = append(stunEndpoints, t)
+		}
+	}
 	docCfg := app.DoctorConfig{
-		Raw:        *raw,
-		SystemZone: localTimezone(),
-		DNSHost:    *dnsHost,
+		Raw:           *raw,
+		SystemZone:    localTimezone(),
+		DNSHost:       *dnsHost,
+		StunEndpoints: stunEndpoints,
 	}
 	docPorts := app.DoctorPorts{
 		GeoIP:    geoClient,
 		Mihomo:   mihomoapi.New(*mihomoURL, *secret),
 		NetProbe: probe,
+		Stun:     stun.New(),
+		Location: system.NewLocationReader(),
 	}
 	if *lock != "" && *ai != "" && *webrtc != "" && *samples != "" {
 		docCfg.Verify = &app.VerifyConfig{
@@ -222,6 +233,21 @@ func runDoctor(args []string) {
 		} else {
 			fmt.Println("ipv6: unreachable")
 		}
+	}
+	if rep.WebRTC != nil {
+		fmt.Printf("webrtc: status=%s\n", rep.WebRTC.Status)
+		for _, c := range rep.WebRTC.Candidates {
+			if c.Error != "" {
+				fmt.Printf("  stun[%s]: err=%q\n", c.Endpoint, c.Error)
+			} else if *raw && c.IP != "" {
+				fmt.Printf("  stun[%s]: ip=%s prefix=%s\n", c.Endpoint, c.IP, c.Prefix)
+			} else {
+				fmt.Printf("  stun[%s]: prefix=%s\n", c.Endpoint, c.Prefix)
+			}
+		}
+	}
+	if rep.Location != nil {
+		fmt.Printf("location: known=%v enabled=%v note=%q\n", rep.Location.Known, rep.Location.Enabled, rep.Location.Note)
 	}
 	if rep.FirstMatchChecked {
 		fmt.Printf("first_match: pass=%v fails=%d\n", rep.FirstMatchPass, rep.FirstMatchFails)

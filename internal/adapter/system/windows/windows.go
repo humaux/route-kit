@@ -81,3 +81,18 @@ func (a *Adapter) Restore(ctx context.Context, state port.SystemState) error {
 	}
 	return nil
 }
+
+func (a *Adapter) ReadLocation(ctx context.Context) port.LocationStatus {
+	out, err := a.Run(ctx, "reg", "query", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location`, "/v", "Value")
+	if err != nil {
+		return port.LocationStatus{Known: false, Enabled: false, Note: "registry query failed"}
+	}
+	text := string(out)
+	if strings.Contains(text, "Allow") {
+		return port.LocationStatus{Known: true, Enabled: true, Note: "ConsentStore location=Allow"}
+	}
+	if strings.Contains(text, "Deny") {
+		return port.LocationStatus{Known: true, Enabled: false, Note: "ConsentStore location=Deny"}
+	}
+	return port.LocationStatus{Known: false, Enabled: false, Note: "ConsentStore location value unknown"}
+}
