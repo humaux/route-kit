@@ -156,6 +156,7 @@ route-kit/
    - 定位服务状态不可非特权读取：`/var/db/locationd` 返回 Permission denied。doctor 只能报告“未知”，修改定位须引导用户到系统设置手动关闭。
    - SIP 为开启（`csrutil status`）。
    - 自动时区写路径实测（Owner 本机终端执行）：将 `com.apple.timezone.auto Active` 设为 `true` 后执行 `sudo systemsetup -settimezone Asia/Tokyo`，命令输出无害警告 `Error:-99`（`InternetServices.m:395`）并打印 `Set TimeZone: Asia/Tokyo`；紧随其后的 `readlink /etc/localtime` 短暂为空（符号链接重建瞬间），15 秒后稳定为 `/var/db/timezone/zoneinfo/Asia/Tokyo`，未被自动改回；恢复 `Active=false` 与 `America/Los_Angeles` 正常。`posture` 仍保持先关自动时区再改时区的顺序，以防位置变化触发 `timed` 回写。
+  - 5 分钟不回滚实测（O-2，2026-12-09 Owner Mac-mini 终端执行）：设 `Active=false` 并切到 `Asia/Tokyo` 后，`t=0m` 符号链接重建瞬间短暂为空，`t=1m` 至 `t=5m` 连续五次 `readlink /etc/localtime` 均稳定为 `/var/db/timezone/zoneinfo/Asia/Tokyo`，未被回滚；随后恢复 `America/Los_Angeles` 正常。
 3. ~~出口位置查询选哪两个来源（在线接口 + 本地 GeoLite2？），GeoLite2 的许可证要求用户自己下载~~ 已解决（2026-12-09）：采用两个在线 HTTPS 接口（`ipwho.is` 与 `ipapi.co`），仅用 Go 标准库 `net/http`，保持 `go.mod` 零依赖并避免 GeoLite2 注册与分发限制；两个来源均支持通过 HTTP/SOCKS5 代理查询与注入测试端点。
 
 ## 5. 被否决的方案
