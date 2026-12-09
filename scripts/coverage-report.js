@@ -14,6 +14,7 @@ if (!distDir || !domainsPath) {
 const sets = [
   { id: "private", action: "DIRECT", file: path.join(distDir, "mihomo", "private.list") },
   { id: "webrtc-guard", action: "REJECT", file: path.join(distDir, "mihomo", "webrtc-guard.list") },
+  { id: "ai-block", action: "REJECT", file: path.join(distDir, "mihomo", "ai-block.list") },
   { id: "ai", action: "PROXY", file: path.join(distDir, "mihomo", "ai.list") },
   { id: "reject", action: "REJECT", file: path.join(distDir, "mihomo", "reject.list") },
   { id: "proxy", action: "PROXY", file: path.join(distDir, "mihomo", "proxy.list") },

@@ -48,6 +48,7 @@ var res = globalThis.main(sample);
 var expectedProviders = [
   "rk-private",
   "rk-webrtc-guard",
+  "rk-ai-block",
   "rk-ai",
   "rk-reject",
   "rk-proxy",
@@ -64,6 +65,7 @@ assertEq(res["proxy-groups"][0].proxies, ["Auto", "node-a", "node-b"], "route-ki
 assertEq(res.rules, [
   "RULE-SET,rk-private,DIRECT",
   "RULE-SET,rk-webrtc-guard,REJECT",
+  "RULE-SET,rk-ai-block,REJECT",
   "RULE-SET,rk-ai,route-kit",
   "RULE-SET,rk-reject,REJECT",
   "RULE-SET,rk-proxy,route-kit",

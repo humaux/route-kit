@@ -1,0 +1,13 @@
+[
+  {"kind":"exact","value":"http-intake.logs.us5.datadoghq.com","reason":"Claude Code Datadog log intake telemetry","source":"https://gist.github.com/AdnaneKhan/7a2040bcdebdc923ef73a19f8831132d","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-us5-datadoghq.com","reason":"Claude Code and Desktop Datadog browser-intake telemetry (US5)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-datadoghq.com","reason":"Claude Desktop Datadog browser-intake telemetry (US1)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-us3-datadoghq.com","reason":"Claude Desktop Datadog browser-intake telemetry (US3)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-ap1-datadoghq.com","reason":"Claude Desktop Datadog browser-intake telemetry (AP1)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-ap2-datadoghq.com","reason":"Claude Desktop Datadog browser-intake telemetry (AP2)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-datadoghq.eu","reason":"Claude Desktop Datadog browser-intake telemetry (EU)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"browser-intake-ddog-gov.com","reason":"Claude Desktop Datadog browser-intake telemetry (US1-FED)","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"o1158394.ingest.us.sentry.io","reason":"Claude Code Sentry error-reporting telemetry","source":"https://gist.github.com/AdnaneKhan/7a2040bcdebdc923ef73a19f8831132d","added":"2026-12-09"},
+  {"kind":"exact","value":"cdn.usefathom.com","reason":"claude.ai Fathom analytics","source":"https://claude.com/docs/third-party/claude-desktop/telemetry","added":"2026-12-09"},
+  {"kind":"exact","value":"statsig.anthropic.com","reason":"Anthropic Statsig telemetry; must sit before ai suffix anthropic.com","source":"https://docs.claude.com/en/docs/claude-code/data-usage","added":"2026-12-09"}
+]

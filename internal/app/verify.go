@@ -10,6 +10,7 @@ import (
 type VerifyConfig struct {
 	LockPath        string
 	AIPath          string
+	AIBlockPath     string
 	WebRTCPath      string
 	RejectExtraPath string
 	SamplesPath     string
@@ -18,6 +19,7 @@ type VerifyConfig struct {
 type VerifyPorts struct {
 	Lock        port.LockReader
 	AI          port.AIReader
+	AIBlock     port.AIBlockReader
 	WebRTC      port.WebRTCReader
 	RejectExtra port.RejectExtraReader
 	Source      port.Source
@@ -32,6 +34,13 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 	aiRules, err := ports.AI.ReadAI(cfg.AIPath)
 	if err != nil {
 		return nil, err
+	}
+	var aiBlockRules []routing.Rule
+	if cfg.AIBlockPath != "" && ports.AIBlock != nil {
+		aiBlockRules, err = ports.AIBlock.ReadAIBlock(cfg.AIBlockPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
@@ -61,6 +70,8 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 	var setRules []routing.SetRules
 	for _, sd := range routing.Sets {
 		switch sd.ID {
+		case "ai-block":
+			setRules = append(setRules, routing.SetRules{ID: "ai-block", Rules: aiBlockRules})
 		case "ai":
 			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: aiRules})
 		case "webrtc-guard":

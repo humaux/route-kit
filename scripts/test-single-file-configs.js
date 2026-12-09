@@ -9,6 +9,7 @@ const assetDir = process.argv[4];
 const expectedOrder = [
   "surge-private.txt",
   "surge-webrtc-guard.list",
+  "surge-ai-block.txt",
   "surge-ai.txt",
   "surge-reject.txt",
   "surge-proxy.txt",

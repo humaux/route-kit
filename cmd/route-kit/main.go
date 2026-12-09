@@ -51,8 +51,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture>")
-	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> --webrtc <file> --out <dir>")
-	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> --webrtc <file> --samples <file>")
+	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
+	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
 	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 }
@@ -68,6 +68,7 @@ func runBuild(args []string) {
 	fs2 := flag.NewFlagSet("build", flag.ExitOnError)
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
+	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
 	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	out := fs2.String("out", "", "output directory")
@@ -77,10 +78,11 @@ func runBuild(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, OutDir: *out}
+	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, OutDir: *out}
 	ports := app.BuildPorts{
 		Lock:        a,
 		AI:          a,
+		AIBlock:     a,
 		WebRTC:      a,
 		RejectExtra: a,
 		Source:      upstream.New(),
@@ -103,6 +105,7 @@ func runVerify(args []string) {
 	fs2 := flag.NewFlagSet("verify", flag.ExitOnError)
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
+	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
 	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	samples := fs2.String("samples", "", "path to first-match.json")
@@ -112,10 +115,11 @@ func runVerify(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
+	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
 	ports := app.VerifyPorts{
 		Lock:        a,
 		AI:          a,
+		AIBlock:     a,
 		WebRTC:      a,
 		RejectExtra: a,
 		Source:      upstream.New(),
@@ -163,10 +167,11 @@ func runDoctor(args []string) {
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
 	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
-	dnsHost := fs2.String("dns-host", "cdn.usefathom.com", "host to probe for DNS / fake-ip resolution")
+	dnsHost := fs2.String("dns-host", "api.anthropic.com", "host to probe for DNS / fake-ip resolution")
 	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
 	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
+	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json for embedded first-match check")
 	webrtc := fs2.String("webrtc", "", "optional path to webrtc-guard.json for embedded first-match check")
 	samples := fs2.String("samples", "", "optional path to first-match.json for embedded first-match check")
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
@@ -207,12 +212,14 @@ func runDoctor(args []string) {
 		docCfg.Verify = &app.VerifyConfig{
 			LockPath:    *lock,
 			AIPath:      *ai,
+			AIBlockPath: *aiBlock,
 			WebRTCPath:  *webrtc,
 			SamplesPath: *samples,
 		}
 		docPorts.Verify = app.VerifyPorts{
 			Lock:    a,
 			AI:      a,
+			AIBlock: a,
 			WebRTC:  a,
 			Source:  upstream.New(),
 			Samples: a,
@@ -277,8 +284,10 @@ func runDoctor(args []string) {
 	}
 	if rep.Mihomo.Reachable {
 		fmt.Printf("mihomo: reachable version=%s mode=%s proxies=%d rules=%d\n", rep.Mihomo.Version, rep.Mihomo.Mode, rep.Mihomo.ProxyCount, rep.Mihomo.RuleCount)
+		fmt.Printf("ai_block: present=%v before_ai=%v\n", rep.Mihomo.AIBlockPresent, rep.Mihomo.AIBlockBeforeAI)
 	} else {
 		fmt.Println("mihomo: unreachable")
+		fmt.Println("ai_block: unknown")
 	}
 }
 

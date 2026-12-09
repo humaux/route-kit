@@ -7,7 +7,7 @@ import (
 	"github.com/humaux/route-kit/internal/port"
 )
 
-var geoSiteSets = []string{"private", "ai", "reject", "proxy", "direct"}
+var geoSiteSets = []string{"private", "ai-block", "ai", "reject", "proxy", "direct"}
 
 type Bundle struct{}
 

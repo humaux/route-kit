@@ -65,6 +65,10 @@ func (a *Adapter) ReadAI(path string) ([]routing.Rule, error) {
 	return readSetJSON(path, "ai", routing.ActionProxy)
 }
 
+func (a *Adapter) ReadAIBlock(path string) ([]routing.Rule, error) {
+	return readSetJSON(path, "ai-block", routing.ActionReject)
+}
+
 func (a *Adapter) ReadWebRTC(path string) ([]routing.Rule, error) {
 	return readSetJSON(path, "webrtc-guard", routing.ActionReject)
 }

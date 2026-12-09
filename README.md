@@ -6,12 +6,13 @@ Verifiable routing rules, a read-only doctor, and egress-aligned device posture 
 
 ## Rule sets
 
-Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service domains such as `cdn.usefathom.com` are never blocked by the ad list.
+Each release ships these eight sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins. `ai-block` sits before `ai` so exact third-party telemetry hosts such as `statsig.anthropic.com` are rejected before `anthropic.com` matches `ai`; `ai` sits before `reject` so AI feature-flag hosts such as `cdn.growthbook.io` are never blocked by the ad list.
 
 | Set | Matches | Final action |
 |---|---|---|
 | `private` | LAN and private names | DIRECT |
 | `webrtc-guard` | STUN/TURN ports and `stun` keyword | REJECT |
+| `ai-block` | Exact third-party AI telemetry hosts (see `data/sets/ai-block.json`) | REJECT |
 | `ai` | Hand-curated AI services (see `data/sets/ai.json`) | PROXY |
 | `reject` | Ads and trackers | REJECT |
 | `proxy` | Blocked-abroad domains | PROXY |
@@ -19,6 +20,29 @@ Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order
 | `cn-ip` | Mainland IPv4 and IPv6 CIDRs | DIRECT |
 
 Unmatched traffic takes the final action, `PROXY`.
+
+## Claude telemetry
+
+`ai-block` rejects exact third-party telemetry hosts (Datadog, Sentry, Fathom, `statsig.anthropic.com`). First-party telemetry paths on `claude.ai` and `api.anthropic.com` share the main API domains and cannot be blocked by hostname.
+
+For Claude Code, add these environment variables to `~/.claude/settings.json` under `env` (source: [Claude Code Data Usage](https://docs.claude.com/en/docs/claude-code/data-usage)):
+
+```json
+{
+  "env": {
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+  }
+}
+```
+
+Known side effects:
+- Disabling telemetry may also disable feature-flag evaluation, so some features may be unavailable (per official docs).
+- Blocking telemetry domains at the network layer can cause Claude Code to display `offline` ([anthropics/claude-code#1805](https://github.com/anthropics/claude-code/issues/1805)) or trigger retry loops ([anthropics/claude-code#85707](https://github.com/anthropics/claude-code/issues/85707)).
+
+For Claude Desktop, see `disableEssentialTelemetry` and `disableNonessentialTelemetry` in managed configuration ([Claude Desktop Telemetry](https://claude.com/docs/third-party/claude-desktop/telemetry)). `route-kit posture` does not modify these settings.
 
 ## Using a release
 

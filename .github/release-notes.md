@@ -38,12 +38,19 @@
 
 ## sing-box
 
-使用本版本附带的 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
+使用本版本附带的 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai-block` → `ai` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
 
 ```json
 {
   "route": {
     "rule_set": [
+      {
+        "type": "remote",
+        "tag": "rk-ai-block",
+        "format": "binary",
+        "url": "https://github.com/humaux/route-kit/releases/download/__TAG__/sing-box-ai-block.srs",
+        "download_detour": "direct"
+      },
       {
         "type": "remote",
         "tag": "rk-ai",
@@ -60,12 +67,17 @@
       }
     ],
     "rules": [
+      { "rule_set": ["rk-ai-block"], "action": "reject" },
       { "rule_set": ["rk-ai"], "action": "route", "outbound": "proxy" },
       { "rule_set": ["rk-reject"], "action": "reject" }
     ]
   }
 }
 ```
+
+## Claude 遥测（推荐环境变量）
+
+本版本通过 `ai-block` 拦截 Claude 第三方遥测精确域名（Datadog、Sentry、Fathom、`statsig.anthropic.com`）。同域遥测路径无法按域名拦截，建议在 `~/.claude/settings.json` 的 `env` 中设置 `DISABLE_TELEMETRY=1`、`DISABLE_ERROR_REPORTING=1`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`（来源：https://docs.claude.com/en/docs/claude-code/data-usage ）。Claude Desktop 可通过 managed configuration 设置 `disableEssentialTelemetry` 与 `disableNonessentialTelemetry`（route-kit 不代改）。副作用：可能关闭部分功能开关，网络层拦截可能触发 offline 显示（#1805）或重试（#85707）。
 
 ## v2rayN / v2rayNG（Xray 内核，文件形式）
 
