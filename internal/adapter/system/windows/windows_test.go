@@ -27,6 +27,24 @@ func TestObserveMapsWindowsTimezoneToIANA(t *testing.T) {
 	}
 }
 
+func TestObserveStripsDSTOffSuffix(t *testing.T) {
+	a := &Adapter{
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if name == "tzutil" {
+				return []byte("China Standard Time_dstoff"), nil
+			}
+			return []byte("STATE : 1 STOPPED"), nil
+		},
+	}
+	got, err := a.Observe(context.Background())
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if got.Timezone != "Asia/Shanghai" || got.AutoTimezone {
+		t.Fatalf("unexpected state: %+v", got)
+	}
+}
+
 func TestApplyAndRestoreWithCLDRMap(t *testing.T) {
 	var calls []string
 	a := &Adapter{

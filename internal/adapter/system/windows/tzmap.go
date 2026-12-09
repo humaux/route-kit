@@ -1,5 +1,7 @@
 package windows
 
+import "strings"
+
 var ianaToWindows = map[string]string{
 	"UTC":                 "UTC",
 	"Etc/UTC":             "UTC",
@@ -72,6 +74,6 @@ func IANAToWindows(iana string) (string, bool) {
 }
 
 func WindowsToIANA(win string) (string, bool) {
-	v, ok := windowsToIANA[win]
+	v, ok := windowsToIANA[strings.TrimSuffix(strings.TrimSpace(win), "_dstoff")]
 	return v, ok
 }
