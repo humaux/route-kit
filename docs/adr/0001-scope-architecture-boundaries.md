@@ -39,7 +39,7 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 
 规则集合：`private`、`reject`、`proxy`、`direct`、`cn-ip`、`ai`（自己维护的窄范围集合）、`webrtc-guard`。
 
-规则顺序：`ai` 排在 `reject` 前面，保证 `statsig.anthropic.com` 这类 AI 服务的功能开关不会被广告规则拦掉。由 `verify` 强制检查。
+规则顺序：`ai` 排在 `reject` 前面，保证 `cdn.usefathom.com` 这类同时出现在广告名单里的 AI 服务域名不会被广告规则拦掉。由 `verify` 强制检查。
 
 ### 2.3 设备环境模块（时区与定位）
 
