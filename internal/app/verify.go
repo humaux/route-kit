@@ -10,12 +10,14 @@ import (
 type VerifyConfig struct {
 	LockPath    string
 	AIPath      string
+	WebRTCPath  string
 	SamplesPath string
 }
 
 type VerifyPorts struct {
 	Lock    port.LockReader
 	AI      port.AIReader
+	WebRTC  port.WebRTCReader
 	Source  port.Source
 	Samples port.SamplesReader
 }
@@ -26,6 +28,10 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 		return nil, err
 	}
 	aiRules, err := ports.AI.ReadAI(cfg.AIPath)
+	if err != nil {
+		return nil, err
+	}
+	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
 		return nil, err
 	}
@@ -45,16 +51,29 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 
 	var setRules []routing.SetRules
 	for _, sd := range routing.Sets {
-		if sd.ID == "ai" {
+		switch sd.ID {
+		case "ai":
 			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: aiRules})
-			continue
+		case "webrtc-guard":
+			setRules = append(setRules, routing.SetRules{ID: "webrtc-guard", Rules: webrtcRules})
+		case "cn-ip":
+			data, ok := setData[sd.ID]
+			if !ok {
+				continue
+			}
+			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
+			if err != nil {
+				return nil, fmt.Errorf("verify: parse cn-ip: %w", err)
+			}
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: cidrRules})
+		default:
+			data, ok := setData[sd.ID]
+			if !ok {
+				continue
+			}
+			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
 		}
-		data, ok := setData[sd.ID]
-		if !ok {
-			continue
-		}
-		pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-		setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
 	}
 
 	rs := routing.Build(setRules)
