@@ -2,22 +2,127 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: pre-alpha. This commit contains the domain core, CI gates and ADR-0001. No rules are published yet.
+> Status: pre-alpha. The release workflow is in place; no release has been published yet. Published releases will appear under [Releases](https://github.com/humaux/route-kit/releases).
 
-## 简介
+## Rule sets
 
-route-kit 提供三样东西：
+Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service feature flags such as `statsig.anthropic.com` are never blocked by the ad list.
 
-1. **规则**：`private`、`ai`、`reject`、`proxy`、`direct`、`cn-ip`、`webrtc-guard`，按首条命中顺序校验后发布（`ai` 排在 `reject` 前）。
-2. **doctor**：只读体检，检查出口、DNS、WebRTC、IPv6 接管、首条命中、时区与出口是否一致。
-3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；先出计划，`--apply` 才执行，执行前备份，可 `restore`。
+| Set | Matches | Final action |
+|---|---|---|
+| `private` | LAN and private names | DIRECT |
+| `webrtc-guard` | STUN/TURN ports and `stun` keyword | REJECT |
+| `ai` | Hand-curated AI services (see `data/sets/ai.json`) | PROXY |
+| `reject` | Ads and trackers | REJECT |
+| `proxy` | Blocked-abroad domains | PROXY |
+| `direct` | Mainland services | DIRECT |
+| `cn-ip` | Mainland IPv4 and IPv6 CIDRs | DIRECT |
 
-所有编译和测试只在 CI 中运行。设计与边界见 [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md)。
+Unmatched traffic takes the final action, `PROXY`.
+
+## Using a release
+
+Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file.
+
+```text
+https://github.com/humaux/route-kit/releases/download/<tag>/<asset>
+```
+
+Replace `<tag>` with a tag from the Releases page. Assets are named `<client>-<set>.<ext>`, for example `mihomo-ai.mrs`, `surge-ai.txt`, `sing-box-ai.srs`.
+
+Verify a download:
+
+```sh
+curl -fsSLO https://github.com/humaux/route-kit/releases/download/<tag>/SHA256SUMS
+curl -fsSLO https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-ai.mrs
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+### Mihomo
+
+```yaml
+rules:
+  - DOMAIN,my-own-host.example.com,DIRECT   # your rules go first
+  - RULE-SET,rk-ai,PROXY
+  - RULE-SET,rk-reject,REJECT
+  # ... other route-kit sets, in the order shown in the table above
+
+rule-providers:
+  rk-ai:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-ai.mrs"
+    interval: 86400
+  rk-reject:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-reject.mrs"
+    interval: 86400
+```
+
+### Surge
+
+```ini
+[Rule]
+DOMAIN,my-own-host.example.com,DIRECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,PROXY
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
+FINAL,PROXY
+```
+
+### sing-box
+
+```json
+{
+  "route": {
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "rk-ai",
+        "format": "binary",
+        "url": "https://github.com/humaux/route-kit/releases/download/<tag>/sing-box-ai.srs",
+        "download_detour": "direct"
+      }
+    ],
+    "rules": [
+      { "domain": ["my-own-host.example.com"], "action": "route", "outbound": "direct" },
+      { "rule_set": ["rk-ai"], "action": "route", "outbound": "proxy" }
+    ]
+  }
+}
+```
+
+## Commands
+
+The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
+
+- `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --out dist` fetches the pinned upstreams and writes all client formats.
+- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --samples data/samples/first-match.json` checks the first-match regression table.
+- `route-kit version` prints the release tag.
+
+`doctor` and `posture` are planned and not yet implemented; see [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md).
 
 ## Own rules
 
 route-kit has no override layer. Put your own rules in your client config **before** the route-kit rule sets, or fork the repository.
 
+## Development
+
+Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go build` or `go test` locally; see [AGENTS.md](AGENTS.md).
+
+## 简介（中文）
+
+route-kit 提供三样东西：
+
+1. **规则**：`private`、`ai`、`reject`、`proxy`、`direct`、`cn-ip`、`webrtc-guard`，按首条命中顺序校验后发布（`ai` 排在 `reject` 前）。
+2. **doctor**（未实现）：只读体检，检查出口、DNS、WebRTC、IPv6 接管、首条命中、时区与出口是否一致。
+3. **posture**（未实现）：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；先出计划，`--apply` 才执行，执行前备份，可 `restore`。
+
+使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。
+
 ## License
 
-GPL-3.0-or-later.
+GPL-3.0-or-later. Upstream data sources and their licenses are listed in [NOTICE.md](NOTICE.md).
