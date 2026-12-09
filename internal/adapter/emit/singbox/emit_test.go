@@ -62,12 +62,14 @@ func TestEmitWebRTC(t *testing.T) {
 	if err := json.Unmarshal(data, &rs); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
-	h := rs.Rules[0]
-	if len(h.Port) != 1 || h.Port[0] != 3478 {
-		t.Fatalf("port = %v", h.Port)
+	if len(rs.Rules) != 2 {
+		t.Fatalf("rules count = %d, want 2 (separate headless rules for OR semantics)", len(rs.Rules))
 	}
-	if len(h.DomainKeyword) != 1 || h.DomainKeyword[0] != "stun" {
-		t.Fatalf("domain_keyword = %v", h.DomainKeyword)
+	if len(rs.Rules[0].DomainKeyword) != 1 || rs.Rules[0].DomainKeyword[0] != "stun" || len(rs.Rules[0].Port) != 0 {
+		t.Fatalf("rules[0] = %+v", rs.Rules[0])
+	}
+	if len(rs.Rules[1].Port) != 1 || rs.Rules[1].Port[0] != 3478 || len(rs.Rules[1].DomainKeyword) != 0 {
+		t.Fatalf("rules[1] = %+v", rs.Rules[1])
 	}
 }
 

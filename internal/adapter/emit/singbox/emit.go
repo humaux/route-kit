@@ -86,19 +86,27 @@ func Emit(rules []routing.Rule) []byte {
 	sort.Strings(ipCidrs)
 	sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
 
-	h := headless{
-		Domain:        nilIfEmpty(domains),
-		DomainSuffix:  nilIfEmpty(domainSuffixes),
-		DomainKeyword: nilIfEmpty(domainKeywords),
-		IPCidr:        nilIfEmpty(ipCidrs),
+	var headlessRules []headless
+	if len(domains) > 0 || len(domainSuffixes) > 0 || len(domainKeywords) > 0 || len(ipCidrs) > 0 {
+		headlessRules = append(headlessRules, headless{
+			Domain:        nilIfEmpty(domains),
+			DomainSuffix:  nilIfEmpty(domainSuffixes),
+			DomainKeyword: nilIfEmpty(domainKeywords),
+			IPCidr:        nilIfEmpty(ipCidrs),
+		})
 	}
 	if len(ports) > 0 {
-		h.Port = ports
+		headlessRules = append(headlessRules, headless{
+			Port: ports,
+		})
+	}
+	if len(headlessRules) == 0 {
+		headlessRules = []headless{}
 	}
 
 	rs := ruleSetFile{
 		Version: ruleSetVersion,
-		Rules:   []headless{h},
+		Rules:   headlessRules,
 	}
 
 	data, err := json.MarshalIndent(rs, "", "  ")
