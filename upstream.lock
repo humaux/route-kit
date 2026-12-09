@@ -28,6 +28,14 @@
       "commit": "686c28b7610e73642dd50fd1b9d00b839aad13e7",
       "path": "direct-list.txt",
       "sha256": "830ae421ffecb3b0fc7974fe20f23e65837dd9c9333acf5851f8d4a0af15a7de"
+    },
+    {
+      "id": "cn-ip",
+      "repo": "Loyalsoldier/geoip",
+      "branch": "release",
+      "commit": "f056ef9baa0cfd2709f941d1eeabb72a136ca9a3",
+      "path": "text/cn.txt",
+      "sha256": "d12e10fd8fb9d85a1044f50439986bb678ebe79045f1df9324a26fb5540d93ad"
     }
   ]
 }

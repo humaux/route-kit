@@ -6,5 +6,10 @@
   {"host":"route-kit-ci-unmatched.nonexistenttld","action":"PROXY","set":""},
   {"host":"0.avmarket.rs","action":"REJECT","set":"reject"},
   {"host":"bilibili.com","action":"DIRECT","set":"direct"},
-  {"host":"github.com","action":"PROXY","set":"proxy"}
+  {"host":"github.com","action":"PROXY","set":"proxy"},
+  {"host":"stun.l.google.com","port":19302,"action":"REJECT","set":"webrtc-guard"},
+  {"ip":"192.0.2.10","port":3478,"action":"REJECT","set":"webrtc-guard"},
+  {"ip":"1.1.8.0","action":"DIRECT","set":"cn-ip"},
+  {"ip":"2001:250::","action":"DIRECT","set":"cn-ip"},
+  {"ip":"198.51.100.7","port":443,"action":"PROXY","set":""}
 ]

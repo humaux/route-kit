@@ -23,8 +23,13 @@ type Sink interface {
 	Write(name string, data []byte) error
 }
 
+type EmitOutput struct {
+	Name string
+	Data []byte
+}
+
 type Emitter interface {
-	Emit(setID string, rules []routing.Rule) (name string, data []byte)
+	Emit(setID string, rules []routing.Rule) []EmitOutput
 }
 
 type LockReader interface {
@@ -33,6 +38,10 @@ type LockReader interface {
 
 type AIReader interface {
 	ReadAI(path string) ([]routing.Rule, error)
+}
+
+type WebRTCReader interface {
+	ReadWebRTC(path string) ([]routing.Rule, error)
 }
 
 type SamplesReader interface {

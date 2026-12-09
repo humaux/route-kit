@@ -9,14 +9,16 @@ import (
 )
 
 type BuildConfig struct {
-	LockPath string
-	AIPath   string
-	OutDir   string
+	LockPath   string
+	AIPath     string
+	WebRTCPath string
+	OutDir     string
 }
 
 type BuildPorts struct {
 	Lock     port.LockReader
 	AI       port.AIReader
+	WebRTC   port.WebRTCReader
 	Source   port.Source
 	Emitter  port.Emitter
 	Sink     port.Sink
@@ -32,6 +34,10 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 	if err != nil {
 		return err
 	}
+	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
+	if err != nil {
+		return err
+	}
 
 	setData := map[string][]byte{}
 	for _, entry := range lock.Sources {
@@ -44,16 +50,29 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 
 	var setRules []routing.SetRules
 	for _, sd := range routing.Sets {
-		if sd.ID == "ai" {
+		switch sd.ID {
+		case "ai":
 			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: aiRules})
-			continue
+		case "webrtc-guard":
+			setRules = append(setRules, routing.SetRules{ID: "webrtc-guard", Rules: webrtcRules})
+		case "cn-ip":
+			data, ok := setData[sd.ID]
+			if !ok {
+				continue
+			}
+			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
+			if err != nil {
+				return fmt.Errorf("build: parse cn-ip: %w", err)
+			}
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: cidrRules})
+		default:
+			data, ok := setData[sd.ID]
+			if !ok {
+				continue
+			}
+			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
+			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
 		}
-		data, ok := setData[sd.ID]
-		if !ok {
-			continue
-		}
-		pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-		setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: pr.Rules})
 	}
 
 	rs := routing.Build(setRules)
@@ -66,11 +85,12 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 				rules = append(rules, r)
 			}
 		}
-		name, content := ports.Emitter.Emit(sd.ID, rules)
-		absName := filepath.Join(cfg.OutDir, name)
-		outputs[name] = content
-		if err := ports.Sink.Write(absName, content); err != nil {
-			return fmt.Errorf("build: write %s: %w", absName, err)
+		for _, out := range ports.Emitter.Emit(sd.ID, rules) {
+			absName := filepath.Join(cfg.OutDir, out.Name)
+			outputs[out.Name] = out.Data
+			if err := ports.Sink.Write(absName, out.Data); err != nil {
+				return fmt.Errorf("build: write %s: %w", absName, err)
+			}
 		}
 	}
 
