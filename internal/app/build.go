@@ -21,6 +21,7 @@ type BuildPorts struct {
 	WebRTC   port.WebRTCReader
 	Source   port.Source
 	Emitter  port.Emitter
+	Bundle   port.BundleEmitter
 	Sink     port.Sink
 	Manifest port.ManifestWriter
 }
@@ -86,6 +87,24 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 			}
 		}
 		for _, out := range ports.Emitter.Emit(sd.ID, rules) {
+			absName := filepath.Join(cfg.OutDir, out.Name)
+			outputs[out.Name] = out.Data
+			if err := ports.Sink.Write(absName, out.Data); err != nil {
+				return fmt.Errorf("build: write %s: %w", absName, err)
+			}
+		}
+	}
+
+	if ports.Bundle != nil {
+		bySet := make(map[string][]routing.Rule, len(routing.Sets))
+		for _, r := range rs.Rules {
+			bySet[r.Set] = append(bySet[r.Set], r)
+		}
+		bundle, err := ports.Bundle.EmitBundle(bySet)
+		if err != nil {
+			return fmt.Errorf("build: bundle: %w", err)
+		}
+		for _, out := range bundle {
 			absName := filepath.Join(cfg.OutDir, out.Name)
 			outputs[out.Name] = out.Data
 			if err := ports.Sink.Write(absName, out.Data); err != nil {

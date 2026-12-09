@@ -13,7 +13,7 @@
   - 路由规则实体：[RulesItem.cs](https://github.com/2dust/v2rayN/blob/931f5efebd99b43469f5ce0f26a45a6c6eefff7a/v2rayN/ServiceLib/Models/Entities/RulesItem.cs)
 - 导入格式为 JSON 数组，每条规则支持：
   - `port`（字符串，如 `"3478,5349,19302-19309"`）
-  - `outboundTag`（`"proxy"` / `"direct"` / `"block"`）
+  - `outboundTag`（`"proxy"` / `"direct"` / `"block"`，已核实：[SampleClientConfig](https://github.com/2dust/v2rayN/blob/931f5efebd99b43469f5ce0f26a45a6c6eefff7a/v2rayN/ServiceLib/Sample/SampleClientConfig) 出站 tag 为 `direct`/`block`，[custom_routing_white](https://github.com/2dust/v2rayN/blob/931f5efebd99b43469f5ce0f26a45a6c6eefff7a/v2rayN/ServiceLib/Sample/custom_routing_white) 使用 `proxy`/`direct`/`block` 三种 tag，并示范 `port`、`domain`（`geosite:`）、`ip`（`geoip:`）字段）
   - `domain`（字符串数组，如 `["ext:route-kit-geosite.dat:rk-ai"]`）
   - `ip`（字符串数组，如 `["ext:route-kit-geoip.dat:rk-cn-ip"]`）
   - `enabled`（布尔，默认 `true`）、`remarks`（字符串）
