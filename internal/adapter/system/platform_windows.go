@@ -10,3 +10,7 @@ import (
 func New() port.SystemAdapter {
 	return windows.New()
 }
+
+func NewLocationReader() port.LocationReader {
+	return windows.New()
+}

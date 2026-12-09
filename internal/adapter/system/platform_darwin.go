@@ -10,3 +10,7 @@ import (
 func New() port.SystemAdapter {
 	return darwin.New()
 }
+
+func NewLocationReader() port.LocationReader {
+	return darwin.New()
+}

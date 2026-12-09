@@ -78,3 +78,19 @@ func (a *Adapter) Restore(ctx context.Context, state port.SystemState) error {
 	}
 	return nil
 }
+
+func (a *Adapter) ReadLocation(ctx context.Context) port.LocationStatus {
+	out, err := a.Run(ctx, "systemctl", "is-active", "geoclue")
+	val := strings.TrimSpace(string(out))
+	switch val {
+	case "active":
+		return port.LocationStatus{Known: true, Enabled: true, Note: "geoclue active"}
+	case "inactive", "failed", "deactivating":
+		return port.LocationStatus{Known: true, Enabled: false, Note: "geoclue " + val}
+	default:
+		if err != nil {
+			return port.LocationStatus{Known: false, Enabled: false, Note: "geoclue status unknown"}
+		}
+		return port.LocationStatus{Known: false, Enabled: false, Note: "geoclue " + val}
+	}
+}

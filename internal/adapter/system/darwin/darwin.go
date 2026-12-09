@@ -73,3 +73,11 @@ func (a *Adapter) Restore(ctx context.Context, state port.SystemState) error {
 	_, err := a.Run(ctx, "defaults", "write", "/Library/Preferences/com.apple.timezone.auto", "Active", "-bool", val)
 	return err
 }
+
+func (a *Adapter) ReadLocation(_ context.Context) port.LocationStatus {
+	return port.LocationStatus{
+		Known:   false,
+		Enabled: false,
+		Note:    "unknown; check System Settings -> Privacy & Security -> Location Services",
+	}
+}
