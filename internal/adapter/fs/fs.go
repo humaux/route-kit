@@ -210,3 +210,29 @@ func (a *Adapter) WriteManifest(outDir string, lockPath string, files map[string
 	}
 	return os.WriteFile(dest, data, 0o644)
 }
+
+func (a *Adapter) SaveBackup(path string, state port.SystemState) error {
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return fmt.Errorf("backup: marshal: %w", err)
+	}
+	data = append(data, '\n')
+	if dir := filepath.Dir(path); dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("backup: mkdir: %w", err)
+		}
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+func (a *Adapter) LoadBackup(path string) (port.SystemState, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return port.SystemState{}, fmt.Errorf("backup: read %s: %w", path, err)
+	}
+	var state port.SystemState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return port.SystemState{}, fmt.Errorf("backup: parse %s: %w", path, err)
+	}
+	return state, nil
+}

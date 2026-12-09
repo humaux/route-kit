@@ -16,6 +16,7 @@ import (
 	"github.com/humaux/route-kit/internal/adapter/fs"
 	"github.com/humaux/route-kit/internal/adapter/geoip"
 	"github.com/humaux/route-kit/internal/adapter/mihomoapi"
+	"github.com/humaux/route-kit/internal/adapter/system"
 	"github.com/humaux/route-kit/internal/adapter/upstream"
 	"github.com/humaux/route-kit/internal/app"
 )
@@ -36,6 +37,8 @@ func main() {
 		runVerify(os.Args[2:])
 	case "doctor":
 		runDoctor(os.Args[2:])
+	case "posture":
+		runPosture(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "route-kit: unknown command %q\n", os.Args[1])
 		usage()
@@ -44,10 +47,11 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor>")
-	fmt.Fprintln(os.Stderr, "  build  --lock <file> --ai <file> --webrtc <file> --out <dir>")
-	fmt.Fprintln(os.Stderr, "  verify --lock <file> --ai <file> --webrtc <file> --samples <file>")
-	fmt.Fprintln(os.Stderr, "  doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--raw] [--json]")
+	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture>")
+	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> --webrtc <file> --out <dir>")
+	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> --webrtc <file> --samples <file>")
+	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--raw] [--json]")
+	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 }
 
 func mustParse(fs2 *flag.FlagSet, args []string) {
@@ -193,4 +197,125 @@ func localTimezone() string {
 		}
 	}
 	return time.Now().Location().String()
+}
+
+func runPosture(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: route-kit posture <plan|apply|restore> [flags]")
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "plan":
+		runPosturePlan(args[1:])
+	case "apply":
+		runPostureApply(args[1:])
+	case "restore":
+		runPostureRestore(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "posture: unknown subcommand %q\n", args[0])
+		os.Exit(2)
+	}
+}
+
+func runPosturePlan(args []string) {
+	fs2 := flag.NewFlagSet("posture plan", flag.ExitOnError)
+	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP lookups")
+	asJSON := fs2.Bool("json", false, "output plan as JSON")
+	mustParse(fs2, args)
+
+	geoClient, err := geoip.New(*proxyURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture plan:", err)
+		os.Exit(2)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	plan, _, err := app.PosturePlan(ctx, app.PosturePorts{
+		GeoIP:  geoClient,
+		System: system.New(),
+		Backup: fs.New(),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture plan:", err)
+		os.Exit(1)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(plan)
+		return
+	}
+	if plan.Empty() {
+		fmt.Printf("posture: already aligned with %s (no changes)\n", plan.Target)
+		return
+	}
+	fmt.Printf("target_timezone: %s\n", plan.Target)
+	for _, s := range plan.Steps {
+		fmt.Printf("step: %s (%s -> %s)\n", s.Kind, s.From, s.To)
+	}
+}
+
+func runPostureApply(args []string) {
+	fs2 := flag.NewFlagSet("posture apply", flag.ExitOnError)
+	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP lookups")
+	backupPath := fs2.String("backup", "posture-backup.json", "path to save pre-change backup")
+	doApply := fs2.Bool("apply", false, "execute the plan (without --apply only prints the plan)")
+	mustParse(fs2, args)
+
+	geoClient, err := geoip.New(*proxyURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture apply:", err)
+		os.Exit(2)
+	}
+	ports := app.PosturePorts{
+		GeoIP:  geoClient,
+		System: system.New(),
+		Backup: fs.New(),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if !*doApply {
+		plan, _, err := app.PosturePlan(ctx, ports)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "posture apply:", err)
+			os.Exit(1)
+		}
+		if plan.Empty() {
+			fmt.Printf("posture: already aligned with %s (no changes)\n", plan.Target)
+			return
+		}
+		fmt.Printf("dry-run target_timezone: %s (pass --apply to execute)\n", plan.Target)
+		for _, s := range plan.Steps {
+			fmt.Printf("step: %s (%s -> %s)\n", s.Kind, s.From, s.To)
+		}
+		return
+	}
+	plan, err := app.PostureApply(ctx, *backupPath, ports)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture apply:", err)
+		os.Exit(1)
+	}
+	if plan.Empty() {
+		fmt.Printf("posture: already aligned with %s (no changes)\n", plan.Target)
+		return
+	}
+	fmt.Printf("posture: applied %d step(s) for %s (backup: %s)\n", len(plan.Steps), plan.Target, *backupPath)
+}
+
+func runPostureRestore(args []string) {
+	fs2 := flag.NewFlagSet("posture restore", flag.ExitOnError)
+	backupPath := fs2.String("backup", "posture-backup.json", "path to backup file")
+	mustParse(fs2, args)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	state, err := app.PostureRestore(ctx, *backupPath, app.PosturePorts{
+		System: system.New(),
+		Backup: fs.New(),
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture restore:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("posture: restored timezone=%s auto_timezone=%v\n", state.Timezone, state.AutoTimezone)
 }
