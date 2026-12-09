@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 
+	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/domain/routing"
 )
 
@@ -79,4 +80,22 @@ type MihomoStatus struct {
 
 type MihomoClient interface {
 	Inspect(ctx context.Context) (MihomoStatus, error)
+}
+
+type SystemState struct {
+	Timezone         string `json:"timezone"`
+	AutoTimezone     bool   `json:"auto_timezone"`
+	LocationServices bool   `json:"location_services"`
+	LocationKnown    bool   `json:"location_known"`
+}
+
+type SystemAdapter interface {
+	Observe(ctx context.Context) (SystemState, error)
+	ApplyStep(ctx context.Context, step posture.Step) error
+	Restore(ctx context.Context, state SystemState) error
+}
+
+type BackupStore interface {
+	SaveBackup(path string, state SystemState) error
+	LoadBackup(path string) (SystemState, error)
 }
