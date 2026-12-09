@@ -4,6 +4,7 @@
     {
       "id": "private",
       "repo": "Loyalsoldier/domain-list-custom",
+      "branch": "release",
       "commit": "7503f3b86c7a04b4bc3a1d637fc3ba038d353bec",
       "path": "private.txt",
       "sha256": "e47e0f71fb6bc46d40a4178ee356c9d615512ccef25ba00838ca0e66e332ab34"
@@ -11,6 +12,7 @@
     {
       "id": "reject",
       "repo": "Loyalsoldier/v2ray-rules-dat",
+      "branch": "release",
       "commit": "686c28b7610e73642dd50fd1b9d00b839aad13e7",
       "path": "reject-list.txt",
       "sha256": "a070d27764d074ceb882740b04bc9f77663b9bcfcebc304791745038c62cbf4c"
@@ -18,6 +20,7 @@
     {
       "id": "proxy",
       "repo": "Loyalsoldier/v2ray-rules-dat",
+      "branch": "release",
       "commit": "686c28b7610e73642dd50fd1b9d00b839aad13e7",
       "path": "proxy-list.txt",
       "sha256": "0c12d5c0db794215fbafc2e9e8f959ebf3bf272a047863064dbdb34e940ac3bd"
@@ -25,6 +28,7 @@
     {
       "id": "direct",
       "repo": "Loyalsoldier/v2ray-rules-dat",
+      "branch": "release",
       "commit": "686c28b7610e73642dd50fd1b9d00b839aad13e7",
       "path": "direct-list.txt",
       "sha256": "830ae421ffecb3b0fc7974fe20f23e65837dd9c9333acf5851f8d4a0af15a7de"
