@@ -61,7 +61,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 |---|---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
 | Clash Verge Rev | | | `route-kit-mihomo.js` | 待定 | 未实测 |
-| FlClash | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
 | Clash Party | | | `route-kit-mihomo.js` | 待定 | 未实测 |
 | Clash Nyanpasu | | | `route-kit-mihomo.js` | 待定 | 未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
