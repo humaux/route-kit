@@ -41,7 +41,7 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 
 `ai` 集合的收录与排除原则（见 `data/sets/ai.json` 与 `data/sets/ai-exclude.json`）：仅收录主流海外 AI 服务（及 Owner 决定的 DeepL）的专属主域名后缀或精确 API 端点，每条注明固定 commit 来源；严格排除共享基础设施宽后缀（如 `google.com`、`googleapis.com`、`github.com`、`githubusercontent.com`、`amazonaws.com` 等）、上游误归类的非 AI 域名，以及所有国内 AI 服务及其海外版（如 `kimi.ai`、`moonshot.ai`、`deepseek.com`、`doubao.com` 等），由单元测试强制比对。
 
-规则顺序：`ai-block` 排在 `ai` 前面，保证 `statsig.anthropic.com` 等第三方遥测精确域名不会被 `ai` 的 `anthropic.com` 后缀先命中；`ai` 排在 `reject` 前面，保证 `cdn.growthbook.io` 这类 AI 功能开关域名不会被广告规则误拦。由 `verify` 强制检查。
+规则顺序：`ai-block` 排在 `ai` 前面，保证 `statsig.anthropic.com` 等第三方遥测精确域名不会被 `ai` 的 `anthropic.com` 后缀先命中；`ai-ip` 紧跟在 `ai` 后面（`no-resolve`），保证按 IP 直连 Anthropic 官方 Inbound 段时仍走 AI 组；`ai` 排在 `reject` 前面，保证 `cdn.growthbook.io` 这类 AI 功能开关域名不会被广告规则误拦。由 `verify` 强制检查。
 
 ### 2.3 设备环境模块（时区与定位）
 

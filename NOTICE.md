@@ -10,7 +10,7 @@ route-kit is licensed under GPL-3.0-or-later (see `LICENSE`).
 
 ## Self-Maintained Rule Data
 
-- `data/sets/ai.json`, `data/sets/webrtc-guard.json`, `data/sets/reject-extra.json` — maintained in this repository under GPL-3.0-or-later; each entry records its reason and provenance.
+- `data/sets/ai.json`, `data/sets/ai-block.json`, `data/sets/ai-ip.json` (Anthropic official Inbound IP ranges from https://platform.claude.com/docs/en/api/ip-addresses), `data/sets/webrtc-guard.json`, `data/sets/reject-extra.json` — maintained in this repository under GPL-3.0-or-later; each entry records its reason and provenance.
 
 ## CI Build Tools (pinned by version and SHA-256 in `.github/workflows/ci.yml`)
 

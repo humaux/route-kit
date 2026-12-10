@@ -1,0 +1,5 @@
+[
+  {"kind":"cidr","value":"160.79.104.0/23","reason":"Anthropic official Inbound IPv4 range","source":"https://platform.claude.com/docs/en/api/ip-addresses (checked 2026-12-09)","added":"2026-12-09"},
+  {"kind":"cidr","value":"153.61.224.0/22","reason":"Anthropic official Inbound IPv4 range","source":"https://platform.claude.com/docs/en/api/ip-addresses (checked 2026-12-09)","added":"2026-12-09"},
+  {"kind":"cidr","value":"2607:6bc0::/48","reason":"Anthropic official Inbound IPv6 range","source":"https://platform.claude.com/docs/en/api/ip-addresses (checked 2026-12-09)","added":"2026-12-09"}
+]

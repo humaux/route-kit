@@ -10,6 +10,7 @@ import (
 type setInputs struct {
 	AI          []routing.Rule
 	AIBlock     []routing.Rule
+	AIIP        []routing.Rule
 	WebRTC      []routing.Rule
 	RejectExtra []routing.Rule
 }
@@ -31,6 +32,8 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 			setRules = append(setRules, routing.SetRules{ID: "ai-block", Rules: in.AIBlock})
 		case "ai":
 			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: in.AI})
+		case "ai-ip":
+			setRules = append(setRules, routing.SetRules{ID: "ai-ip", Rules: in.AIIP})
 		case "webrtc-guard":
 			setRules = append(setRules, routing.SetRules{ID: "webrtc-guard", Rules: in.WebRTC})
 		case "cn-ip":
@@ -41,6 +44,16 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
 			if err != nil {
 				return nil, fmt.Errorf("%s: parse cn-ip: %w", prefix, err)
+			}
+			for _, aiRule := range in.AIIP {
+				if aiRule.Kind != routing.MatchCIDR {
+					continue
+				}
+				for _, cnRule := range cidrRules {
+					if cnRule.Kind == routing.MatchCIDR && aiRule.CIDR.Overlaps(cnRule.CIDR) {
+						return nil, fmt.Errorf("%s: ai-ip %s overlaps cn-ip %s", prefix, aiRule.CIDR, cnRule.CIDR)
+					}
+				}
 			}
 			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: cidrRules})
 		default:

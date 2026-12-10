@@ -105,7 +105,7 @@ func FileNameRuleSet(setID string) string {
 
 func isDomainOnly(setID string) bool {
 	switch setID {
-	case "cn-ip", "webrtc-guard":
+	case "cn-ip", "webrtc-guard", "ai-ip":
 		return false
 	}
 	return true

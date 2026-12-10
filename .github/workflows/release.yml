@@ -65,9 +65,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify first-match samples
-        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
+        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
       - name: Build rule sets
-        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
+        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
       - name: Download and verify mihomo
         run: |
           set -euo pipefail
@@ -100,9 +100,11 @@ jobs:
               ./mihomo convert-ruleset domain text "${src}" "dist/mihomo/${setid}.mrs"
             fi
           done
-          if [ -f "dist/mihomo/cn-ip.list" ]; then
-            ./mihomo convert-ruleset ipcidr text "dist/mihomo/cn-ip.list" "dist/mihomo/cn-ip.mrs"
-          fi
+          for ipset in ai-ip cn-ip; do
+            if [ -f "dist/mihomo/${ipset}.list" ]; then
+              ./mihomo convert-ruleset ipcidr text "dist/mihomo/${ipset}.list" "dist/mihomo/${ipset}.mrs"
+            fi
+          done
       - name: Build CLI binaries
         env:
           TAG: ${{ steps.tag.outputs.tag }}
@@ -161,6 +163,7 @@ jobs:
               "rk-private": "./dist/mihomo/private.mrs",
               "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
               "rk-ai": "./dist/mihomo/ai.mrs",
+              "rk-ai-ip": "./dist/mihomo/ai-ip.mrs",
               "rk-reject": "./dist/mihomo/reject.mrs",
               "rk-proxy": "./dist/mihomo/proxy.mrs",
               "rk-direct": "./dist/mihomo/direct.mrs",

@@ -40,6 +40,13 @@ function main(config, profileName) {
     url: base + "/mihomo-ai.mrs",
     interval: 86400
   };
+  providers["rk-ai-ip"] = {
+    type: "http",
+    behavior: "ipcidr",
+    format: "mrs",
+    url: base + "/mihomo-ai-ip.mrs",
+    interval: 86400
+  };
   providers["rk-reject"] = {
     type: "http",
     behavior: "domain",
@@ -141,6 +148,7 @@ function main(config, profileName) {
     "RULE-SET,rk-webrtc-guard,REJECT",
     "RULE-SET,rk-ai-block,REJECT",
     "RULE-SET,rk-ai,route-kit-ai",
+    "RULE-SET,rk-ai-ip,route-kit-ai,no-resolve",
     "RULE-SET,rk-reject,REJECT",
     "RULE-SET,rk-proxy,route-kit",
     "RULE-SET,rk-direct,DIRECT",

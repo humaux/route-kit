@@ -11,6 +11,7 @@ const expectedOrder = [
   "surge-webrtc-guard.list",
   "surge-ai-block.txt",
   "surge-ai.txt",
+  "surge-ai-ip.list",
   "surge-reject.txt",
   "surge-proxy.txt",
   "surge-direct.txt",

@@ -33,6 +33,10 @@
   {"host":"stunnel.org","action":"PROXY","set":"proxy","note":"R6-4 关键词 stun 已删除，不得被 webrtc-guard 拦截"},
   {"host":"estun.com","action":"DIRECT","set":"direct","note":"R6-4 关键词 stun 已删除，不得被 webrtc-guard 拦截"},
   {"ip":"192.0.2.10","port":3478,"action":"REJECT","set":"webrtc-guard"},
+  {"ip":"160.79.104.10","port":443,"action":"PROXY","set":"ai-ip"},
+  {"ip":"153.61.224.1","port":443,"action":"PROXY","set":"ai-ip"},
+  {"ip":"2607:6bc0::10","port":443,"action":"PROXY","set":"ai-ip"},
+  {"ip":"160.79.110.1","port":443,"action":"PROXY","set":"","note":"Anthropic outbound /21 outside inbound /23 must not match ai-ip"},
   {"ip":"1.1.8.0","action":"DIRECT","set":"cn-ip"},
   {"ip":"2001:250::","action":"DIRECT","set":"cn-ip"},
   {"ip":"198.51.100.7","port":443,"action":"PROXY","set":""}

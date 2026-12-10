@@ -49,6 +49,12 @@ func buildRouting(rulesBySet map[string][]routing.Rule) []ruleItem {
 	for _, sd := range routing.Sets {
 		tag := outboundTag(sd.Action)
 		switch sd.ID {
+		case "ai-ip":
+			items = append(items, ruleItem{
+				Remarks:     "route-kit ai-ip",
+				OutboundTag: tag,
+				IP:          []string{"ext:" + GeoIPFile + ":rk-ai-ip"},
+			})
 		case "cn-ip":
 			items = append(items, ruleItem{
 				Remarks:     "route-kit cn-ip",
