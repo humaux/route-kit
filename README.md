@@ -2,16 +2,16 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.09.4](https://github.com/humaux/route-kit/releases/tag/v2026.12.09.4) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead.
+> Status: v0.x active. Latest published release: [v2026.12.10.6](https://github.com/humaux/route-kit/releases/tag/v2026.12.10.6) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead.
 
 ## Rule sets
 
-Each release ships these eight sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins. `ai-block` sits before `ai` so exact third-party telemetry hosts such as `statsig.anthropic.com` are rejected before `anthropic.com` matches `ai`; `ai` sits before `reject` so AI feature-flag hosts such as `cdn.growthbook.io` are never blocked by the ad list.
+Each release ships these nine sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins. `ai-block` sits before `ai` so exact third-party telemetry hosts such as `statsig.anthropic.com` are rejected before `anthropic.com` matches `ai`; `ai` sits before `reject` so AI feature-flag hosts such as `cdn.growthbook.io` are never blocked by the ad list.
 
 | Set | Matches | Final action |
 |---|---|---|
 | `private` | LAN and private names | DIRECT |
-| `webrtc-guard` | STUN/TURN ports and `stun` keyword | REJECT |
+| `webrtc-guard` | STUN/TURN ports (3478, 5349, 19302–19309) | REJECT |
 | `ai-block` | Exact third-party AI telemetry hosts (see `data/sets/ai-block.json`) | REJECT |
 | `ai` | Hand-curated AI services (see `data/sets/ai.json`) | PROXY |
 | `ai-ip` | Anthropic official Inbound IPv4/IPv6 CIDRs (see `data/sets/ai-ip.json`) | PROXY |
@@ -21,6 +21,8 @@ Each release ships these eight sets in Mihomo, Surge and sing-box formats. Order
 | `cn-ip` | Mainland IPv4 and IPv6 CIDRs | DIRECT |
 
 Unmatched traffic takes the final action, `PROXY`.
+
+> **WebRTC & UDP note (Windows):** System HTTP/SOCKS proxy alone does not capture raw UDP. On Windows, STUN traffic bypasses the system proxy and exposes the real ISP IP unless **TUN mode** is enabled (so UDP hits `rk-webrtc-guard`) or non-proxied UDP is disabled in the browser.
 
 ### Choosing an AI node per client
 
