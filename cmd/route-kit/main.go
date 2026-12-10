@@ -23,6 +23,7 @@ import (
 	"github.com/humaux/route-kit/internal/adapter/system"
 	"github.com/humaux/route-kit/internal/adapter/upstream"
 	"github.com/humaux/route-kit/internal/app"
+	"github.com/humaux/route-kit/internal/port"
 )
 
 var version = "dev"
@@ -201,9 +202,11 @@ func runDoctor(args []string) {
 			stunEndpoints = append(stunEndpoints, t)
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	docCfg := app.DoctorConfig{
 		Raw:           *raw,
-		SystemZone:    localTimezone(),
+		SystemZone:    localTimezone(ctx),
 		DNSHost:       *dnsHost,
 		StunEndpoints: stunEndpoints,
 	}
@@ -233,8 +236,6 @@ func runDoctor(args []string) {
 			Samples:     a,
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	rep, err := app.Doctor(ctx, docCfg, docPorts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "doctor:", err)
@@ -299,7 +300,16 @@ func runDoctor(args []string) {
 	}
 }
 
-func localTimezone() string {
+func localTimezone(ctx context.Context) string {
+	return resolveLocalTimezone(ctx, system.New().Observe)
+}
+
+func resolveLocalTimezone(ctx context.Context, observe func(context.Context) (port.SystemState, error)) string {
+	if observe != nil {
+		if state, err := observe(ctx); err == nil && state.Timezone != "" {
+			return state.Timezone
+		}
+	}
 	if target, err := os.Readlink("/etc/localtime"); err == nil {
 		const marker = "zoneinfo/"
 		if idx := strings.Index(target, marker); idx >= 0 {
