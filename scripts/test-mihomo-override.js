@@ -30,6 +30,7 @@ const result = JSON.parse(JSON.stringify(sandbox.main(sample, "test-profile")));
 const expectedProviders = [
   "rk-private",
   "rk-webrtc-guard",
+  "rk-ai-block",
   "rk-ai",
   "rk-reject",
   "rk-proxy",
@@ -48,11 +49,17 @@ const rkGroup = result["proxy-groups"].find((g) => g.name === "route-kit");
 assert.ok(rkGroup, "missing route-kit group");
 assert.strictEqual(rkGroup.type, "select");
 assert.deepStrictEqual(rkGroup.proxies, ["Auto", "node-a", "node-b"]);
+assert.strictEqual(result["proxy-groups"][0].name, "route-kit", "route-kit must be first");
+const aiGroup = result["proxy-groups"][1];
+assert.strictEqual(aiGroup.name, "route-kit-ai", "route-kit-ai must follow route-kit");
+assert.strictEqual(aiGroup.type, "select");
+assert.deepStrictEqual(aiGroup.proxies, ["route-kit", "Auto", "node-a", "node-b"]);
 
 assert.deepStrictEqual(result.rules, [
   "RULE-SET,rk-private,DIRECT",
   "RULE-SET,rk-webrtc-guard,REJECT",
-  "RULE-SET,rk-ai,route-kit",
+  "RULE-SET,rk-ai-block,REJECT",
+  "RULE-SET,rk-ai,route-kit-ai",
   "RULE-SET,rk-reject,REJECT",
   "RULE-SET,rk-proxy,route-kit",
   "RULE-SET,rk-direct,DIRECT",
@@ -78,6 +85,20 @@ const withSniffer = {
 };
 const preserved = JSON.parse(JSON.stringify(sandbox.main(withSniffer, "with-sniffer")));
 assert.deepStrictEqual(preserved.sniffer, { enable: false, "parse-pure-ip": false });
+
+const withExistingAIGroup = {
+  proxies: [
+    { name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }
+  ],
+  "proxy-groups": [
+    { name: "route-kit-ai", type: "select", proxies: ["node-a"] },
+    { name: "Manual", type: "select", proxies: ["node-a"] }
+  ]
+};
+const dedupedAI = JSON.parse(JSON.stringify(sandbox.main(withExistingAIGroup, "existing-ai")));
+const aiGroups = dedupedAI["proxy-groups"].filter((g) => g.name === "route-kit-ai");
+assert.strictEqual(aiGroups.length, 1, "subscription route-kit-ai group must be replaced, not duplicated");
+assert.deepStrictEqual(aiGroups[0].proxies, ["route-kit", "Manual", "node-a"]);
 
 if (outJsonPath) {
   fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));

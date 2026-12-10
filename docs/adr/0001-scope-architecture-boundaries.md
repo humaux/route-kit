@@ -41,7 +41,7 @@ route-kit 的目标：**一套能自动校验的规则，加一个按出口调�
 
 `ai` 集合的收录与排除原则（见 `data/sets/ai.json` 与 `data/sets/ai-exclude.json`）：仅收录主流海外 AI 服务（及 Owner 决定的 DeepL）的专属主域名后缀或精确 API 端点，每条注明固定 commit 来源；严格排除共享基础设施宽后缀（如 `google.com`、`googleapis.com`、`github.com`、`githubusercontent.com`、`amazonaws.com` 等）、上游误归类的非 AI 域名，以及所有国内 AI 服务及其海外版（如 `kimi.ai`、`moonshot.ai`、`deepseek.com`、`doubao.com` 等），由单元测试强制比对。
 
-规则顺序：`ai` 排在 `reject` 前面，保证 `cdn.usefathom.com` 这类同时出现在广告名单里的 AI 服务域名不会被广告规则拦掉。由 `verify` 强制检查。
+规则顺序：`ai-block` 排在 `ai` 前面，保证 `statsig.anthropic.com` 等第三方遥测精确域名不会被 `ai` 的 `anthropic.com` 后缀先命中；`ai` 排在 `reject` 前面，保证 `cdn.growthbook.io` 这类 AI 功能开关域名不会被广告规则误拦。由 `verify` 强制检查。
 
 ### 2.3 设备环境模块（时区与定位）
 
@@ -55,10 +55,10 @@ Owner 已决定：**时区按出口 IP 的位置修改，系统定位服务关�
 | 平台 | 改时区 | 关自动时区 | 定位 |
 |---|---|---|---|
 | macOS | `systemsetup -settimezone` | 必须同时关，否则系统会改回去 | 系统完整性保护下程序基本改不了：先检测，没关就打开系统设置对应页面，用户手动关掉后回读确认 |
-| Windows | `tzutil /s`，IANA 名称用 CLDR 对照表换成 Windows 名称 | 关闭自动时区服务 | 修改定位权限（需要管理员权限） |
+| Windows | `tzutil /s`，IANA 名称用 CLDR 对照表换成 Windows 名称 | 先 `sc config tzautoupdate start= disabled`，再 `sc stop`（服务已停止不算错）；恢复时 `start= demand` 后 `sc start`（已运行不算错） | 读取 ConsentStore 当前值（`doctor` 与 `posture plan` 都会显示）；修改定位权限为 `Deny`（需要管理员权限）；恢复时把备份里为开启的定位写回 `Allow` |
 | Linux | `timedatectl set-timezone` | 不适用 | 停用 geoclue |
 
-- **执行要求**：默认只出计划，加 `--apply` 才执行；需要管理员权限的步骤单独列出来请用户确认；改之前把原值写进备份；每次修改记一条日志（改了什么、原值是什么）；`doctor` 检查时区和当前出口对不对得上。
+- **执行要求**：默认只出计划，加 `--apply` 才执行；需要管理员权限的步骤单独列出来请用户确认；改之前把原值写进备份；备份默认位置是 `<用户配置目录>/route-kit/posture-backup.json`（`apply` 与 `restore` 相同，`--backup` 可指定其它路径），输出里打印实际路径；备份文件已存在时 `apply` 直接报错退出，需先 `restore` 或加 `--force` 才覆盖；每次修改记一条日志（改了什么、原值是什么）；`doctor` 检查时区和当前出口对不对得上。
 - 节点切换后自动跟着改（`watch`）放到后续版本，单独写 ADR。
 
 ### 2.4 语言：Go
@@ -116,11 +116,16 @@ route-kit/
 ### 2.7 供应链与发布
 
 - 上游数据在 `upstream.lock` 里固定 commit 和 sha256，CI 每天提一个更新 PR，自动检查通过后才合并。
-- 发布：按日期打 tag（如 `v2026.12.08`），附 `SHA256SUMS`，**永远不覆盖已有的 tag 或分支**。
+- 发布：按日期打 tag（如 `v2026.12.08`），附 `SHA256SUMS`，**永远不覆盖已有的 tag 或分支**。测试阶段的例外见本节末尾。
 - 可变的“最新版”指针只在 README 里提供；推荐使用者用固定 tag 的地址。
 - CI 里的 Actions 按 SHA 固定，发布任务只给最小写权限。
 - 上游超过 14 天没更新时，CI 报红，但不阻止发布已固定的版本。
-- 例外记录（2026-12-09）：tag `v2026.12.09` 最早指向 `6b008da6`（12:33Z 发布，42 个资源），当时仓库尚未开启 Release immutability；随后在测试阶段被删除并以同名 tag 指向 `d70e8511` 重新发布（15:17Z，43 个资源，release id `475386105`，开启不可变后 `immutable=true`）。`6b008da6` 对应版本的 `SHA256SUMS` 作废，任何人手上的旧文件均以新版 `v2026.12.09`（`d70e8511`）的 `SHA256SUMS` 为准。此后 `release.yml` 在 `build` 阶段即拒绝重复 tag，不再覆盖已有发布。
+- 测试阶段发布规则（2026-12-09 起，与 `AGENTS.md` 的 Test-phase exception 一致）：
+  1. 现在是测试阶段，没有正式版。删除 release 必须逐次得到 Owner 同意。
+  2. GitHub 不可变发布不允许复用已删除的 tag 名，重发一律用 `release.yml` 的 `tag_suffix` 生成新 tag（`vYYYY.MM.DD.N`），绝不移动或复用 tag。
+  3. 测试阶段 `releases/latest` 会指向测试构建，使用者应改用具体 tag 的地址；README 已写明这一点。
+  4. 已删除的版本：`v2026.12.09`（先后指向 `6b008da6`、`d70e8511`）、`v2026.12.09.1`、`v2026.12.09.2`，它们的 `SHA256SUMS` 全部作废。当前有效版本以 Releases 页的 Latest 为准（2026-12-09 为 `v2026.12.09.4`）。
+  5. 进入正式版的日期由 Owner 决定；正式版开始后，例外结束，恢复“永不删除、永不覆盖”。
 
 ### 2.8 许可证
 

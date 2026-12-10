@@ -52,3 +52,32 @@ func TestAISetRespectsExcludeList(t *testing.T) {
 		}
 	}
 }
+
+func TestAIAndAIBlockDoNotOverlap(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	a := New()
+	aiRules, err := a.ReadAI(filepath.Join(root, "data", "sets", "ai.json"))
+	if err != nil {
+		t.Fatalf("ReadAI: %v", err)
+	}
+	blockRules, err := a.ReadAIBlock(filepath.Join(root, "data", "sets", "ai-block.json"))
+	if err != nil {
+		t.Fatalf("ReadAIBlock: %v", err)
+	}
+	if len(blockRules) == 0 {
+		t.Fatal("ai-block.json must not be empty")
+	}
+	aiSeen := make(map[string]struct{}, len(aiRules))
+	for _, r := range aiRules {
+		aiSeen[routing.Normalize(r.Value)] = struct{}{}
+	}
+	for _, r := range blockRules {
+		if r.Kind != routing.MatchExact {
+			t.Errorf("ai-block.json entry %q must be kind exact, got %v", r.Value, r.Kind)
+		}
+		v := routing.Normalize(r.Value)
+		if _, dup := aiSeen[v]; dup {
+			t.Errorf("domain %q appears in both ai.json and ai-block.json", v)
+		}
+	}
+}

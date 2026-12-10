@@ -4,7 +4,7 @@
 |---|---|---|
 | Action | Routing | What a client does after a rule matches: `DIRECT`, `PROXY`, `REJECT`. |
 | Rule | Routing | One matcher (exact, suffix, keyword, CIDR, or port) belonging to a set, with an action. |
-| Set | Routing | A named group of rules: `private`, `ai`, `reject`, `proxy`, `direct`, `cn-ip`, `webrtc-guard`. |
+| Set | Routing | A named group of rules: `private`, `webrtc-guard`, `ai-block`, `ai`, `reject`, `proxy`, `direct`, `cn-ip`. |
 | First match | Routing | Rules are evaluated in order; the first matching rule decides. Unmatched traffic takes the final action. |
 | Final action | Routing | The action for traffic no rule matched. `PROXY` in route-kit. |
 | Egress | Posture | The public address a connection leaves through, observed via the proxy. |

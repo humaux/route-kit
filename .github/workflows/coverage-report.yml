@@ -30,7 +30,7 @@ jobs:
           if [ -f data/sets/reject-extra.json ]; then
             EXTRA_ARGS="--reject-extra data/sets/reject-extra.json"
           fi
-          go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json ${EXTRA_ARGS} --out dist
+          go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json ${EXTRA_ARGS} --out dist
       - name: Fetch previous coverage baseline (best-effort)
         env:
           GH_TOKEN: ${{ github.token }}

@@ -12,6 +12,13 @@ import (
 
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
+const consentLocationKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location`
+
+const (
+	errServiceNotStarted     = "1062"
+	errServiceAlreadyRunning = "1056"
+)
+
 type Adapter struct {
 	Run Runner
 }
@@ -38,19 +45,25 @@ func (a *Adapter) Observe(ctx context.Context) (port.SystemState, error) {
 	if out, err := a.Run(ctx, "sc", "query", "tzautoupdate"); err == nil {
 		autoTZ = strings.Contains(string(out), "RUNNING")
 	}
+	loc := a.ReadLocation(ctx)
 	return port.SystemState{
 		Timezone:         tz,
 		AutoTimezone:     autoTZ,
-		LocationServices: false,
-		LocationKnown:    false,
+		LocationServices: loc.Enabled,
+		LocationKnown:    loc.Known,
 	}, nil
 }
 
 func (a *Adapter) ApplyStep(ctx context.Context, step posture.Step) error {
 	switch step.Kind {
 	case posture.StepDisableAutoTimezone:
-		_, err := a.Run(ctx, "sc", "config", "tzautoupdate", "start=", "disabled")
-		return err
+		if _, err := a.Run(ctx, "sc", "config", "tzautoupdate", "start=", "disabled"); err != nil {
+			return err
+		}
+		if out, err := a.Run(ctx, "sc", "stop", "tzautoupdate"); err != nil && !strings.Contains(string(out), errServiceNotStarted) {
+			return err
+		}
+		return nil
 	case posture.StepSetTimezone:
 		winTZ, ok := IANAToWindows(step.To)
 		if !ok {
@@ -59,7 +72,7 @@ func (a *Adapter) ApplyStep(ctx context.Context, step posture.Step) error {
 		_, err := a.Run(ctx, "tzutil", "/s", winTZ)
 		return err
 	case posture.StepDisableLocation:
-		_, err := a.Run(ctx, "reg", "add", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location`, "/v", "Value", "/t", "REG_SZ", "/d", "Deny", "/f")
+		_, err := a.Run(ctx, "reg", "add", consentLocationKey, "/v", "Value", "/t", "REG_SZ", "/d", "Deny", "/f")
 		return err
 	}
 	return fmt.Errorf("windows: unsupported step %s", step.Kind)
@@ -76,14 +89,23 @@ func (a *Adapter) Restore(ctx context.Context, state port.SystemState) error {
 		}
 	}
 	if state.AutoTimezone {
-		_, err := a.Run(ctx, "sc", "config", "tzautoupdate", "start=", "demand")
-		return err
+		if _, err := a.Run(ctx, "sc", "config", "tzautoupdate", "start=", "demand"); err != nil {
+			return err
+		}
+		if out, err := a.Run(ctx, "sc", "start", "tzautoupdate"); err != nil && !strings.Contains(string(out), errServiceAlreadyRunning) {
+			return err
+		}
+	}
+	if state.LocationServices {
+		if _, err := a.Run(ctx, "reg", "add", consentLocationKey, "/v", "Value", "/t", "REG_SZ", "/d", "Allow", "/f"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func (a *Adapter) ReadLocation(ctx context.Context) port.LocationStatus {
-	out, err := a.Run(ctx, "reg", "query", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location`, "/v", "Value")
+	out, err := a.Run(ctx, "reg", "query", consentLocationKey, "/v", "Value")
 	if err != nil {
 		return port.LocationStatus{Known: false, Enabled: false, Note: "registry query failed"}
 	}

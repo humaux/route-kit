@@ -3,6 +3,7 @@ package routing
 import "testing"
 
 func TestResolveFirstMatch(t *testing.T) {
+	aiBlockStatsig := Rule{Set: "ai-block", Kind: MatchExact, Value: "statsig.anthropic.com", Action: ActionReject}
 	ai := Rule{Set: "ai", Kind: MatchSuffix, Value: "anthropic.com", Action: ActionProxy}
 	adblock := Rule{Set: "reject", Kind: MatchSuffix, Value: "statsig.anthropic.com", Action: ActionReject}
 	exactAPI := Rule{Set: "ai", Kind: MatchExact, Value: "api.anthropic.com", Action: ActionProxy}
@@ -11,6 +12,7 @@ func TestResolveFirstMatch(t *testing.T) {
 	umengDirect := Rule{Set: "direct", Kind: MatchSuffix, Value: "umeng.com", Action: ActionDirect}
 	gemini := Rule{Set: "ai", Kind: MatchSuffix, Value: "gemini.google.com", Action: ActionProxy}
 	proxyGoogle := Rule{Set: "proxy", Kind: MatchSuffix, Value: "google.com", Action: ActionProxy}
+	proxyStunnel := Rule{Set: "proxy", Kind: MatchSuffix, Value: "stunnel.org", Action: ActionProxy}
 
 	tests := []struct {
 		name  string
@@ -20,11 +22,14 @@ func TestResolveFirstMatch(t *testing.T) {
 		set   string
 		final bool
 	}{
+		{"ai-block before ai blocks statsig while api stays ai", []Rule{aiBlockStatsig, ai, adblock, direct}, "statsig.anthropic.com", ActionReject, "ai-block", false},
+		{"ai-block exact does not block sibling anthropic host", []Rule{aiBlockStatsig, ai, adblock, direct}, "api.anthropic.com", ActionProxy, "ai", false},
 		{"ai before reject keeps statsig proxied", []Rule{ai, adblock, direct}, "statsig.anthropic.com", ActionProxy, "ai", false},
 		{"reject before ai blocks statsig", []Rule{adblock, ai, direct}, "statsig.anthropic.com", ActionReject, "reject", false},
 		{"exact reject blocks analytics while sibling stays direct", []Rule{umengLog, umengDirect}, "alog.umeng.com", ActionReject, "reject", false},
 		{"sibling subdomain stays direct when reject is exact", []Rule{umengLog, umengDirect}, "msg.umeng.com", ActionDirect, "direct", false},
 		{"ai sub-service matches ai while parent stays proxy", []Rule{gemini, proxyGoogle}, "gemini.google.com", ActionProxy, "ai", false},
+		{"stun substring in a proxy domain does not hit webrtc-guard", []Rule{proxyStunnel}, "stunnel.org", ActionProxy, "proxy", false},
 		{"parent domain stays proxy when only ai sub-service is listed", []Rule{gemini, proxyGoogle}, "www.google.com", ActionProxy, "proxy", false},
 		{"suffix ignores lookalike domain", []Rule{ai}, "notanthropic.com", ActionProxy, "", true},
 		{"suffix matches apex with case and trailing dot", []Rule{ai}, "ANTHROPIC.COM.", ActionProxy, "ai", false},

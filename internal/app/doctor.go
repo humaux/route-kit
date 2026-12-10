@@ -90,7 +90,7 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 	if ports.NetProbe != nil {
 		dnsHost := cfg.DNSHost
 		if dnsHost == "" {
-			dnsHost = "statsig.anthropic.com"
+			dnsHost = "api.anthropic.com"
 		}
 		dnsRes := ports.NetProbe.CheckDNS(ctx, dnsHost)
 		if !cfg.Raw && !dnsRes.FakeIP {

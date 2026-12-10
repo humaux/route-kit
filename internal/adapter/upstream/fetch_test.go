@@ -3,11 +3,14 @@ package upstream
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/humaux/route-kit/internal/port"
 )
@@ -81,4 +84,24 @@ func (rt *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error
 	req2.URL.Host = strings.TrimPrefix(rt.base, "http://")
 	req2.URL.Path = "/"
 	return http.DefaultTransport.RoundTrip(req2)
+}
+
+func TestFetchTimesOutOnSilentServer(t *testing.T) {
+	block := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		<-block
+	}))
+	defer srv.Close()
+	defer close(block)
+
+	f := newWithTimeout(200 * time.Millisecond)
+	f.Client.Transport = &redirectTransport{base: srv.URL}
+	_, err := f.Fetch(port.LockEntry{ID: "reject", Repo: "r", Commit: "c", Path: "p", SHA256: "x"})
+	if err == nil {
+		t.Fatal("Fetch against a silent server returned no error")
+	}
+	var ne net.Error
+	if !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("Fetch error = %v, want a timeout", err)
+	}
 }

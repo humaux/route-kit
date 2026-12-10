@@ -11,6 +11,7 @@ import (
 type BuildConfig struct {
 	LockPath        string
 	AIPath          string
+	AIBlockPath     string
 	WebRTCPath      string
 	RejectExtraPath string
 	OutDir          string
@@ -19,6 +20,7 @@ type BuildConfig struct {
 type BuildPorts struct {
 	Lock        port.LockReader
 	AI          port.AIReader
+	AIBlock     port.AIBlockReader
 	WebRTC      port.WebRTCReader
 	RejectExtra port.RejectExtraReader
 	Source      port.Source
@@ -37,6 +39,13 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 	if err != nil {
 		return err
 	}
+	var aiBlockRules []routing.Rule
+	if cfg.AIBlockPath != "" && ports.AIBlock != nil {
+		aiBlockRules, err = ports.AIBlock.ReadAIBlock(cfg.AIBlockPath)
+		if err != nil {
+			return err
+		}
+	}
 	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
 		return err
@@ -49,46 +58,10 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 		}
 	}
 
-	setData := map[string][]byte{}
-	for _, entry := range lock.Sources {
-		data, err := ports.Source.Fetch(entry)
-		if err != nil {
-			return err
-		}
-		setData[entry.ID] = data
+	setRules, err := assembleSetRules("build", lock, ports.Source, setInputs{AI: aiRules, AIBlock: aiBlockRules, WebRTC: webrtcRules, RejectExtra: rejectExtraRules})
+	if err != nil {
+		return err
 	}
-
-	var setRules []routing.SetRules
-	for _, sd := range routing.Sets {
-		switch sd.ID {
-		case "ai":
-			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: aiRules})
-		case "webrtc-guard":
-			setRules = append(setRules, routing.SetRules{ID: "webrtc-guard", Rules: webrtcRules})
-		case "cn-ip":
-			data, ok := setData[sd.ID]
-			if !ok {
-				continue
-			}
-			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
-			if err != nil {
-				return fmt.Errorf("build: parse cn-ip: %w", err)
-			}
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: cidrRules})
-		default:
-			data, ok := setData[sd.ID]
-			if !ok {
-				continue
-			}
-			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-			rules := pr.Rules
-			if sd.ID == "reject" && len(rejectExtraRules) > 0 {
-				rules = append(rules, rejectExtraRules...)
-			}
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: rules})
-		}
-	}
-
 	rs := routing.Build(setRules)
 
 	outputs := map[string][]byte{}

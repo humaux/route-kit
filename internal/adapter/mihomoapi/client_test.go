@@ -21,7 +21,7 @@ func TestInspect(t *testing.T) {
 		case "/proxies":
 			_, _ = w.Write([]byte(`{"proxies":{"DIRECT":{},"PROXY":{},"REJECT":{}}}`))
 		case "/rules":
-			_, _ = w.Write([]byte(`{"rules":[{},{}]}`))
+			_, _ = w.Write([]byte(`{"rules":[{"type":"RuleSet","payload":"rk-ai-block","proxy":"REJECT"},{"type":"RuleSet","payload":"rk-ai","proxy":"route-kit"}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -35,7 +35,7 @@ func TestInspect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect: %v", err)
 	}
-	if !got.Reachable || got.Version != "v1.19.34" || got.Mode != "rule" || got.ProxyCount != 3 || got.RuleCount != 2 {
+	if !got.Reachable || got.Version != "v1.19.34" || got.Mode != "rule" || got.ProxyCount != 3 || got.RuleCount != 2 || !got.AIBlockPresent || !got.AIBlockBeforeAI {
 		t.Fatalf("unexpected status: %+v", got)
 	}
 }

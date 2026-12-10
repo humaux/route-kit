@@ -8,20 +8,23 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/humaux/route-kit/internal/port"
 )
 
 const (
-	DefaultIPWhoURL = "https://ipwho.is/"
-	DefaultIPAPIURL = "https://ipapi.co/json/"
+	DefaultIPWhoURL  = "https://ipwho.is/"
+	DefaultIPAPIURL  = "https://ipapi.co/json/"
+	DefaultIPInfoURL = "https://ipinfo.io/json"
 )
 
 type Client struct {
 	HTTPClient *http.Client
 	IPWhoURL   string
 	IPAPIURL   string
+	IPInfoURL  string
 }
 
 func New(proxyURL string) (*Client, error) {
@@ -38,8 +41,9 @@ func New(proxyURL string) (*Client, error) {
 			Timeout:   15 * time.Second,
 			Transport: transport,
 		},
-		IPWhoURL: DefaultIPWhoURL,
-		IPAPIURL: DefaultIPAPIURL,
+		IPWhoURL:  DefaultIPWhoURL,
+		IPAPIURL:  DefaultIPAPIURL,
+		IPInfoURL: DefaultIPInfoURL,
 	}, nil
 }
 
@@ -56,11 +60,18 @@ func (c *Client) Lookup(ctx context.Context) ([]port.EgressObservation, error) {
 	if ipapiURL == "" {
 		ipapiURL = DefaultIPAPIURL
 	}
+	ipinfoURL := c.IPInfoURL
+	if ipinfoURL == "" {
+		ipinfoURL = DefaultIPInfoURL
+	}
 	var out []port.EgressObservation
 	if obs, err := fetchIPWho(ctx, httpClient, ipwhoURL); err == nil {
 		out = append(out, obs)
 	}
 	if obs, err := fetchIPAPI(ctx, httpClient, ipapiURL); err == nil {
+		out = append(out, obs)
+	}
+	if obs, err := fetchIPInfo(ctx, httpClient, ipinfoURL); err == nil {
 		out = append(out, obs)
 	}
 	if len(out) == 0 {
@@ -166,6 +177,54 @@ func fetchIPAPI(ctx context.Context, client *http.Client, endpoint string) (port
 		Prefix:   RedactIP(body.IP),
 		ASN:      body.ASN,
 		Country:  body.CountryCode,
+		Timezone: body.Timezone,
+	}, nil
+}
+
+type ipinfoResponse struct {
+	IP       string `json:"ip"`
+	Country  string `json:"country"`
+	Org      string `json:"org"`
+	Timezone string `json:"timezone"`
+}
+
+func asnFromOrg(org string) string {
+	if !strings.HasPrefix(org, "AS") {
+		return ""
+	}
+	if i := strings.IndexByte(org, ' '); i > 0 {
+		return org[:i]
+	}
+	return org
+}
+
+func fetchIPInfo(ctx context.Context, client *http.Client, endpoint string) (port.EgressObservation, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return port.EgressObservation{}, err
+	}
+	req.Header.Set("User-Agent", "route-kit")
+	resp, err := client.Do(req)
+	if err != nil {
+		return port.EgressObservation{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return port.EgressObservation{}, fmt.Errorf("ipinfo.io: status %d", resp.StatusCode)
+	}
+	var body ipinfoResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return port.EgressObservation{}, err
+	}
+	if body.IP == "" {
+		return port.EgressObservation{}, fmt.Errorf("ipinfo.io: empty ip")
+	}
+	return port.EgressObservation{
+		Source:   "ipinfo.io",
+		IP:       body.IP,
+		Prefix:   RedactIP(body.IP),
+		ASN:      asnFromOrg(body.Org),
+		Country:  body.Country,
 		Timezone: body.Timezone,
 	}, nil
 }

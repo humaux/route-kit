@@ -8,6 +8,7 @@ type SetDef struct {
 var Sets = []SetDef{
 	{ID: "private", Action: ActionDirect},
 	{ID: "webrtc-guard", Action: ActionReject},
+	{ID: "ai-block", Action: ActionReject},
 	{ID: "ai", Action: ActionProxy},
 	{ID: "reject", Action: ActionReject},
 	{ID: "proxy", Action: ActionProxy},

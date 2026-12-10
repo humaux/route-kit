@@ -2,16 +2,17 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.09](https://github.com/humaux/route-kit/releases/tag/v2026.12.09) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). `doctor` and `posture` are on `main` and will ship in the next tagged release.
+> Status: v0.x active. Latest published release: [v2026.12.09.4](https://github.com/humaux/route-kit/releases/tag/v2026.12.09.4) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead.
 
 ## Rule sets
 
-Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins, and `ai` sits before `reject` so that AI service domains such as `cdn.usefathom.com` are never blocked by the ad list.
+Each release ships these eight sets in Mihomo, Surge and sing-box formats. Order matters: the first matching rule wins. `ai-block` sits before `ai` so exact third-party telemetry hosts such as `statsig.anthropic.com` are rejected before `anthropic.com` matches `ai`; `ai` sits before `reject` so AI feature-flag hosts such as `cdn.growthbook.io` are never blocked by the ad list.
 
 | Set | Matches | Final action |
 |---|---|---|
 | `private` | LAN and private names | DIRECT |
 | `webrtc-guard` | STUN/TURN ports and `stun` keyword | REJECT |
+| `ai-block` | Exact third-party AI telemetry hosts (see `data/sets/ai-block.json`) | REJECT |
 | `ai` | Hand-curated AI services (see `data/sets/ai.json`) | PROXY |
 | `reject` | Ads and trackers | REJECT |
 | `proxy` | Blocked-abroad domains | PROXY |
@@ -19,6 +20,39 @@ Each release ships these seven sets in Mihomo, Surge and sing-box formats. Order
 | `cn-ip` | Mainland IPv4 and IPv6 CIDRs | DIRECT |
 
 Unmatched traffic takes the final action, `PROXY`.
+
+### Choosing an AI node per client
+
+| Client | AI traffic goes to | Can pick a dedicated AI node? |
+|---|---|---|
+| ProjectClash / FlClash / Clash Verge Rev and other Mihomo clients (`route-kit-mihomo.js`) | `route-kit-ai` select group (first member `route-kit`) | Yes: select a node inside `route-kit-ai` |
+| Surge (`route-kit-surge.sgmodule`) | the policy named by the `ai` argument (required, no default) | Yes: set `ai` to a policy group |
+| sing-box | `ai` selector outbound (default member `proxy`) | Yes: switch the `ai` selector |
+| Shadowrocket (`route-kit-shadowrocket.conf`) | `PROXY` | No, not verified in official docs |
+| v2rayN / v2rayNG (`route-kit-v2rayn-routing.json`) | `proxy` outbound | No: routing JSON can only reference existing outbound tags |
+
+## Claude telemetry
+
+`ai-block` rejects exact third-party telemetry hosts (Datadog, Sentry, Fathom, `statsig.anthropic.com`). First-party telemetry paths on `claude.ai` and `api.anthropic.com` share the main API domains and cannot be blocked by hostname.
+
+For Claude Code, add these environment variables to `~/.claude/settings.json` under `env` (source: [Claude Code Data Usage](https://docs.claude.com/en/docs/claude-code/data-usage)):
+
+```json
+{
+  "env": {
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+  }
+}
+```
+
+Known side effects:
+- Disabling telemetry may also disable feature-flag evaluation, so some features may be unavailable (per official docs).
+- Blocking telemetry domains at the network layer can cause Claude Code to display `offline` ([anthropics/claude-code#1805](https://github.com/anthropics/claude-code/issues/1805)) or trigger retry loops ([anthropics/claude-code#85707](https://github.com/anthropics/claude-code/issues/85707)).
+
+For Claude Desktop, see `disableEssentialTelemetry` and `disableNonessentialTelemetry` in managed configuration ([Claude Desktop Telemetry](https://claude.com/docs/third-party/claude-desktop/telemetry)). `route-kit posture` does not modify these settings.
 
 ## Using a release
 
@@ -43,9 +77,9 @@ sha256sum -c SHA256SUMS --ignore-missing
 Import the single ES5 override script `route-kit-mihomo.js`:
 
 - Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
-- Follow latest release: `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+- Follow latest release (test phase: may point to a test build; prefer a pinned tag): `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
 
-Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The ProjectClash import path is not verified yet. The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
+Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, creates a `route-kit-ai` select group whose first member is `route-kit` (choose a fixed node inside `route-kit-ai` to send AI traffic to that node; other traffic follows `route-kit`), sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
 
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
@@ -114,9 +148,9 @@ FINAL,<your-proxy-group>
 
 The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 
-- `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --out dist` fetches the pinned upstreams and writes all client formats.
-- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --samples data/samples/first-match.json` checks the first-match regression table.
-- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default).
+- `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
+- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table.
+- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default).
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
