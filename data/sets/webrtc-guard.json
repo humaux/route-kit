@@ -8,6 +8,5 @@
   {"kind":"port","value":"19306","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"},
   {"kind":"port","value":"19307","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"},
   {"kind":"port","value":"19308","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"},
-  {"kind":"port","value":"19309","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"},
-  {"kind":"keyword","value":"stun","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"}
+  {"kind":"port","value":"19309","reason":"common STUN/TURN probes","source":"ryuu-restart/agent-route mihomo/webrtc-guard.yaml @ release d7bafef641247d219e002e9f54777bf87eaf352a","added":"2026-12-09"}
 ]
