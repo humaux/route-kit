@@ -16,7 +16,27 @@ const expectedOrder = [
   "surge-cn-ip.list"
 ];
 
+const allowedLinePatterns = [
+  /^#/,
+  /^\[[A-Za-z][A-Za-z ]*\]$/,
+  /^[A-Za-z0-9-]+\s*=\s*\S.*$/,
+  /^(DOMAIN-SET|RULE-SET|FINAL),/
+];
+
+function checkLineKinds(filePath) {
+  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  lines.forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) {
+      return;
+    }
+    const known = allowedLinePatterns.some((pattern) => pattern.test(line));
+    assert.ok(known, filePath + " line " + (index + 1) + " is not a comment, section, setting or rule: " + JSON.stringify(line));
+  });
+}
+
 function checkFile(filePath, wantFinalCount) {
+  checkLineKinds(filePath);
   const text = fs.readFileSync(filePath, "utf8");
   assert.ok(!text.includes("__TAG__") && !text.includes("<tag>"), filePath + " has unreplaced placeholder");
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

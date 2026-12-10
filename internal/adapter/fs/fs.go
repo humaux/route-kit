@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -229,6 +230,17 @@ func (a *Adapter) SaveBackup(path string, state port.SystemState) error {
 		}
 	}
 	return os.WriteFile(path, data, 0o600)
+}
+
+func (a *Adapter) BackupExists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, fmt.Errorf("backup: stat %s: %w", path, err)
 }
 
 func (a *Adapter) LoadBackup(path string) (port.SystemState, error) {
