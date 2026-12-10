@@ -110,6 +110,21 @@ function main(config, profileName) {
 
   config["rule-providers"] = providers;
   config["proxy-groups"] = [rkGroup, aiGroup].concat(filteredGroups);
+  if (config.dns && config.dns.enable === true) {
+    var existingPolicy = config.dns["nameserver-policy"];
+    var mergedPolicy = {};
+    if (existingPolicy && typeof existingPolicy === "object") {
+      for (var pk in existingPolicy) {
+        if (Object.prototype.hasOwnProperty.call(existingPolicy, pk)) {
+          mergedPolicy[pk] = existingPolicy[pk];
+        }
+      }
+    }
+    if (!Object.prototype.hasOwnProperty.call(mergedPolicy, "rule-set:rk-ai")) {
+      mergedPolicy["rule-set:rk-ai"] = "https://1.1.1.1/dns-query#route-kit-ai";
+    }
+    config.dns["nameserver-policy"] = mergedPolicy;
+  }
   if (!config.sniffer) {
     config.sniffer = {
       enable: true,

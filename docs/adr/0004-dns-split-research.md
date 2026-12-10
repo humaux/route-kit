@@ -2,7 +2,7 @@
 
 关联：ADR-0002（客户端分发方式）、第六轮清单 R6-9、覆写脚本 `scripts/route-kit-mihomo.js.tmpl`。
 
-状态：**A 已批准；B 进入第 1 步（仅 CI 验证）；C 否决**。覆写脚本 `scripts/route-kit-mihomo.js.tmpl` 仍未修改。
+状态：**A 已批准；B 第 1 步（CI `mihomo -t` 验证）与第 2 步（覆写脚本条件合并）均已批准并实施；C 否决**。
 
 ## 结论
 
