@@ -2,7 +2,7 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.09](https://github.com/humaux/route-kit/releases/tag/v2026.12.09) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). `doctor` and `posture` are on `main` and will ship in the next tagged release.
+> Status: v0.x active. Latest published release: [v2026.12.09.4](https://github.com/humaux/route-kit/releases/tag/v2026.12.09.4) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead.
 
 ## Rule sets
 
@@ -43,9 +43,9 @@ sha256sum -c SHA256SUMS --ignore-missing
 Import the single ES5 override script `route-kit-mihomo.js`:
 
 - Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
-- Follow latest release: `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+- Follow latest release (test phase: may point to a test build; prefer a pinned tag): `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
 
-Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The ProjectClash import path is not verified yet. The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
+Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The script injects all 7 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, sets the 8-rule first-match order, and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）.
 
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 

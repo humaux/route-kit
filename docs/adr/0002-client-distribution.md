@@ -69,6 +69,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | v2rayN | | Windows | dat × 2 + 路由 JSON | CI 用固定版 Xray-core 校验；Windows 实机待定 | 未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
 
+改实测表时，同步更新 `.github/release-notes.md` 的客户端对照表，两处状态必须一致。
+
 ## 5. 不支持的客户端
 
 按 README 写清楚，不承诺单文件入口：
