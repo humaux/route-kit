@@ -52,9 +52,9 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture>")
-	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> --webrtc <file> --out <dir>")
-	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> --webrtc <file> --samples <file>")
-	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--raw] [--json]")
+	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> --webrtc <file> [--reject-extra <file>] --out <dir>")
+	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> --webrtc <file> [--reject-extra <file>] --samples <file>")
+	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 }
 
@@ -169,6 +169,7 @@ func runDoctor(args []string) {
 	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
 	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
 	webrtc := fs2.String("webrtc", "", "optional path to webrtc-guard.json for embedded first-match check")
+	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json for embedded first-match check")
 	samples := fs2.String("samples", "", "optional path to first-match.json for embedded first-match check")
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
 	asJSON := fs2.Bool("json", false, "output report as JSON")
@@ -206,17 +207,19 @@ func runDoctor(args []string) {
 	}
 	if *lock != "" && *ai != "" && *webrtc != "" && *samples != "" {
 		docCfg.Verify = &app.VerifyConfig{
-			LockPath:    *lock,
-			AIPath:      *ai,
-			WebRTCPath:  *webrtc,
-			SamplesPath: *samples,
+			LockPath:        *lock,
+			AIPath:          *ai,
+			WebRTCPath:      *webrtc,
+			RejectExtraPath: *rejectExtra,
+			SamplesPath:     *samples,
 		}
 		docPorts.Verify = app.VerifyPorts{
-			Lock:    a,
-			AI:      a,
-			WebRTC:  a,
-			Source:  upstream.New(),
-			Samples: a,
+			Lock:        a,
+			AI:          a,
+			WebRTC:      a,
+			RejectExtra: a,
+			Source:      upstream.New(),
+			Samples:     a,
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
