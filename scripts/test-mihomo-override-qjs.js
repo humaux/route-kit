@@ -88,4 +88,14 @@ var withSniffer = {
 var preserved = globalThis.main(withSniffer);
 assertEq(preserved.sniffer, { enable: false, "parse-pure-ip": false }, "preserve existing sniffer");
 
+assertEq(res.dns, undefined, "configs without dns section must stay untouched");
+
+var withDns = {
+  proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388 }],
+  dns: { enable: true, nameserver: ["223.5.5.5"], "nameserver-policy": { "+.arpa": "10.0.0.1" } }
+};
+var dnsBefore = JSON.stringify(withDns.dns);
+var withDnsOut = globalThis.main(withDns);
+assertEq(JSON.stringify(withDnsOut.dns), dnsBefore, "dns section must stay unchanged");
+
 std.out.puts("route-kit-mihomo.js QuickJS tests passed\n");

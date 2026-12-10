@@ -104,35 +104,38 @@ assert.deepStrictEqual(aiGroups[0].proxies, ["route-kit", "Manual", "node-a"]);
 
 assert.strictEqual(result.dns, undefined, "configs without dns section must stay untouched");
 
-const withDnsDisabled = {
-  proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
-  dns: { enable: false, nameserver: ["223.5.5.5"] }
-};
-const resDnsDisabled = JSON.parse(JSON.stringify(sandbox.main(withDnsDisabled, "dns-disabled")));
-assert.strictEqual(resDnsDisabled.dns["nameserver-policy"], undefined, "dns.enable=false must not add nameserver-policy");
-
-const withDnsEnabled = {
-  proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
-  dns: { enable: true, nameserver: ["223.5.5.5"], "nameserver-policy": { "+.arpa": "10.0.0.1" } }
-};
-const resDnsEnabled = JSON.parse(JSON.stringify(sandbox.main(withDnsEnabled, "dns-enabled")));
-assert.strictEqual(resDnsEnabled.dns["nameserver-policy"]["+.arpa"], "10.0.0.1", "existing nameserver-policy entry must be preserved");
-assert.strictEqual(
-  resDnsEnabled.dns["nameserver-policy"]["rule-set:rk-ai"],
-  "https://1.1.1.1/dns-query#route-kit-ai",
-  "dns.enable=true must append rule-set:rk-ai policy"
-);
-
-const withCustomAIPolicy = {
-  proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
-  dns: { enable: true, nameserver: ["223.5.5.5"], "nameserver-policy": { "rule-set:rk-ai": "https://8.8.8.8/dns-query#custom" } }
-};
-const resCustomAIPolicy = JSON.parse(JSON.stringify(sandbox.main(withCustomAIPolicy, "dns-custom-ai")));
-assert.strictEqual(
-  resCustomAIPolicy.dns["nameserver-policy"]["rule-set:rk-ai"],
-  "https://8.8.8.8/dns-query#custom",
-  "existing rule-set:rk-ai policy must not be overwritten"
-);
+const dnsCases = [
+  {
+    name: "dns-disabled",
+    config: {
+      proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
+      dns: { enable: false, nameserver: ["223.5.5.5"] }
+    }
+  },
+  {
+    name: "dns-enabled",
+    config: {
+      proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
+      dns: { enable: true, nameserver: ["223.5.5.5"], "nameserver-policy": { "+.arpa": "10.0.0.1" } }
+    }
+  },
+  {
+    name: "dns-custom-ai",
+    config: {
+      proxies: [{ name: "node-a", type: "ss", server: "198.51.100.10", port: 8388, cipher: "aes-256-gcm", password: "test" }],
+      dns: { enable: true, nameserver: ["223.5.5.5"], "nameserver-policy": { "rule-set:rk-ai": "https://8.8.8.8/dns-query#custom" } }
+    }
+  }
+];
+for (const dnsCase of dnsCases) {
+  const dnsBefore = JSON.stringify(dnsCase.config.dns);
+  const dnsOut = JSON.parse(JSON.stringify(sandbox.main(dnsCase.config, dnsCase.name)));
+  assert.strictEqual(
+    JSON.stringify(dnsOut.dns),
+    dnsBefore,
+    dnsCase.name + ": override must leave the subscription dns section unchanged"
+  );
+}
 
 if (outJsonPath) {
   fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));
