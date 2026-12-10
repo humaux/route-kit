@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/humaux/route-kit/internal/port"
 )
@@ -16,8 +17,14 @@ type Fetcher struct {
 	Client *http.Client
 }
 
+const defaultTimeout = 60 * time.Second
+
 func New() *Fetcher {
-	return &Fetcher{Client: http.DefaultClient}
+	return newWithTimeout(defaultTimeout)
+}
+
+func newWithTimeout(d time.Duration) *Fetcher {
+	return &Fetcher{Client: &http.Client{Timeout: d}}
 }
 
 func NewWithTransport(rt http.RoundTripper) *Fetcher {
