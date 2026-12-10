@@ -12,7 +12,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 已确认的约束（有来源）：
 
 - **ProjectClash 每个订阅只能挂一个覆写脚本**：overwriteMode 只有 `standard` / `script` / `custom`；`script` 模式只能选一个 `selectedScriptID`，另有可选的 `postMergeScriptID`。覆写脚本入口为 `main(config, profileName)`，必须返回 `config`（源码 ScriptEngine.swift，2026-12-09 调研）。
-- **Mihomo 一个 rule-provider 只对应一个动作**：7 个规则集合不能合并成一个规则文件；规则必须由入口文件统一编排（`route-kit-mihomo.js` 已实现这一点，P2-9）。
+- **Mihomo 一个 rule-provider 只对应一个动作**：9 个规则集合不能合并成一个规则文件；规则必须由入口文件统一编排（`route-kit-mihomo.js` 已实现这一点，P2-9）。
 - **ProjectClash 没有看到定时自动更新覆写脚本**：只有手动“更新 / 全部更新”（2026-12-09 源码调研）。
 
 ## 2. 决策
@@ -35,16 +35,22 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 所有入口必须使用同一顺序，并由 domain 层定义、由生成器输出：
 
+集合顺序（与 `internal/domain/routing/sets.go` 一致）：`private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`
+
+各集合动作与兜底：
+
 1. `private` → DIRECT
 2. `webrtc-guard` → REJECT
-3. `ai` → PROXY
-4. `reject` → REJECT
-5. `proxy` → PROXY
-6. `direct` → DIRECT
-7. `cn-ip` → DIRECT（`no-resolve`）
-8. 兜底 → PROXY
+3. `ai-block` → REJECT
+4. `ai` → PROXY
+5. `ai-ip` → PROXY（`no-resolve`）
+6. `reject` → REJECT
+7. `proxy` → PROXY
+8. `direct` → DIRECT
+9. `cn-ip` → DIRECT（`no-resolve`）
+10. 兜底 → PROXY
 
-`ai` 必须排在 `reject` 前（ADR-0001 §2.2）。顺序一致性由测试比对，不靠人工核对。
+`ai-block` 与 `ai` 必须排在 `reject` 前（ADR-0001 §2.2）。顺序一致性由 `scripts/check-doc-consistency.js` 在 CI 中比对，不靠人工核对。
 
 `ai` 规则指向独立的 AI 组，不支持建组的客户端退回到代理组：
 
@@ -76,6 +82,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
 | v2rayN | | Windows | dat × 2 + 路由 JSON | CI 用固定版 Xray-core 校验；Windows 实机待定 | 未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
+
+上表中 2026-12-09 `v2026.12.09.3` 的记录是当时的实测事实（8 条规则、7 个规则集），保留不改。2026-12-10 起的发布为 9 个规则集、10 条规则，新版本的实测结果待 Owner 补充。
 
 改实测表时，同步更新 `.github/release-notes.md` 的客户端对照表，两处状态必须一致。
 
