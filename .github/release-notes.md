@@ -28,6 +28,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
   - 固定版本：`https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-shadowrocket.conf`
   - 跟随最新：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
 - 文件导入：也可直接下载本版本附带的 **`route-kit-shadowrocket.conf`** 导入。
+- AI 流量与其他代理流量共用 `PROXY` 策略，暂不支持单独指定 AI 节点（未在官方文档中找到可用的策略组正则过滤说明，未验证）。
 - 文件已包含统一规则顺序（`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip`），并以 `FINAL,PROXY` 结尾。可开启「自动后台更新」（1–7 天，需允许后台 App 刷新；更新会覆盖本地修改）。规则中的 `PROXY` 策略名未在真机核实。
 
 ## Surge（支持链接直接安装）
@@ -36,7 +37,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
   - 固定版本：`https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-surge.sgmodule`
   - 跟随最新：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
 - 文件导入：也可直接下载 **`route-kit-surge.sgmodule`** 作为本地模块导入。
-- 模块已声明参数 `proxy`，启用时填写你配置里已有的策略组名（例如 `代理`）。规则顺序与小火箭配置一致，模块本身不包含 `FINAL`。
+- 模块已声明参数 `proxy` 与 `ai`：`proxy` 填你配置里已有的策略组名（例如 `代理`）；`ai` 填 AI 流量要走的策略组，不想单独设置就填和 `proxy` 一样的名字。Surge 的参数默认值只能是固定文字，无法引用 `proxy` 的值，所以 `ai` 没有默认值，启用模块时必须填写。规则顺序与小火箭配置一致，模块本身不包含 `FINAL`。
 
 ## sing-box
 
@@ -62,12 +63,14 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
       }
     ],
     "rules": [
-      { "rule_set": ["rk-ai"], "action": "route", "outbound": "proxy" },
+      { "rule_set": ["rk-ai"], "action": "route", "outbound": "ai" },
       { "rule_set": ["rk-reject"], "action": "reject" }
     ]
   }
 }
 ```
+
+在 `outbounds` 中定义一个类型为 `selector`、名为 `ai` 的出站，默认成员为 `proxy`，即可在客户端里单独切换 AI 节点。
 
 ## v2rayN / v2rayNG（Xray 内核，文件形式）
 
@@ -76,7 +79,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
    - v2rayN：可在「路由设置 → 添加规则集」中直接粘贴本文件链接导入，或导入下载好的 JSON 文件。更新时需手动重新导入。
    - v2rayNG：打开下载好的 JSON 文件复制内容，在路由设置中「从剪贴板导入规则集」（会替换现有规则）。
 
-规则通过 `ext:route-kit-geosite.dat:rk-*` 与 `ext:route-kit-geoip.dat:rk-cn-ip` 引用上面两个文件。路由顺序与其他客户端一致，最后一条为 `proxy`。GUI 导入步骤未在 CI 中运行，以客户端实测为准。
+规则通过 `ext:route-kit-geosite.dat:rk-*` 与 `ext:route-kit-geoip.dat:rk-cn-ip` 引用上面两个文件。路由顺序与其他客户端一致，最后一条为 `proxy`。路由 JSON 只能引用已有的出站 tag，不能新建组，所以 AI 流量与其他代理流量共用 `proxy`，暂不支持单独选 AI 节点。GUI 导入步骤未在 CI 中运行，以客户端实测为准。
 
 ## 命令行工具（`route-kit` CLI）对照
 

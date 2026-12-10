@@ -61,10 +61,13 @@ for (var i = 0; i < expectedProviders.length; i++) {
 }
 assertEq(res["proxy-groups"][0].name, "route-kit", "first group");
 assertEq(res["proxy-groups"][0].proxies, ["Auto", "node-a", "node-b"], "route-kit proxies");
+assertEq(res["proxy-groups"][1].name, "route-kit-ai", "second group");
+assertEq(res["proxy-groups"][1].type, "select", "route-kit-ai type");
+assertEq(res["proxy-groups"][1].proxies, ["route-kit", "Auto", "node-a", "node-b"], "route-kit-ai proxies");
 assertEq(res.rules, [
   "RULE-SET,rk-private,DIRECT",
   "RULE-SET,rk-webrtc-guard,REJECT",
-  "RULE-SET,rk-ai,route-kit",
+  "RULE-SET,rk-ai,route-kit-ai",
   "RULE-SET,rk-reject,REJECT",
   "RULE-SET,rk-proxy,route-kit",
   "RULE-SET,rk-direct,DIRECT",

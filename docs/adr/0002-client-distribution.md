@@ -46,6 +46,14 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 `ai` 必须排在 `reject` 前（ADR-0001 §2.2）。顺序一致性由测试比对，不靠人工核对。
 
+`ai` 规则指向独立的 AI 组，不支持建组的客户端退回到代理组：
+
+- Mihomo：`rk-ai` → `route-kit-ai` 选择组（默认选中 `route-kit`，可单独切换 AI 节点）。
+- sing-box：`rk-ai` → 名为 `ai` 的 `selector` 出站（默认成员 `proxy`）。
+- Surge：`ai` 规则使用参数 `{{{ai}}}`（无默认值，必须填写）。
+- 小火箭：暂不支持单独的 AI 组，`ai` 规则仍为 `PROXY`（官方文档未找到可用的策略组正则过滤说明，未验证）。
+- v2rayN / v2rayNG：路由 JSON 只能引用已有的出站 tag，`ai` 规则仍为 `proxy`。
+
 ### 2.4 不做覆盖机制
 
 与 ADR-0001 §2.1 一致：单文件入口不接受用户覆盖。用户要加规则，在客户端配置里加，或 fork。
