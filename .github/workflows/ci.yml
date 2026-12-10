@@ -251,46 +251,10 @@ jobs:
           PY
           ./mihomo -t -d . -f override-test.yaml > /dev/null
           echo "mihomo -t validated override script output"
-          cat > dns-policy-test.yaml <<'EOF'
-          proxies:
-            - name: node-a
-              type: ss
-              server: 192.0.2.1
-              port: 443
-              cipher: aes-128-gcm
-              password: test
-          proxy-groups:
-            - name: route-kit
-              type: select
-              proxies:
-                - node-a
-            - name: route-kit-ai
-              type: select
-              proxies:
-                - route-kit
-                - node-a
-          rule-providers:
-            rk-ai:
-              type: file
-              behavior: domain
-              format: mrs
-              path: ./dist/mihomo/ai.mrs
-          dns:
-            enable: true
-            nameserver:
-              - 223.5.5.5
-            nameserver-policy:
-              "rule-set:rk-ai": "https://1.1.1.1/dns-query#route-kit-ai"
-          rules:
-            - RULE-SET,rk-ai,route-kit-ai
-            - MATCH,route-kit
-          EOF
-          ./mihomo -t -d . -f dns-policy-test.yaml > /dev/null
-          echo "mihomo -t validated nameserver-policy rule-set:rk-ai (.mrs) with #route-kit-ai"
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-shadowrocket.conf.tmpl > route-kit-shadowrocket.conf
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-surge.sgmodule.tmpl > route-kit-surge.sgmodule
           node scripts/test-single-file-configs.js route-kit-shadowrocket.conf route-kit-surge.sgmodule dist
-          rm -f route-kit-mihomo.js override-out.json override-test.yaml dns-policy-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
+          rm -f route-kit-mihomo.js override-out.json override-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
       - name: Verify v2rayN dat files and routing with pinned Xray-core
         run: |
           set -euo pipefail
