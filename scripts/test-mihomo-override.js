@@ -30,6 +30,7 @@ const result = JSON.parse(JSON.stringify(sandbox.main(sample, "test-profile")));
 const expectedProviders = [
   "rk-private",
   "rk-webrtc-guard",
+  "rk-ai-block",
   "rk-ai",
   "rk-reject",
   "rk-proxy",
@@ -57,6 +58,7 @@ assert.deepStrictEqual(aiGroup.proxies, ["route-kit", "Auto", "node-a", "node-b"
 assert.deepStrictEqual(result.rules, [
   "RULE-SET,rk-private,DIRECT",
   "RULE-SET,rk-webrtc-guard,REJECT",
+  "RULE-SET,rk-ai-block,REJECT",
   "RULE-SET,rk-ai,route-kit-ai",
   "RULE-SET,rk-reject,REJECT",
   "RULE-SET,rk-proxy,route-kit",

@@ -65,9 +65,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify first-match samples
-        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
+        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
       - name: Build rule sets
-        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
+        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
       - name: Download and verify mihomo
         run: |
           set -euo pipefail
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/mihomo
-          for setid in private ai reject proxy direct; do
+          for setid in private ai-block ai reject proxy direct; do
             src="dist/mihomo/${setid}.list"
             if [ -f "${src}" ]; then
               ./mihomo convert-ruleset domain text "${src}" "dist/mihomo/${setid}.mrs"

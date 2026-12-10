@@ -49,6 +49,10 @@ type AIReader interface {
 	ReadAI(path string) ([]routing.Rule, error)
 }
 
+type AIBlockReader interface {
+	ReadAIBlock(path string) ([]routing.Rule, error)
+}
+
 type WebRTCReader interface {
 	ReadWebRTC(path string) ([]routing.Rule, error)
 }
@@ -79,11 +83,13 @@ type GeoIPClient interface {
 }
 
 type MihomoStatus struct {
-	Reachable  bool
-	Version    string
-	Mode       string
-	ProxyCount int
-	RuleCount  int
+	Reachable       bool
+	Version         string
+	Mode            string
+	ProxyCount      int
+	RuleCount       int
+	AIBlockPresent  bool
+	AIBlockBeforeAI bool
 }
 
 type MihomoClient interface {

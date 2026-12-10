@@ -56,10 +56,26 @@ func (c *Client) Inspect(ctx context.Context) (port.MihomoStatus, error) {
 		status.ProxyCount = len(proxies.Proxies)
 	}
 	var rules struct {
-		Rules []json.RawMessage `json:"rules"`
+		Rules []struct {
+			Type    string `json:"type"`
+			Payload string `json:"payload"`
+			Proxy   string `json:"proxy"`
+		} `json:"rules"`
 	}
 	if err := c.getJSON(ctx, "/rules", &rules); err == nil {
 		status.RuleCount = len(rules.Rules)
+		aiBlockIdx := -1
+		aiIdx := -1
+		for i, r := range rules.Rules {
+			if r.Payload == "rk-ai-block" && aiBlockIdx == -1 {
+				aiBlockIdx = i
+			}
+			if r.Payload == "rk-ai" && aiIdx == -1 {
+				aiIdx = i
+			}
+		}
+		status.AIBlockPresent = aiBlockIdx >= 0
+		status.AIBlockBeforeAI = aiBlockIdx >= 0 && aiIdx >= 0 && aiBlockIdx < aiIdx
 	}
 	return status, nil
 }

@@ -149,9 +149,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify first-match samples
-        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
+        run: go run ./cmd/route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json
       - name: Build rule sets
-        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
+        run: go run ./cmd/route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -199,7 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/mihomo
-          for setid in private ai reject proxy direct; do
+          for setid in private ai-block ai reject proxy direct; do
             src="dist/mihomo/${setid}.list"
             if [ -f "${src}" ]; then
               ./mihomo convert-ruleset domain text "${src}" "dist/mihomo/${setid}.mrs"
@@ -230,6 +230,7 @@ jobs:
           local_map = {
               "rk-private": "./dist/mihomo/private.mrs",
               "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
+              "rk-ai-block": "./dist/mihomo/ai-block.mrs",
               "rk-ai": "./dist/mihomo/ai.mrs",
               "rk-reject": "./dist/mihomo/reject.mrs",
               "rk-proxy": "./dist/mihomo/proxy.mrs",
@@ -299,6 +300,7 @@ jobs:
           }
           check_route "bilibili.com" "direct"
           check_route "0.avmarket.rs" "block"
+          check_route "browser-intake-us5-datadoghq.com" "block"
           check_route "api.anthropic.com" "proxy"
           check_route "github.com" "proxy"
           check_route "route-kit-ci-unmatched.nonexistenttld" "proxy"
@@ -378,6 +380,7 @@ jobs:
           local_map = {
               "rk-private": "./dist/mihomo/private.mrs",
               "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
+              "rk-ai-block": "./dist/mihomo/ai-block.mrs",
               "rk-ai": "./dist/mihomo/ai.mrs",
               "rk-reject": "./dist/mihomo/reject.mrs",
               "rk-proxy": "./dist/mihomo/proxy.mrs",

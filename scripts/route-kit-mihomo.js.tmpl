@@ -26,6 +26,13 @@ function main(config, profileName) {
     url: base + "/mihomo-webrtc-guard.list",
     interval: 86400
   };
+  providers["rk-ai-block"] = {
+    type: "http",
+    behavior: "domain",
+    format: "mrs",
+    url: base + "/mihomo-ai-block.mrs",
+    interval: 86400
+  };
   providers["rk-ai"] = {
     type: "http",
     behavior: "domain",
@@ -117,6 +124,7 @@ function main(config, profileName) {
   config.rules = [
     "RULE-SET,rk-private,DIRECT",
     "RULE-SET,rk-webrtc-guard,REJECT",
+    "RULE-SET,rk-ai-block,REJECT",
     "RULE-SET,rk-ai,route-kit-ai",
     "RULE-SET,rk-reject,REJECT",
     "RULE-SET,rk-proxy,route-kit",

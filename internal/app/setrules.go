@@ -9,6 +9,7 @@ import (
 
 type setInputs struct {
 	AI          []routing.Rule
+	AIBlock     []routing.Rule
 	WebRTC      []routing.Rule
 	RejectExtra []routing.Rule
 }
@@ -26,6 +27,8 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 	var setRules []routing.SetRules
 	for _, sd := range routing.Sets {
 		switch sd.ID {
+		case "ai-block":
+			setRules = append(setRules, routing.SetRules{ID: "ai-block", Rules: in.AIBlock})
 		case "ai":
 			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: in.AI})
 		case "webrtc-guard":
