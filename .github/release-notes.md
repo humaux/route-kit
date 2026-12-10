@@ -29,7 +29,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
   - 跟随最新：`https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
 - 文件导入：也可直接下载本版本附带的 **`route-kit-shadowrocket.conf`** 导入。
 - AI 流量与其他代理流量共用 `PROXY` 策略，暂不支持单独指定 AI 节点（未在官方文档中找到可用的策略组正则过滤说明，未验证）。
-- 文件已包含统一规则顺序（`private` → `webrtc-guard` → `ai` → `reject` → `proxy` → `direct` → `cn-ip`），并以 `FINAL,PROXY` 结尾。可开启「自动后台更新」（1–7 天，需允许后台 App 刷新；更新会覆盖本地修改）。规则中的 `PROXY` 策略名未在真机核实。
+- 文件已包含统一规则顺序（`private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`），并以 `FINAL,PROXY` 结尾。可开启「自动后台更新」（1–7 天，需允许后台 App 刷新；更新会覆盖本地修改）。规则中的 `PROXY` 策略名未在真机核实。
 
 ## Surge（支持链接直接安装）
 
@@ -41,7 +41,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
 
 ## sing-box
 
-使用本版本附带的 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai-block` → `ai` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
+使用本版本附带的 `sing-box-*.srs`（规则顺序同上：`private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip` → 兜底 `proxy`）：
 
 ```json
 {

@@ -2,7 +2,7 @@
 
 关联：ADR-0002（客户端分发方式）、第六轮清单 R6-9、覆写脚本 `scripts/route-kit-mihomo.js.tmpl`。
 
-状态：**A 已批准；B 第 1 步（CI `mihomo -t` 验证）与第 2 步（覆写脚本条件合并）均已批准并实施；C 否决**。
+状态：**A 已采用；B 已撤回（Owner 2026-12-09 晚决定）；C 否决**。
 
 ## 结论
 
@@ -49,6 +49,12 @@
   - 条目：`'rule-set:rk-ai': 'https://1.1.1.1/dns-query#route-kit-ai'`（Mihomo 支持在 nameserver URL 后用 `#<group>` 指定代理组，见 Meta-Docs `docs/config/dns/index.md`）。
   - **第 1 步（仅 CI）**：在 `.github/workflows/ci.yml` 中增加测试配置，用 `mihomo -t` 验证 `nameserver-policy` 的 `rule-set:rk-ai`（配合 `.mrs` provider）和 `#route-kit-ai` 后缀都能加载。**第 1 步变绿且 Owner 批准前，不改覆写脚本。**
   - **第 2 步（待第 1 步通过且 Owner 批准后实施）**：修改 `scripts/route-kit-mihomo.js.tmpl`，仅在 `dns.enable === true` 时追加，合并进已有的 `nameserver-policy`（不覆盖已有键），没有 `dns` 段的配置保持不动。
+
+### 4.1 撤回记录（2026-12-09 晚）
+
+B 的第 1 步（CI 中的 `nameserver-policy` 测试）和第 2 步（覆写脚本条件合并）随 [#53](https://github.com/humaux/route-kit/pull/53) 合并，并随 `v2026.12.10.6`、`v2026.12.10.7` 发布。该 PR 标题为 research only，实际包含了上述两步代码。
+
+Owner 评估后决定撤回 B，理由：分流按域名匹配，DNS 结果不影响流量从哪里出去；fake-ip 模式下 B 不起作用；只在 redir-host 下有隐私上的好处，不值得为此改动订阅的 DNS 配置。撤回由 R7-6 实施：删除覆写脚本中的 DNS 合并逻辑，并删除 CI 中的 `dns-policy-test` 步骤。撤回前已发布的版本仍带有 DNS 合并逻辑，不做修改（immutable）。
 
 ## 来源
 
