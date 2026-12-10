@@ -52,8 +52,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture>")
-	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
-	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
+	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
+	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
 	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 }
@@ -70,6 +70,7 @@ func runBuild(args []string) {
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
 	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json")
+	aiIP := fs2.String("ai-ip", "", "optional path to ai-ip.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
 	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	out := fs2.String("out", "", "output directory")
@@ -79,11 +80,12 @@ func runBuild(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, OutDir: *out}
+	cfg := app.BuildConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, AIIPPath: *aiIP, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, OutDir: *out}
 	ports := app.BuildPorts{
 		Lock:        a,
 		AI:          a,
 		AIBlock:     a,
+		AIIP:        a,
 		WebRTC:      a,
 		RejectExtra: a,
 		Source:      upstream.New(),
@@ -107,6 +109,7 @@ func runVerify(args []string) {
 	lock := fs2.String("lock", "", "path to upstream.lock")
 	ai := fs2.String("ai", "", "path to ai.json")
 	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json")
+	aiIP := fs2.String("ai-ip", "", "optional path to ai-ip.json")
 	webrtc := fs2.String("webrtc", "", "path to webrtc-guard.json")
 	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json")
 	samples := fs2.String("samples", "", "path to first-match.json")
@@ -116,11 +119,12 @@ func runVerify(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
+	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, AIIPPath: *aiIP, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
 	ports := app.VerifyPorts{
 		Lock:        a,
 		AI:          a,
 		AIBlock:     a,
+		AIIP:        a,
 		WebRTC:      a,
 		RejectExtra: a,
 		Source:      upstream.New(),

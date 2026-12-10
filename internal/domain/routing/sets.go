@@ -10,6 +10,7 @@ var Sets = []SetDef{
 	{ID: "webrtc-guard", Action: ActionReject},
 	{ID: "ai-block", Action: ActionReject},
 	{ID: "ai", Action: ActionProxy},
+	{ID: "ai-ip", Action: ActionProxy},
 	{ID: "reject", Action: ActionReject},
 	{ID: "proxy", Action: ActionProxy},
 	{ID: "direct", Action: ActionDirect},

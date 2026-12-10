@@ -53,6 +53,10 @@ type AIBlockReader interface {
 	ReadAIBlock(path string) ([]routing.Rule, error)
 }
 
+type AIIPReader interface {
+	ReadAIIP(path string) ([]routing.Rule, error)
+}
+
 type WebRTCReader interface {
 	ReadWebRTC(path string) ([]routing.Rule, error)
 }

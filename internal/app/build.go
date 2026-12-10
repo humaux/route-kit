@@ -12,6 +12,7 @@ type BuildConfig struct {
 	LockPath        string
 	AIPath          string
 	AIBlockPath     string
+	AIIPPath        string
 	WebRTCPath      string
 	RejectExtraPath string
 	OutDir          string
@@ -21,6 +22,7 @@ type BuildPorts struct {
 	Lock        port.LockReader
 	AI          port.AIReader
 	AIBlock     port.AIBlockReader
+	AIIP        port.AIIPReader
 	WebRTC      port.WebRTCReader
 	RejectExtra port.RejectExtraReader
 	Source      port.Source
@@ -46,6 +48,13 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 			return err
 		}
 	}
+	var aiIPRules []routing.Rule
+	if cfg.AIIPPath != "" && ports.AIIP != nil {
+		aiIPRules, err = ports.AIIP.ReadAIIP(cfg.AIIPPath)
+		if err != nil {
+			return err
+		}
+	}
 	webrtcRules, err := ports.WebRTC.ReadWebRTC(cfg.WebRTCPath)
 	if err != nil {
 		return err
@@ -58,7 +67,7 @@ func Build(cfg BuildConfig, ports BuildPorts) error {
 		}
 	}
 
-	setRules, err := assembleSetRules("build", lock, ports.Source, setInputs{AI: aiRules, AIBlock: aiBlockRules, WebRTC: webrtcRules, RejectExtra: rejectExtraRules})
+	setRules, err := assembleSetRules("build", lock, ports.Source, setInputs{AI: aiRules, AIBlock: aiBlockRules, AIIP: aiIPRules, WebRTC: webrtcRules, RejectExtra: rejectExtraRules})
 	if err != nil {
 		return err
 	}

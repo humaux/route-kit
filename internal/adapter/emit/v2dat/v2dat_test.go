@@ -50,7 +50,7 @@ func TestRoutingOrderMatchesDomainOrder(t *testing.T) {
 	if err := json.Unmarshal(data, &items); err != nil {
 		t.Fatalf("routing json: %v", err)
 	}
-	wantTags := []string{"direct", "block", "block", "block", "proxy", "block", "proxy", "direct", "direct", "proxy"}
+	wantTags := []string{"direct", "block", "block", "block", "proxy", "proxy", "block", "proxy", "direct", "direct", "proxy"}
 	if len(items) != len(wantTags) {
 		t.Fatalf("got %d routing items, want %d", len(items), len(wantTags))
 	}

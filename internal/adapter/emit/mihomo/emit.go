@@ -119,7 +119,7 @@ func NewEmitter() *MihomoEmitter { return &MihomoEmitter{} }
 
 func (m *MihomoEmitter) Emit(setID string, rules []routing.Rule) (string, []byte) {
 	switch setID {
-	case "cn-ip":
+	case "cn-ip", "ai-ip":
 		return FileName(setID), EmitIPCIDR(rules)
 	case "webrtc-guard":
 		return FileName(setID), EmitClassical(rules)

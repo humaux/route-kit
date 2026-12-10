@@ -2,6 +2,7 @@ package fs
 
 import (
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,33 @@ func TestAIAndAIBlockDoNotOverlap(t *testing.T) {
 		v := routing.Normalize(r.Value)
 		if _, dup := aiSeen[v]; dup {
 			t.Errorf("domain %q appears in both ai.json and ai-block.json", v)
+		}
+	}
+}
+
+func TestAIIPNoOverlapWithPrivate(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	rules, err := New().ReadAIIP(filepath.Join(root, "data", "sets", "ai-ip.json"))
+	if err != nil {
+		t.Fatalf("ReadAIIP: %v", err)
+	}
+	if len(rules) == 0 {
+		t.Fatal("ai-ip.json must not be empty")
+	}
+	privateCIDRs := []string{
+		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10",
+		"::1/128", "fc00::/7", "fe80::/10",
+	}
+	for _, r := range rules {
+		if r.Kind != routing.MatchCIDR {
+			t.Errorf("ai-ip.json entry must be kind cidr, got %v", r.Kind)
+			continue
+		}
+		for _, p := range privateCIDRs {
+			priv := netip.MustParsePrefix(p)
+			if r.CIDR.Overlaps(priv) {
+				t.Errorf("ai-ip %s overlaps private range %s", r.CIDR, priv)
+			}
 		}
 	}
 }

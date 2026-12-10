@@ -14,6 +14,7 @@ Each release ships these eight sets in Mihomo, Surge and sing-box formats. Order
 | `webrtc-guard` | STUN/TURN ports and `stun` keyword | REJECT |
 | `ai-block` | Exact third-party AI telemetry hosts (see `data/sets/ai-block.json`) | REJECT |
 | `ai` | Hand-curated AI services (see `data/sets/ai.json`) | PROXY |
+| `ai-ip` | Anthropic official Inbound IPv4/IPv6 CIDRs (see `data/sets/ai-ip.json`) | PROXY |
 | `reject` | Ads and trackers | REJECT |
 | `proxy` | Blocked-abroad domains | PROXY |
 | `direct` | Mainland services | DIRECT |

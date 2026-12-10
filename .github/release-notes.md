@@ -63,6 +63,13 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
       },
       {
         "type": "remote",
+        "tag": "rk-ai-ip",
+        "format": "binary",
+        "url": "https://github.com/humaux/route-kit/releases/download/__TAG__/sing-box-ai-ip.srs",
+        "download_detour": "direct"
+      },
+      {
+        "type": "remote",
         "tag": "rk-reject",
         "format": "binary",
         "url": "https://github.com/humaux/route-kit/releases/download/__TAG__/sing-box-reject.srs",
@@ -72,6 +79,7 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
     "rules": [
       { "rule_set": ["rk-ai-block"], "action": "reject" },
       { "rule_set": ["rk-ai"], "action": "route", "outbound": "ai" },
+      { "rule_set": ["rk-ai-ip"], "action": "route", "outbound": "ai" },
       { "rule_set": ["rk-reject"], "action": "reject" }
     ]
   }

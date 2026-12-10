@@ -70,6 +70,10 @@ func (a *Adapter) ReadAIBlock(path string) ([]routing.Rule, error) {
 	return readSetJSON(path, "ai-block", routing.ActionReject)
 }
 
+func (a *Adapter) ReadAIIP(path string) ([]routing.Rule, error) {
+	return readSetJSON(path, "ai-ip", routing.ActionProxy)
+}
+
 func (a *Adapter) ReadWebRTC(path string) ([]routing.Rule, error) {
 	return readSetJSON(path, "webrtc-guard", routing.ActionReject)
 }
@@ -120,6 +124,17 @@ func readSetJSON(path, setID string, action routing.Action) ([]routing.Rule, err
 				Set:    setID,
 				Kind:   routing.MatchPort,
 				Port:   uint16(p),
+				Action: action,
+			})
+		case "cidr":
+			pfx, err := netip.ParsePrefix(e.Value)
+			if err != nil {
+				return nil, fmt.Errorf("set: invalid cidr %q in %s: %w", e.Value, path, err)
+			}
+			rules = append(rules, routing.Rule{
+				Set:    setID,
+				Kind:   routing.MatchCIDR,
+				CIDR:   pfx,
 				Action: action,
 			})
 		default:

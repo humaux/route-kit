@@ -18,7 +18,10 @@ func (b *Bundle) EmitBundle(rulesBySet map[string][]routing.Rule) ([]port.EmitOu
 	for _, id := range geoSiteSets {
 		sites = append(sites, Category{Code: strings.ToUpper("rk-" + id), Rules: rulesBySet[id]})
 	}
-	ips := []Category{{Code: "RK-CN-IP", Rules: rulesBySet["cn-ip"]}}
+	ips := []Category{
+		{Code: "RK-AI-IP", Rules: rulesBySet["ai-ip"]},
+		{Code: "RK-CN-IP", Rules: rulesBySet["cn-ip"]},
+	}
 	routingJSON, err := EncodeRouting(rulesBySet)
 	if err != nil {
 		return nil, err
