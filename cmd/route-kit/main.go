@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -351,9 +352,15 @@ func runPosturePlan(args []string) {
 func runPostureApply(args []string) {
 	fs2 := flag.NewFlagSet("posture apply", flag.ExitOnError)
 	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP lookups")
-	backupPath := fs2.String("backup", "posture-backup.json", "path to save pre-change backup")
+	backupPath := fs2.String("backup", "", "path to save pre-change backup (default: <user config dir>/route-kit/posture-backup.json)")
 	doApply := fs2.Bool("apply", false, "execute the plan (without --apply only prints the plan)")
+	force := fs2.Bool("force", false, "overwrite an existing backup file")
 	mustParse(fs2, args)
+	resolvedBackup, err := resolveBackupPath(*backupPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture apply:", err)
+		os.Exit(2)
+	}
 
 	geoClient, err := geoip.New(*proxyURL)
 	if err != nil {
@@ -383,7 +390,7 @@ func runPostureApply(args []string) {
 		}
 		return
 	}
-	plan, err := app.PostureApply(ctx, *backupPath, ports)
+	plan, err := app.PostureApply(ctx, resolvedBackup, *force, ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "posture apply:", err)
 		os.Exit(1)
@@ -392,17 +399,22 @@ func runPostureApply(args []string) {
 		fmt.Printf("posture: already aligned with %s (no changes)\n", plan.Target)
 		return
 	}
-	fmt.Printf("posture: applied %d step(s) for %s (backup: %s)\n", len(plan.Steps), plan.Target, *backupPath)
+	fmt.Printf("posture: applied %d step(s) for %s (backup: %s)\n", len(plan.Steps), plan.Target, resolvedBackup)
 }
 
 func runPostureRestore(args []string) {
 	fs2 := flag.NewFlagSet("posture restore", flag.ExitOnError)
-	backupPath := fs2.String("backup", "posture-backup.json", "path to backup file")
+	backupPath := fs2.String("backup", "", "path to backup file (default: <user config dir>/route-kit/posture-backup.json)")
 	mustParse(fs2, args)
+	resolvedBackup, err := resolveBackupPath(*backupPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "posture restore:", err)
+		os.Exit(2)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	state, err := app.PostureRestore(ctx, *backupPath, app.PosturePorts{
+	state, err := app.PostureRestore(ctx, resolvedBackup, app.PosturePorts{
 		System: system.New(),
 		Backup: fs.New(),
 	})
@@ -410,5 +422,16 @@ func runPostureRestore(args []string) {
 		fmt.Fprintln(os.Stderr, "posture restore:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("posture: restored timezone=%s auto_timezone=%v\n", state.Timezone, state.AutoTimezone)
+	fmt.Printf("posture: restored timezone=%s auto_timezone=%v location_services=%v (backup: %s)\n", state.Timezone, state.AutoTimezone, state.LocationServices, resolvedBackup)
+}
+
+func resolveBackupPath(explicit string) (string, error) {
+	if explicit != "" {
+		return explicit, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve default backup dir: %w", err)
+	}
+	return filepath.Join(dir, "route-kit", "posture-backup.json"), nil
 }

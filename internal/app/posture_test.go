@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
@@ -45,6 +46,11 @@ func (f *fakeBackup) LoadBackup(path string) (port.SystemState, error) {
 	return f.saved[path], nil
 }
 
+func (f *fakeBackup) BackupExists(path string) (bool, error) {
+	_, ok := f.saved[path]
+	return ok, nil
+}
+
 func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
 	sys := &fakeSystem{
 		state: port.SystemState{
@@ -63,7 +69,7 @@ func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
 		System: sys,
 		Backup: bak,
 	}
-	plan, err := PostureApply(context.Background(), "/tmp/posture.json", ports)
+	plan, err := PostureApply(context.Background(), "/tmp/posture.json", false, ports)
 	if err != nil {
 		t.Fatalf("PostureApply: %v", err)
 	}
@@ -96,11 +102,41 @@ func TestPostureApplyNoOpWhenAligned(t *testing.T) {
 		System: sys,
 		Backup: bak,
 	}
-	plan, err := PostureApply(context.Background(), "/tmp/posture.json", ports)
+	plan, err := PostureApply(context.Background(), "/tmp/posture.json", false, ports)
 	if err != nil {
 		t.Fatalf("PostureApply: %v", err)
 	}
 	if !plan.Empty() || len(sys.applied) != 0 || len(bak.saved) != 0 {
 		t.Fatalf("expected no-op when already aligned")
+	}
+}
+
+func TestPostureApplyRefusesExistingBackupUnlessForced(t *testing.T) {
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+	bak := &fakeBackup{saved: map[string]port.SystemState{
+		"/tmp/posture.json": {Timezone: "Europe/Berlin"},
+	}}
+	ports := PosturePorts{
+		GeoIP: fakeGeoIP{obs: []port.EgressObservation{
+			{Source: "ipwho.is", Timezone: "America/Los_Angeles"},
+			{Source: "ipapi.co", Timezone: "America/Los_Angeles"},
+		}},
+		System: sys,
+		Backup: bak,
+	}
+	_, err := PostureApply(context.Background(), "/tmp/posture.json", false, ports)
+	if !errors.Is(err, ErrBackupExists) {
+		t.Fatalf("PostureApply without force: err = %v, want ErrBackupExists", err)
+	}
+	if len(sys.applied) != 0 || bak.saved["/tmp/posture.json"].Timezone != "Europe/Berlin" {
+		t.Fatalf("refused apply must not mutate system or overwrite backup")
+	}
+
+	if _, err := PostureApply(context.Background(), "/tmp/posture.json", true, ports); err != nil {
+		t.Fatalf("PostureApply with force: %v", err)
+	}
+	if bak.saved["/tmp/posture.json"].Timezone != "Asia/Shanghai" || len(sys.applied) == 0 {
+		t.Fatalf("forced apply must overwrite backup and apply steps, got backup=%+v applied=%d",
+			bak.saved["/tmp/posture.json"], len(sys.applied))
 	}
 }
