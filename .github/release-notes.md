@@ -82,7 +82,9 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
 
 ## Claude 遥测（推荐环境变量）
 
-本版本通过 `ai-block` 拦截 Claude 第三方遥测精确域名（Datadog、Sentry、Fathom、`statsig.anthropic.com`）。同域遥测路径无法按域名拦截，建议在 `~/.claude/settings.json` 的 `env` 中设置 `DISABLE_TELEMETRY=1`、`DISABLE_ERROR_REPORTING=1`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`（来源：https://docs.claude.com/en/docs/claude-code/data-usage ）。Claude Desktop 可通过 managed configuration 设置 `disableEssentialTelemetry` 与 `disableNonessentialTelemetry`（route-kit 不代改）。副作用：可能关闭部分功能开关，网络层拦截可能触发 offline 显示（#1805）或重试（#85707）。
+本版本通过 `ai-block` 拦截 Claude 第三方遥测精确域名（Datadog、Sentry、Fathom、`statsig.anthropic.com`）。同域遥测路径无法按域名拦截，建议在 `~/.claude/settings.json` 的 `env` 中设置 `DISABLE_TELEMETRY=1`、`DISABLE_ERROR_REPORTING=1`、`DISABLE_FEEDBACK_COMMAND=1`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`（来源：https://docs.claude.com/en/docs/claude-code/data-usage ）。
+
+注意：环境变量和 `ai-block` 需一起使用（按 Claude Code 2.1.196 逆向分析 https://gist.github.com/AdnaneKhan/7a2040bcdebdc923ef73a19f8831132d ，环境变量可关自家统计与 `browser-intake-us5-datadoghq.com`，但关不掉 `http-intake.logs.us5.datadoghq.com` 事件上报，该通道只能靠 `ai-block` 拦；新版本行为以实测为准）。Claude in Chrome 扩展不受环境变量控制，其加载的 `cdn.segment.com` 与 Datadog SDK 由上游 `reject` 和 `ai-block` 拦截（#51691）。Claude Desktop 18.19841.0+ 崩溃报告发往 `claude.ai`，拦 Sentry 仅对旧版本有效；可通过 managed configuration 设置 `disableEssentialTelemetry` 与 `disableNonessentialTelemetry`（route-kit 不代改）。副作用：可能关闭部分功能开关，网络层拦截可能触发 offline 显示（#1805）或重试（#85707）。
 
 ## v2rayN / v2rayNG（Xray 内核，文件形式）
 
