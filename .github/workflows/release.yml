@@ -28,12 +28,19 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require green CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-ci-green.sh "${GITHUB_SHA}"
       - id: tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -142,6 +149,35 @@ jobs:
           (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
           (cd release && sha256sum -c SHA256SUMS > /dev/null)
           cat release/SHA256SUMS
+      - name: Validate release route-kit-mihomo.js with mihomo -t
+        run: |
+          set -euo pipefail
+          node scripts/test-mihomo-override.js release/route-kit-mihomo.js override-out.json
+          python3 - <<'PY'
+          import json, yaml
+          with open("override-out.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          local_map = {
+              "rk-private": "./dist/mihomo/private.mrs",
+              "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
+              "rk-ai": "./dist/mihomo/ai.mrs",
+              "rk-reject": "./dist/mihomo/reject.mrs",
+              "rk-proxy": "./dist/mihomo/proxy.mrs",
+              "rk-direct": "./dist/mihomo/direct.mrs",
+              "rk-cn-ip": "./dist/mihomo/cn-ip.mrs",
+          }
+          for name, path in local_map.items():
+              p = cfg["rule-providers"][name]
+              p["type"] = "file"
+              p.pop("url", None)
+              p.pop("interval", None)
+              p["path"] = path
+          with open("override-test.yaml", "w", encoding="utf-8") as f:
+              yaml.safe_dump(cfg, f, sort_keys=False)
+          PY
+          ./mihomo -t -d . -f override-test.yaml > /dev/null
+          echo "release route-kit-mihomo.js validated by mihomo -t"
+          rm -f override-out.json override-test.yaml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
