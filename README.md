@@ -42,17 +42,29 @@ For Claude Code, add these environment variables to `~/.claude/settings.json` un
   "env": {
     "DISABLE_TELEMETRY": "1",
     "DISABLE_ERROR_REPORTING": "1",
+    "DISABLE_FEEDBACK_COMMAND": "1",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
   }
 }
 ```
 
+Environment variables alone do **not** disable every Datadog channel. Per the Claude Code 2.1.196 opt-out matrix ([reverse-engineering analysis](https://gist.github.com/AdnaneKhan/7a2040bcdebdc923ef73a19f8831132d)):
+
+| Channel | Endpoint | `DISABLE_ERROR_REPORTING` | `DISABLE_TELEMETRY` / `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` / `DO_NOT_TRACK` |
+|---|---|---|---|
+| First-party usage stats | `api.anthropic.com/api/event_logging/v2/batch` | No effect | Disables |
+| Datadog error reporting | `browser-intake-us5-datadoghq.com` | Disables | Disables |
+| Datadog event intake | `http-intake.logs.us5.datadoghq.com` | **Cannot disable** | **Cannot disable** (controlled by Anthropic server-side flag, off by default) |
+
+- Use environment variables **together with** `ai-block`: the Datadog event intake channel (`http-intake.logs.us5.datadoghq.com`) can only be blocked by `ai-block`.
+- The matrix above reflects Claude Code 2.1.196; newer versions may change behavior—verify against live client logs.
+- The **Claude in Chrome** extension loads `cdn.segment.com` and the Datadog SDK ([anthropics/claude-code#51691](https://github.com/anthropics/claude-code/issues/51691)); it is not controlled by Claude Code environment variables, and those hosts are blocked by upstream `reject` and `ai-block`.
+- **Claude Desktop** 18.19841.0 and later send crash reports to `claude.ai`, so blocking Sentry only affects older versions ([Claude Desktop Telemetry](https://claude.com/docs/third-party/claude-desktop/telemetry)). Managed configuration exposes `disableEssentialTelemetry` and `disableNonessentialTelemetry`; `route-kit posture` does not modify these settings.
+
 Known side effects:
 - Disabling telemetry may also disable feature-flag evaluation, so some features may be unavailable (per official docs).
 - Blocking telemetry domains at the network layer can cause Claude Code to display `offline` ([anthropics/claude-code#1805](https://github.com/anthropics/claude-code/issues/1805)) or trigger retry loops ([anthropics/claude-code#85707](https://github.com/anthropics/claude-code/issues/85707)).
-
-For Claude Desktop, see `disableEssentialTelemetry` and `disableNonessentialTelemetry` in managed configuration ([Claude Desktop Telemetry](https://claude.com/docs/third-party/claude-desktop/telemetry)). `route-kit posture` does not modify these settings.
 
 ## Using a release
 
