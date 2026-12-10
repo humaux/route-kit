@@ -12,6 +12,7 @@ func TestResolveFirstMatch(t *testing.T) {
 	umengDirect := Rule{Set: "direct", Kind: MatchSuffix, Value: "umeng.com", Action: ActionDirect}
 	gemini := Rule{Set: "ai", Kind: MatchSuffix, Value: "gemini.google.com", Action: ActionProxy}
 	proxyGoogle := Rule{Set: "proxy", Kind: MatchSuffix, Value: "google.com", Action: ActionProxy}
+	proxyStunnel := Rule{Set: "proxy", Kind: MatchSuffix, Value: "stunnel.org", Action: ActionProxy}
 
 	tests := []struct {
 		name  string
@@ -28,6 +29,7 @@ func TestResolveFirstMatch(t *testing.T) {
 		{"exact reject blocks analytics while sibling stays direct", []Rule{umengLog, umengDirect}, "alog.umeng.com", ActionReject, "reject", false},
 		{"sibling subdomain stays direct when reject is exact", []Rule{umengLog, umengDirect}, "msg.umeng.com", ActionDirect, "direct", false},
 		{"ai sub-service matches ai while parent stays proxy", []Rule{gemini, proxyGoogle}, "gemini.google.com", ActionProxy, "ai", false},
+		{"stun substring in a proxy domain does not hit webrtc-guard", []Rule{proxyStunnel}, "stunnel.org", ActionProxy, "proxy", false},
 		{"parent domain stays proxy when only ai sub-service is listed", []Rule{gemini, proxyGoogle}, "www.google.com", ActionProxy, "proxy", false},
 		{"suffix ignores lookalike domain", []Rule{ai}, "notanthropic.com", ActionProxy, "", true},
 		{"suffix matches apex with case and trailing dot", []Rule{ai}, "ANTHROPIC.COM.", ActionProxy, "ai", false},

@@ -30,6 +30,8 @@
   {"host":"bilibili.com","action":"DIRECT","set":"direct"},
   {"host":"github.com","action":"PROXY","set":"proxy"},
   {"host":"stun.l.google.com","port":19302,"action":"REJECT","set":"webrtc-guard"},
+  {"host":"stunnel.org","action":"PROXY","set":"proxy","note":"R6-4 关键词 stun 已删除，不得被 webrtc-guard 拦截"},
+  {"host":"estun.com","action":"DIRECT","set":"direct","note":"R6-4 关键词 stun 已删除，不得被 webrtc-guard 拦截"},
   {"ip":"192.0.2.10","port":3478,"action":"REJECT","set":"webrtc-guard"},
   {"ip":"1.1.8.0","action":"DIRECT","set":"cn-ip"},
   {"ip":"2001:250::","action":"DIRECT","set":"cn-ip"},

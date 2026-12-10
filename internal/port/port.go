@@ -112,6 +112,7 @@ type SystemAdapter interface {
 type BackupStore interface {
 	SaveBackup(path string, state SystemState) error
 	LoadBackup(path string) (SystemState, error)
+	BackupExists(path string) (bool, error)
 }
 
 type DNSCheck struct {

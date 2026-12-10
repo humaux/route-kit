@@ -1,8 +1,6 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/humaux/route-kit/internal/domain/routing"
 	"github.com/humaux/route-kit/internal/port"
 )
@@ -58,48 +56,10 @@ func Verify(cfg VerifyConfig, ports VerifyPorts) ([]routing.Mismatch, error) {
 		return nil, err
 	}
 
-	setData := map[string][]byte{}
-	for _, entry := range lock.Sources {
-		data, err := ports.Source.Fetch(entry)
-		if err != nil {
-			return nil, fmt.Errorf("verify: fetch %s: %w", entry.ID, err)
-		}
-		setData[entry.ID] = data
+	setRules, err := assembleSetRules("verify", lock, ports.Source, setInputs{AI: aiRules, AIBlock: aiBlockRules, WebRTC: webrtcRules, RejectExtra: rejectExtraRules})
+	if err != nil {
+		return nil, err
 	}
-
-	var setRules []routing.SetRules
-	for _, sd := range routing.Sets {
-		switch sd.ID {
-		case "ai-block":
-			setRules = append(setRules, routing.SetRules{ID: "ai-block", Rules: aiBlockRules})
-		case "ai":
-			setRules = append(setRules, routing.SetRules{ID: "ai", Rules: aiRules})
-		case "webrtc-guard":
-			setRules = append(setRules, routing.SetRules{ID: "webrtc-guard", Rules: webrtcRules})
-		case "cn-ip":
-			data, ok := setData[sd.ID]
-			if !ok {
-				continue
-			}
-			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
-			if err != nil {
-				return nil, fmt.Errorf("verify: parse cn-ip: %w", err)
-			}
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: cidrRules})
-		default:
-			data, ok := setData[sd.ID]
-			if !ok {
-				continue
-			}
-			pr := routing.ParseUpstream(sd.ID, sd.Action, data)
-			rules := pr.Rules
-			if sd.ID == "reject" && len(rejectExtraRules) > 0 {
-				rules = append(rules, rejectExtraRules...)
-			}
-			setRules = append(setRules, routing.SetRules{ID: sd.ID, Rules: rules})
-		}
-	}
-
 	rs := routing.Build(setRules)
 	return routing.Check(rs, samples), nil
 }
