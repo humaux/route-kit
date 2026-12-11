@@ -13,6 +13,18 @@ func (JSONEditor) Copy(path, dst string) error {
 	return copyFile(path, dst)
 }
 
+func (JSONEditor) Restore(src, dst string) error {
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return fmt.Errorf("claudeclean: %s: %w", src, err)
+	}
+	perm := os.FileMode(0o600)
+	if info, err := os.Stat(dst); err == nil {
+		perm = info.Mode().Perm()
+	}
+	return writeAtomic(dst, raw, perm)
+}
+
 func (JSONEditor) RemoveFields(path string, fields []string) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {

@@ -242,7 +242,7 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 			}
 			result.Restored = append(result.Restored, item)
 		case claudeclean.ActionRemoveJSONField:
-			if err := ports.JSON.Copy(item.Backup, item.Resolved); err != nil {
+			if err := ports.JSON.Restore(item.Backup, item.Resolved); err != nil {
 				return result, err
 			}
 			result.Restored = append(result.Restored, item)

@@ -62,6 +62,13 @@ func (f *fakeClaudeJSON) Copy(path, dst string) error {
 	return nil
 }
 
+func (f *fakeClaudeJSON) Restore(src, dst string) error {
+	if f.order != nil {
+		*f.order = append(*f.order, "restore:"+dst)
+	}
+	return nil
+}
+
 func (f *fakeClaudeJSON) RemoveFields(path string, fields []string) error {
 	f.fields = append(f.fields, fields...)
 	return nil
@@ -295,7 +302,7 @@ func TestClaudeRestoreIsReverseAndSkipsCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if !reflect.DeepEqual(order, []string{"copy:/b/2-.claude.json", "restore:/h/.claude/cache"}) {
+	if !reflect.DeepEqual(order, []string{"restore:/h/.claude.json", "restore:/h/.claude/cache"}) {
 		t.Fatalf("restore order = %v", order)
 	}
 	if len(result.Restored) != 2 || len(result.Skipped) != 1 {
