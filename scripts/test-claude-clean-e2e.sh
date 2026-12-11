@@ -40,9 +40,10 @@ stop_fake() {
   wait "$fake_pid" 2>/dev/null || true
   fake_pid=""
 }
+fake_src="$repo_root/e2e-claude-fake"
 cleanup() {
   stop_fake
-  rm -rf "$tmp" "$bin_dir"
+  rm -rf "$tmp" "$bin_dir" "$fake_src"
 }
 trap cleanup EXIT
 
@@ -317,14 +318,18 @@ JS
 [ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after plan"
 ok "the expired batch is gone from disk"
 
-if [ "$goos" = "windows" ]; then
-  winsys=$(cygpath -u "${SYSTEMROOT:-C:/Windows}")
-  cp "$winsys/System32/ping.exe" "$bin_dir/claude.exe"
-  "$bin_dir/claude.exe" -n 60 127.0.0.1 > /dev/null 2> "$tmp/fake.err" &
-else
-  cp /bin/sleep "$bin_dir/claude"
-  "$bin_dir/claude" 60 < "$fake_home/.claude/telemetry/events.log" > /dev/null 2> "$tmp/fake.err" &
-fi
+mkdir -p "$fake_src"
+cat > "$fake_src/main.go" <<'GO'
+package main
+
+import "time"
+
+func main() {
+	time.Sleep(2 * time.Minute)
+}
+GO
+go build -trimpath -o "$bin_dir/claude$suffix" ./e2e-claude-fake
+"$bin_dir/claude$suffix" < "$fake_home/.claude/telemetry/events.log" > /dev/null 2> "$tmp/fake.err" &
 fake_pid=$!
 sleep 2
 if [ "$goos" != "windows" ]; then
