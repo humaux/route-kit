@@ -85,6 +85,8 @@ jobs:
           test "$(bash scripts/next-release-tag.sh 2026.12.11 v2026.12.10)" = "v2026.12.11"
           test "$(bash scripts/next-release-tag.sh 2026.12.11 v2026.12.10 v2026.12.11)" = "v2026.12.11.1"
           test "$(bash scripts/next-release-tag.sh 2026.12.11 v2026.12.11 v2026.12.11.1 v2026.12.11.2)" = "v2026.12.11.3"
+      - name: Check Claude cleanup path data
+        run: node scripts/check-claude-paths.js
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
