@@ -8,6 +8,11 @@ on:
         required: false
         default: ""
         type: string
+      auto_suffix:
+        description: Pick the first free vYYYY.MM.DD[.N] tag instead of requiring tag_suffix
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -45,19 +50,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_SUFFIX: ${{ inputs.tag_suffix }}
+          AUTO_SUFFIX: ${{ inputs.auto_suffix }}
         run: |
           set -euo pipefail
-          tag="v$(date -u +%Y.%m.%d)"
-          if [ -n "${TAG_SUFFIX}" ]; then
-            if [[ ! "${TAG_SUFFIX}" =~ ^[0-9A-Za-z._-]+$ ]]; then
-              echo "::error::invalid tag_suffix: ${TAG_SUFFIX}"
+          if [ "${AUTO_SUFFIX}" = "true" ] && [ -n "${TAG_SUFFIX}" ]; then
+            echo "::error::tag_suffix and auto_suffix cannot be combined"
+            exit 1
+          fi
+          date_utc="$(date -u +%Y.%m.%d)"
+          if [ "${AUTO_SUFFIX}" = "true" ]; then
+            mapfile -t existing < <(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/refs/tags?per_page=100" --jq '.[].ref' | sed 's|^refs/tags/||')
+            tag="$(bash scripts/next-release-tag.sh "${date_utc}" "${existing[@]}")"
+          else
+            tag="v${date_utc}"
+            if [ -n "${TAG_SUFFIX}" ]; then
+              if [[ ! "${TAG_SUFFIX}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+                echo "::error::invalid tag_suffix: ${TAG_SUFFIX}"
+                exit 1
+              fi
+              tag="${tag}.${TAG_SUFFIX}"
+            fi
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
+              echo "::error::tag ${tag} already exists"
               exit 1
             fi
-            tag="${tag}.${TAG_SUFFIX}"
-          fi
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
-            echo "::error::tag ${tag} already exists"
-            exit 1
           fi
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
           echo "release tag: ${tag}"
