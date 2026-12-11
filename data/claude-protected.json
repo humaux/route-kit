@@ -1,0 +1,12 @@
+[
+  {"platform":"all","kind":"file","path":"~/.claude/settings.json","reason":"User settings; claude-clean never edits them","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"file","path":"~/.claude/settings.local.json","reason":"Project-local settings; claude-clean never edits them","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"file","path":"~/.claude/CLAUDE.md","reason":"User instructions; claude-clean never edits them","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/skills","reason":"Installed skills are user content, not regenerable state","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/plugins","reason":"Installed plugins are user content","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/agents","reason":"Custom agents are user content","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/hooks","reason":"Hooks are user configuration","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/commands","reason":"Custom commands are user content","source":"ADR-0005 §2.3 (Owner decision 2026-12-11)","verified":"2026-12-11"},
+  {"platform":"all","kind":"dir","path":"~/.claude/projects/*/memory","reason":"Project memory is user content and survives transcript cleanup","source":"ADR-0005 §2.3 (Owner decision 2026-12-11); official docs list memory under ~/.claude/projects","verified":"2026-12-11"},
+  {"platform":"darwin","kind":"dir","path":"/Applications/Claude.app","reason":"The Claude Desktop application itself is never removed","source":"ADR-0005 §3 (Owner decision 2026-12-11); standard macOS application bundle location, not re-checked on this install","verified":"2026-12-11"}
+]

@@ -2,7 +2,9 @@ package port
 
 import (
 	"context"
+	"time"
 
+	"github.com/humaux/route-kit/internal/domain/claudeclean"
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/domain/routing"
 )
@@ -157,4 +159,41 @@ type LocationStatus struct {
 
 type LocationReader interface {
 	ReadLocation(ctx context.Context) LocationStatus
+}
+
+type ClaudeInventory interface {
+	Scan(ctx context.Context) (claudeclean.Inventory, error)
+}
+
+type ClaudeMover interface {
+	SameVolume(a, b string) (bool, error)
+	FreeBytes(path string) (int64, error)
+	Move(ctx context.Context, src, dst string) error
+	Restore(ctx context.Context, src, dst string) error
+}
+
+type ClaudeJSONEditor interface {
+	Copy(path, dst string) error
+	RemoveFields(path string, fields []string) error
+}
+
+type CredentialStore interface {
+	Exists(service string) (bool, error)
+	Delete(service string) error
+}
+
+type ProcessChecker interface {
+	Running(ctx context.Context) ([]string, error)
+}
+
+type ClaudeBackupBatch struct {
+	Dir       string
+	CreatedAt time.Time
+	Bytes     int64
+}
+
+type ClaudeBackupStore interface {
+	Create(root string) (ClaudeBackupBatch, error)
+	List(root string) ([]ClaudeBackupBatch, error)
+	Remove(dir string) error
 }

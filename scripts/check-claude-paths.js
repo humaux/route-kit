@@ -20,7 +20,7 @@ function report(rel, index, message) {
 const PLATFORMS = new Set(["all", "darwin", "linux", "windows"]);
 const LAYERS = new Set(["low", "medium", "high", "browser"]);
 const KINDS = new Set(["dir", "file", "file-glob", "json-field", "credential", "browser-profile"]);
-const PROTECTED = [
+const REQUIRED_PROTECTED = [
   "~/.claude/settings.json",
   "~/.claude/settings.local.json",
   "~/.claude/CLAUDE.md",
@@ -32,6 +32,10 @@ const PROTECTED = [
   "~/.claude/projects/*/memory",
   "/Applications/Claude.app"
 ];
+const KIND_LAYER = {
+  "credential": "high",
+  "browser-profile": "browser"
+};
 
 function segments(p) {
   return p.split("/").filter((s) => s !== "");
@@ -55,6 +59,41 @@ function validVerified(v) {
     .test(v) && v.length >= 10;
 }
 
+const protectedPaths = readJson("data/claude-protected.json");
+const protectedNames = [];
+if (!Array.isArray(protectedPaths) || protectedPaths.length === 0) {
+  errors.push("data/claude-protected.json: must be a non-empty array");
+} else {
+  const seen = new Set();
+  protectedPaths.forEach((entry, i) => {
+    if (!PLATFORMS.has(entry.platform)) report("data/claude-protected.json", i, "unknown platform " + entry.platform);
+    if (entry.kind !== "dir" && entry.kind !== "file") {
+      report("data/claude-protected.json", i, "kind must be dir or file");
+    }
+    if (typeof entry.path !== "string" || entry.path === "") {
+      report("data/claude-protected.json", i, "missing path");
+      return;
+    }
+    if (seen.has(entry.path)) report("data/claude-protected.json", i, "duplicate path " + entry.path);
+    seen.add(entry.path);
+    protectedNames.push(entry.path);
+    if (typeof entry.reason !== "string" || entry.reason === "") {
+      report("data/claude-protected.json", i, "missing reason");
+    }
+    if (typeof entry.source !== "string" || entry.source === "") {
+      report("data/claude-protected.json", i, "missing source");
+    }
+    if (!validVerified(entry.verified)) {
+      report("data/claude-protected.json", i, "missing or malformed verified date");
+    }
+  });
+  for (const required of REQUIRED_PROTECTED) {
+    if (!seen.has(required)) {
+      errors.push("data/claude-protected.json: required protected path missing: " + required);
+    }
+  }
+}
+
 const paths = readJson("data/claude-paths.json");
 if (!Array.isArray(paths) || paths.length === 0) {
   errors.push("data/claude-paths.json: must be a non-empty array");
@@ -63,6 +102,9 @@ if (!Array.isArray(paths) || paths.length === 0) {
     if (!PLATFORMS.has(entry.platform)) report("data/claude-paths.json", i, "unknown platform " + entry.platform);
     if (!LAYERS.has(entry.layer)) report("data/claude-paths.json", i, "unknown layer " + entry.layer);
     if (!KINDS.has(entry.kind)) report("data/claude-paths.json", i, "unknown kind " + entry.kind);
+    if (KIND_LAYER[entry.kind] && KIND_LAYER[entry.kind] !== entry.layer) {
+      report("data/claude-paths.json", i, entry.kind + " must be in the " + KIND_LAYER[entry.kind] + " layer");
+    }
     if (typeof entry.path !== "string" || entry.path === "") {
       report("data/claude-paths.json", i, "missing path");
     }
@@ -82,7 +124,7 @@ if (!Array.isArray(paths) || paths.length === 0) {
       report("data/claude-paths.json", i, "credential path must be a Claude keychain service name");
     }
     if (typeof entry.path === "string") {
-      for (const p of PROTECTED) {
+      for (const p of protectedNames) {
         if (overlaps(entry.path, p)) {
           report("data/claude-paths.json", i, "path overlaps protected path " + p);
         }
@@ -116,4 +158,4 @@ if (errors.length > 0) {
   for (const e of errors) console.error("::error::" + e);
   process.exit(1);
 }
-console.log("claude path data passed: " + paths.length + " paths, " + domains.length + " browser domains, no protected overlap");
+console.log("claude path data passed: " + paths.length + " paths, " + protectedNames.length + " protected paths, " + domains.length + " browser domains, no protected overlap");
