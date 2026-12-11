@@ -120,6 +120,7 @@ route-kit/
 - 可变的“最新版”指针只在 README 里提供；推荐使用者用固定 tag 的地址。
 - CI 里的 Actions 按 SHA 固定，发布任务只给最小写权限。
 - 上游超过 14 天没更新时，CI 报红，但不阻止发布已固定的版本。
+- 自动发版（Owner 2026-12-11 决定）：`update-upstream.yml` 每天合入上游更新后，若 `upstream.lock` 确有改动、且合并后的 `main` 提交 CI 通过，就自动调用 `release.yml`（`auto_suffix=true`）发一版。tag 优先用 `vYYYY.MM.DD`，已存在则依次试 `.1`、`.2`……，取第一个不存在的（由 `scripts/next-release-tag.sh` 计算并在 CI 用固定输入校验）；`tag_suffix` 与 `auto_suffix` 同时给出时直接报错。手动合并的规则、脚本、文档改动不自动发版，仍由 Owner 手动触发。删除发布仍需 Owner 逐次同意。
 - 测试阶段发布规则（2026-12-09 起，与 `AGENTS.md` 的 Test-phase exception 一致）：
   1. 现在是测试阶段，没有正式版。删除 release 必须逐次得到 Owner 同意。
   2. GitHub 不可变发布不允许复用已删除的 tag 名，重发一律用 `release.yml` 的 `tag_suffix` 生成新 tag（`vYYYY.MM.DD.N`），绝不移动或复用 tag。

@@ -2,7 +2,7 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.10.8](https://github.com/humaux/route-kit/releases/tag/v2026.12.10.8) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead.
+> Status: v0.x active. Latest published release: [v2026.12.10.8](https://github.com/humaux/route-kit/releases/tag/v2026.12.10.8) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead. Upstream data is checked daily: when a pinned upstream changes, the bump is merged and a release is published automatically, so users pinned to a tag must switch to the new tag to get the new data.
 
 ## Rule sets
 
@@ -189,7 +189,7 @@ route-kit 提供三样东西：
 2. **doctor**：只读体检，检查双源出口位置/时区一致性、DNS fake-ip、IPv6 接管、WebRTC STUN 泄露候选、系统定位状态与 Mihomo 控制器状态（默认脱敏为前缀）。
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
 
-使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。
+使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
 
 ## License
 
