@@ -19,7 +19,7 @@ function report(rel, index, message) {
 
 const PLATFORMS = new Set(["all", "darwin", "linux", "windows"]);
 const LAYERS = new Set(["low", "medium", "high", "browser"]);
-const KINDS = new Set(["dir", "file", "file-glob", "json-field", "credential", "browser-profile"]);
+const KINDS = new Set(["dir", "file", "file-glob", "json-field", "credential", "credential-file", "browser-profile"]);
 const REQUIRED_PROTECTED = [
   "~/.claude/settings.json",
   "~/.claude/settings.local.json",
@@ -34,6 +34,7 @@ const REQUIRED_PROTECTED = [
 ];
 const KIND_LAYER = {
   "credential": "high",
+  "credential-file": "high",
   "browser-profile": "browser"
 };
 
@@ -122,6 +123,9 @@ if (!Array.isArray(paths) || paths.length === 0) {
     }
     if (entry.kind === "credential" && !entry.path.startsWith("Claude Code-")) {
       report("data/claude-paths.json", i, "credential path must be a Claude keychain service name");
+    }
+    if (entry.kind === "credential-file" && (!entry.path.startsWith("~/.claude/") || !entry.path.endsWith(".credentials.json"))) {
+      report("data/claude-paths.json", i, "credential-file path must be a .credentials.json file under ~/.claude");
     }
     if (entry.kind === "browser-profile") {
       if (typeof entry.menu_path !== "string" || entry.menu_path === "") {

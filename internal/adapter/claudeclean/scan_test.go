@@ -447,3 +447,53 @@ func TestScanWarnsAboutSettingsBackups(t *testing.T) {
 		}
 	}
 }
+
+func TestScanCredentialFile(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), 42)
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "linux",
+		Data: Data{
+			Paths: []PathEntry{{Platform: "linux", Layer: "high", Kind: "credential-file", Path: "~/.claude/.credentials.json"}},
+		},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v, want the credential file", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Kind != claudeclean.KindCredentialFile || entry.Path != "~/.claude/.credentials.json" {
+		t.Fatalf("entry = %+v", entry)
+	}
+	if entry.Resolved != filepath.Join(home, ".claude", ".credentials.json") {
+		t.Fatalf("resolved = %q", entry.Resolved)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v, the credential file must not be listed as unrecognized", inv.Unrecognized)
+	}
+}
+
+func TestScanSkipsAbsentCredentialFile(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "windows",
+		Data: Data{
+			Paths: []PathEntry{{Platform: "windows", Layer: "high", Kind: "credential-file", Path: "~/.claude/.credentials.json"}},
+		},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 0 {
+		t.Fatalf("entries = %v, want none", inv.Entries)
+	}
+}

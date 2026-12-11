@@ -296,11 +296,12 @@ func claudePorts(dataDir string, root claudeclean.ConfigRoot) (app.ClaudePorts, 
 			Data:        data,
 			Credentials: credentials,
 		},
-		Mover:       cladapter.Mover{},
-		JSON:        cladapter.JSONEditor{},
-		Credentials: credentials,
-		Processes:   processes,
-		Backup:      cladapter.BackupStore{},
+		Mover:           cladapter.Mover{},
+		JSON:            cladapter.JSONEditor{},
+		Credentials:     credentials,
+		CredentialFiles: cladapter.CredentialFileStore{},
+		Processes:       processes,
+		Backup:          cladapter.BackupStore{},
 	}, nil
 }
 

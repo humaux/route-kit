@@ -108,6 +108,7 @@ const (
 	KindFileGlob
 	KindJSONField
 	KindCredential
+	KindCredentialFile
 	KindBrowserProfile
 )
 
@@ -123,6 +124,8 @@ func ParseKind(s string) (Kind, error) {
 		return KindJSONField, nil
 	case "credential":
 		return KindCredential, nil
+	case "credential-file":
+		return KindCredentialFile, nil
 	case "browser-profile":
 		return KindBrowserProfile, nil
 	}
@@ -141,6 +144,8 @@ func (k Kind) String() string {
 		return "json-field"
 	case KindCredential:
 		return "credential"
+	case KindCredentialFile:
+		return "credential-file"
 	case KindBrowserProfile:
 		return "browser-profile"
 	}
@@ -162,7 +167,7 @@ func (k *Kind) UnmarshalText(text []byte) error {
 
 func (k Kind) Removable() bool {
 	switch k {
-	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential:
+	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential, KindCredentialFile:
 		return true
 	case KindBrowserProfile:
 		return false

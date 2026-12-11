@@ -296,6 +296,11 @@ if ! diff -u "$tmp/baseline.txt" "$tmp/after-medium-restore.txt"; then
 fi
 ok "restore rebuilt the medium-layer tree file by file"
 
+if [ "$goos" != "darwin" ]; then
+  printf '{"claudeAiOauth":{"accessToken":"fake"}}\n' > "$fake_home/.claude/.credentials.json"
+  chmod 600 "$fake_home/.claude/.credentials.json" 2>/dev/null || true
+fi
+
 "$rk" claude-clean apply --level high --apply --yes --backup-dir "$(native "$backup_root")" --json > "$tmp/apply-high.json"
 
 node - "$(native "$tmp/apply-high.json")" "$goos" <<'JS'
@@ -313,6 +318,19 @@ for (const want of ["userID", "machineID"]) {
 if (goos === "darwin" && !done.some((i) => i.path === "~/Library/Application Support/Claude")) {
   fail("high layer did not move the Claude Desktop data directory");
 }
+if (goos !== "darwin") {
+  const cred = res.plan.steps.find((s) => s.kind === "credential-file" && s.path === "~/.claude/.credentials.json");
+  if (!cred) fail("the high-layer plan does not list the credential file");
+  if (cred.action !== "delete-credential") fail("the credential file uses the action " + cred.action);
+  if (cred.restorable !== false) fail("the credential file must not be restorable");
+  if (cred.confirm !== true) fail("the credential file must require CONFIRM");
+  if (!done.some((i) => i.action === "delete-credential" && i.path === "~/.claude/.credentials.json")) {
+    fail("high layer did not delete the credential file");
+  }
+  if (done.some((i) => i.path === "~/.claude/.credentials.json" && i.backup !== "")) {
+    fail("the credential file was backed up");
+  }
+}
 ok("high layer removed the identity fields");
 JS
 
@@ -323,14 +341,25 @@ if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude
   fail "the Claude Desktop data directory survived a high-layer apply"
 fi
 
+if [ "$goos" != "darwin" ] && [ -e "$fake_home/.claude/.credentials.json" ]; then
+  fail "the credential file survived a high-layer apply"
+fi
+
 batch_high=$(json_field "$tmp/apply-high.json" batch_dir)
-"$rk" claude-clean restore --backup "$(native "$batch_high")"
+"$rk" claude-clean restore --backup "$(native "$batch_high")" > "$tmp/restore-high.log" 2>&1
+cat "$tmp/restore-high.log"
 snapshot "$fake_home" "$tmp/after-high-restore.txt"
 if ! diff -u "$tmp/baseline.txt" "$tmp/after-high-restore.txt"; then
   fail "the tree after the high-layer restore does not match the tree before apply"
 fi
 node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (d.userID !== "user-fake-0001" || d.machineID !== "machine-fake-0001") process.exit(1);' "$(native "$fake_home/.claude.json")" || fail "restore did not bring the identity fields back"
 ok "restore brought the whole tree back, identity fields included"
+
+if [ "$goos" != "darwin" ]; then
+  [ ! -e "$fake_home/.claude/.credentials.json" ] || fail "restore put a credential file back"
+  grep -q "not restorable: ~/.claude/.credentials.json" "$tmp/restore-high.log" || fail "restore did not report the credential file as not restorable"
+  ok "the credential file stays deleted and restore says it cannot bring it back"
+fi
 
 newest=$(ls -1 "$backup_root" | LC_ALL=C sort | tail -1)
 [ -n "$newest" ] || fail "no backup batch to age"

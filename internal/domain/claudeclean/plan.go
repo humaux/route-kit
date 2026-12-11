@@ -175,7 +175,7 @@ func validateEntry(e Entry) error {
 	if e.Kind == KindJSONField && e.Field == "" {
 		return fmt.Errorf("%w: %s has no field", ErrInvalidEntry, e.Path)
 	}
-	if e.Kind == KindCredential && e.Level != LevelHigh {
+	if (e.Kind == KindCredential || e.Kind == KindCredentialFile) && e.Level != LevelHigh {
 		return fmt.Errorf("%w: %s is %s", ErrCredentialOutsideHigh, e.Path, e.Level)
 	}
 	return nil
@@ -193,7 +193,7 @@ func validLevel(l Level) bool {
 
 func validKind(k Kind) bool {
 	switch k {
-	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential, KindBrowserProfile:
+	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential, KindCredentialFile, KindBrowserProfile:
 		return true
 	}
 	return false
@@ -205,7 +205,7 @@ func actionFor(e Entry) (Action, error) {
 		return ActionMove, nil
 	case KindJSONField:
 		return ActionRemoveJSONField, nil
-	case KindCredential:
+	case KindCredential, KindCredentialFile:
 		return ActionDeleteCredential, nil
 	case KindBrowserProfile:
 		return 0, fmt.Errorf("%w: %s", ErrBrowserIsGuidedOnly, e.Path)

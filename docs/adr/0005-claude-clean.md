@@ -52,14 +52,14 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 
 ### 2.3 三层内容
 
-具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、json-field、credential）、`reason`、`source`、`verified`（核对日期）。路径统一写成 `~/.claude/...`，实际根目录按 `CLAUDE_CONFIG_DIR` / `--config-dir` 展开（见 2.2）。
+具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、file-glob、json-field、credential、credential-file、browser-profile）、`reason`、`source`、`verified`（核对日期）。路径统一写成 `~/.claude/...` 或 `~/.claude.json`，实际根目录按 `CLAUDE_CONFIG_DIR` / `--config-dir` 展开（见 2.2）。
 没有收录在这个文件里的路径一律不处理，并在 plan 里列为“未识别，未处理”。
 
 | 层 | 内容（实施前逐条按官方文档和实际安装核实） |
 |---|---|
 | low：可以重新生成 | `~/.claude` 下的 `telemetry`、`cache`、`debug`、`paste-cache`、`shell-snapshots`、`session-env`、`statsig`、`stats-cache.json`；系统缓存和日志目录（例如 macOS 的 `~/Library/Caches/claude-cli-nodejs`、`~/Library/Logs/Claude`） |
 | medium：记录类 | `~/.claude/projects/*/*.jsonl` 会话记录、`history.jsonl`、`file-history`、`todos`、`plans`、`tasks` |
-| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（例如 `userID`、`machineID`、`anonymousId`、`oauthAccount`，以及各类账号缓存，以核实结果为准）；登录凭据（macOS 钥匙串条目；Linux 和 Windows 上的 `~/.claude/.credentials.json`，以官方文档为准）；`~/.claude/backups/` 下含旧身份信息的备份；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
+| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（例如 `userID`、`machineID`、`anonymousId`、`oauthAccount`，以及各类账号缓存，以核实结果为准）；登录凭据（macOS 钥匙串条目，`kind` 为 `credential`；Linux 和 Windows 的 `~/.claude/.credentials.json`，以及 macOS 钥匙串写不进时的回退文件，`kind` 为 `credential-file`）；`~/.claude/backups/` 下含旧身份信息的备份；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
 
 ### 2.3a 浏览器（引导清理，O-19）
 
@@ -172,3 +172,13 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 5. 模拟 Claude 正在运行（一个名为 `claude` 的进程）：`apply` 被拒绝。
 6. 非终端、不带 `--yes`：`apply` 被拒绝，且没有创建备份批次。
 7. 另造一个配置目录（`--config-dir` 和 `CLAUDE_CONFIG_DIR` 各跑一次）：只清理这个目录，默认 `~/.claude` 和默认 `~/.claude.json` 逐字节不变；`plan --level high` 指向这个目录时，`.claude.json` 的目标是该目录下的 `.claude.json`；`restore` 后这个目录逐文件复原。
+
+### 7.3 Linux / Windows 凭据路径的更正（R8-5e 第 1 条）
+
+R8-5a 的数据清单里写过“Linux / Windows 的凭据路径没有官方文档，所以只收录 macOS 钥匙串”。这条不成立：官方 IAM 文档的 Credential management 一节写明 Linux 用 `~/.claude/.credentials.json`（0600），Windows 用 `%USERPROFILE%\.claude\.credentials.json`（继承用户配置目录的访问控制），macOS 在钥匙串写不进去时也回退到 `~/.claude/.credentials.json`。R8-5e 据此补了三条 `kind` 为 `credential-file` 的条目（三个平台各一条），
+
+- 层级固定 high，和钥匙串条目一样：不备份、排在最后一步、需要 `CONFIRM`、`restore` 时列为“不可恢复，需要重新登录”；
+- 判定“存在”只看文件在不在（`Lstat`），不打开、不读内容；
+- 删除用 `os.Remove`，文件已经不在了就当成功，不报错。
+
+未收录的仍然是：`CLAUDE_CONFIG_DIR` 下 macOS 钥匙串条目的命名规则（文档没写），以及 Linux / Windows 的 Desktop 数据目录（官方没有文档）。
