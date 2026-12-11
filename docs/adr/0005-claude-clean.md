@@ -78,7 +78,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 
 **永远不动**：`settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`projects/*/memory/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
 
-`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。
+`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。键的归类按 Owner 2026-12-11 确认的结果写在数据文件里：high **10** 个（身份、安装痕迹、账号与资格状态）、medium **31** 个（项目状态、使用历史、提示曝光记录）、low **8** 个（可重新生成的缓存）；其余 **25** 个一律不动（用户偏好、MCP 配置、键位与终端设置、迁移完成标记、用途查不清的键）。逐键的理由和依据见 R8-5e 的确认稿。
 
 ### 2.4 安全规则
 
@@ -159,7 +159,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - 第一版实现里 `remove-json-field` 的恢复会报 `file exists`（备份和目标同路径时 `O_EXCL` 覆盖写失败），已在 R8-5c 的后续提交里修掉：新增 `ClaudeJSONEditor.Restore`，用临时文件 + rename 覆盖，并补了 4 个测试。上表 high 层的 SHA-256 一致是修完以后重跑的结果。
 - 登录凭据按设计不备份，删了不能恢复，实测后需要重新登录 Claude Code；这一条只影响 Claude Code，不影响其他客户端。
 - 实测期间 `ps` 被系统拒绝（沙箱外仍然如此），当时用一次性临时补丁绕过进程检测跑完闭环；补丁没有提交（`git diff main...HEAD` 里没有它）。R8-5c 的补充提交实现了 `ps` → `lsof` 的回退，才是正式做法。
-- 23 个未识别条目（`~/.claude/transcripts`、`sessions`、`state`、`jobs`、`daemon` 等）按第八轮清单本轮不处理，`plan` 只把它们列出来。
+- 当时列出的 23 个未识别条目，R8-5e 按用途逐个查过（官方文档、changelog、目录名）：`transcripts`、`sessions` 归 medium，`.last-cleanup`、`.last-update-result.json`、`daemon.log` 归 low，另外 18 个不动，`plan` 仍然只把不动的列出来。
 
 ### 7.2 CI 端到端
 
@@ -182,3 +182,21 @@ R8-5a 的数据清单里写过“Linux / Windows 的凭据路径没有官方文�
 - 删除用 `os.Remove`，文件已经不在了就当成功，不报错。
 
 未收录的仍然是：`CLAUDE_CONFIG_DIR` 下 macOS 钥匙串条目的命名规则（文档没写），以及 Linux / Windows 的 Desktop 数据目录（官方没有文档）。
+
+### 7.4 键归类与未识别条目（R8-5e 第 3、4 条）
+
+`~/.claude.json` 的 74 个**键名**（只看键名，不看值）按 Owner 2026-12-11 的确认结果分成四组，写进 `data/claude-paths.json` 的 `json-field` 条目：
+
+| 组 | 数量 | 内容 |
+|---|---|---|
+| high | 10 | `userID`、`machineID`、`firstStartTime`、`numStartups`、`claudeCodeFirstTokenDate`、`passesEligibilityCache`、`apiCreditLinkStatusCache`、`hasAvailableSubscription`、`hasCompletedOnboarding`、`lastOnboardingVersion` |
+| medium | 31 | `projects`、`githubRepoPaths`、`skillUsage`、`pluginUsage`、`agentLastUsed`、`promptQueueUseCount`、`tipsHistory`、`tipsHistoryByCommand`、`tipLifetimeShownCounts`、`announcementImpressions`、`lastPlanModeUse`、`lastReleaseNotesSeen`、`lastShownEmergencyTip`、`closedIssuesLastChecked`、`feedbackSurveyState`、`subscriptionNoticeCount`、`remoteControlUpsellSeenCount`、`remoteControlSurfacesSeen`、`groveChoiceSeenAt`、`lastClawdEntranceVersion`、`seenNotifications`、`seenSecurityWarnings`、`hasSeenAutoDefaultNotice`、`hasSeenAutoModeEntryWarning`、`hasSeenTasksHint`、`hasOpenedAgentsView`、`hasUsedBackslashReturn`、`hasResetAutoModeOptInForDefaultOffer`、`fotwUpsellFulfilled`、`mcpNeedsAuthNoticed`、`claudeAiMcpEverConnected` |
+| low | 8 | `cachedChromeExtensionInstalled`、`cachedExperimentData`、`cachedExperimentFeatures`、`cachedExtraUsageDisabledReason`、`cachedGrowthBookFeatures`、`cachedGrowthBookFeaturesAt`、`changelogLastFetched`、`groveConfigCache` |
+| 不动 | 25 | 其余键：用户偏好、MCP 配置、键位与终端设置、`autoUpdates*`、3 个 `*MigrationComplete`、3 个 `unpin*`、`customApiKeyResponses`、`replBridgePlaceholders` 等 |
+
+Owner 相对原建议改了 5 处，都不放进清单：`migrationVersion`、`installMethod`（与迁移/安装标记同类，删了会重跑迁移或影响自动更新）、`officialMarketplaceAutoInstallAttempted`、`officialMarketplaceAutoInstalled`（删了可能重新自动安装官方市场，间接改动受保护的 `plugins/`）、`hasRemoteEnvironment`（用途只按名字推测，查不清就不动）。
+
+23 个未识别条目同样按确认结果处理：`sessions`、`transcripts` 归 medium，`.last-cleanup`、`.last-update-result.json`、`daemon.log` 归 low，其余 18 个不动。`settings.json.bak*` 只统计数量、列出文件名，不读不删。
+
+端到端固定了三点：清理后 `~/.claude.json` 里只少了归类的字段（`theme`、`mcpServers`、未知键都在，medium 和 low 的键在 high 层不受影响），`restore` 之后整个文件与清理前的 SHA-256 一致，`state` 这类不动的条目仍列在“未识别”里。
+
