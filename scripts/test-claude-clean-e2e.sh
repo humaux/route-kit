@@ -288,7 +288,7 @@ if (done.length !== steps.length) fail("apply moved " + done.length + " of " + s
 if (!res.process_check || res.process_check === "skipped") fail("apply did not record the process check");
 if (!fs.existsSync(res.batch_dir)) fail("batch directory " + res.batch_dir + " does not exist");
 for (const item of done) {
-  if (item.action !== "move") fail("medium layer produced the action " + item.action);
+  if (item.action !== "move" && item.action !== "remove-json-field") fail("medium layer produced the action " + item.action);
   if (!item.backup || !fs.existsSync(item.backup)) fail("no backup file for " + item.path);
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(res.batch_dir, "manifest.json"), "utf8"));
@@ -435,12 +435,12 @@ JS
 ok "the expired batch is gone from disk"
 
 alt_dir="$tmp/alt-config"
-mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/transcripts"
+mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/state"
 printf 'alt cache\n' > "$alt_dir/cache/blob.bin"
 printf '{"type":"user"}\n' > "$alt_dir/projects/alt/session.jsonl"
 printf '# alt memory\n' > "$alt_dir/projects/alt/memory/MEMORY.md"
 printf '# alt skill\n' > "$alt_dir/skills/demo/SKILL.md"
-printf 'alt transcript\n' > "$alt_dir/transcripts/old.txt"
+printf 'alt state\n' > "$alt_dir/state/state.json"
 printf '{"userID":"alt-user","machineID":"alt-machine"}\n' > "$alt_dir/.claude.json"
 snapshot "$alt_dir" "$tmp/alt-baseline.txt"
 snapshot "$fake_home" "$tmp/home-before-alt.txt"
@@ -481,7 +481,7 @@ JS
 [ -e "$alt_dir/cache/blob.bin" ] || fail "a medium-layer apply removed the low-layer alt cache"
 [ -e "$alt_dir/projects/alt/memory/MEMORY.md" ] || fail "the alternate project memory was removed"
 [ -e "$alt_dir/skills/demo/SKILL.md" ] || fail "the alternate skills directory was removed"
-[ -e "$alt_dir/transcripts/old.txt" ] || fail "an unrecognized entry in the alternate dir was removed"
+[ -e "$alt_dir/state/state.json" ] || fail "an unrecognized entry in the alternate dir was removed"
 
 snapshot "$fake_home" "$tmp/home-after-alt.txt"
 if ! diff -u "$tmp/home-before-alt.txt" "$tmp/home-after-alt.txt"; then
