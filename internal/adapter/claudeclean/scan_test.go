@@ -142,8 +142,8 @@ func TestScanReportsUnrecognizedAndCowork(t *testing.T) {
 	if desktopEntry.Bytes != 307 {
 		t.Fatalf("desktop bytes = %d, want 307", desktopEntry.Bytes)
 	}
-	if !desktopEntry.Cowork {
-		t.Fatalf("cowork entries must be flagged")
+	if desktopEntry.CoworkBytes != 300 {
+		t.Fatalf("cowork bytes = %d, want 300", desktopEntry.CoworkBytes)
 	}
 	plan, err := claudeclean.NewPlan(inv, claudeclean.LevelHigh)
 	if err != nil {

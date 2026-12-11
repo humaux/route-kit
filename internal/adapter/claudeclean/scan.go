@@ -119,12 +119,12 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 				return fmt.Errorf("claudeclean: %s: %w", m, err)
 			}
 			inv.Entries = append(inv.Entries, claudeclean.Entry{
-				Path:     s.template(m),
-				Resolved: m,
-				Level:    level,
-				Kind:     kind,
-				Bytes:    total,
-				Cowork:   cowork > 0,
+				Path:        s.template(m),
+				Resolved:    m,
+				Level:       level,
+				Kind:        kind,
+				Bytes:       total,
+				CoworkBytes: cowork,
 			})
 		}
 		return nil
@@ -150,12 +150,12 @@ func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudec
 		return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
 	}
 	inv.Entries = append(inv.Entries, claudeclean.Entry{
-		Path:     e.Path,
-		Resolved: abs,
-		Level:    level,
-		Kind:     kind,
-		Bytes:    total,
-		Cowork:   cowork > 0,
+		Path:        e.Path,
+		Resolved:    abs,
+		Level:       level,
+		Kind:        kind,
+		Bytes:       total,
+		CoworkBytes: cowork,
 	})
 	return nil
 }
