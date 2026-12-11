@@ -42,31 +42,33 @@ type ClaudePorts struct {
 }
 
 type ClaudeOptions struct {
-	Level      claudeclean.Level
-	BackupRoot string
-	RetainDays int
-	Now        time.Time
-	Confirm    func(plan claudeclean.Plan) error
+	Level            claudeclean.Level
+	BackupRoot       string
+	RetainDays       int
+	Now              time.Time
+	Confirm          func(plan claudeclean.Plan) error
+	SkipProcessCheck bool
 }
 
 type ClaudePlanResult struct {
 	Plan      claudeclean.Plan `json:"plan"`
-	Purged    []string         `json:"purged,omitempty"`
+	Purged    []string         `json:"purged"`
 	Telemetry map[string]bool  `json:"telemetry"`
 }
 
 type ClaudeApplyResult struct {
-	Plan       claudeclean.Plan        `json:"plan"`
-	BatchDir   string                  `json:"batch_dir"`
-	Done       []port.ClaudeBackupItem `json:"done"`
-	Purged     []string                `json:"purged,omitempty"`
-	RetainDays int                     `json:"retain_days"`
+	Plan         claudeclean.Plan        `json:"plan"`
+	BatchDir     string                  `json:"batch_dir"`
+	ProcessCheck string                  `json:"process_check"`
+	Done         []port.ClaudeBackupItem `json:"done"`
+	Purged       []string                `json:"purged"`
+	RetainDays   int                     `json:"retain_days"`
 }
 
 type ClaudeRestoreResult struct {
 	BatchDir string                  `json:"batch_dir"`
 	Restored []port.ClaudeBackupItem `json:"restored"`
-	Skipped  []port.ClaudeBackupItem `json:"skipped,omitempty"`
+	Skipped  []port.ClaudeBackupItem `json:"skipped"`
 }
 
 func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudePlanResult, error) {
@@ -82,20 +84,38 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
+	if purged == nil {
+		purged = []string{}
+	}
 	return ClaudePlanResult{Plan: plan, Purged: purged, Telemetry: telemetryState()}, nil
 }
 
+func processCheck(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (port.ProcessCheck, error) {
+	if opts.SkipProcessCheck {
+		return port.ProcessCheck{Method: "skipped"}, nil
+	}
+	check, err := ports.Processes.Check(ctx)
+	if err != nil {
+		return port.ProcessCheck{}, fmt.Errorf("claudeclean: process check: %w", err)
+	}
+	return check, nil
+}
+
 func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudeApplyResult, error) {
-	result := ClaudeApplyResult{}
+	result := ClaudeApplyResult{
+		Done:   []port.ClaudeBackupItem{},
+		Purged: []string{},
+	}
 	if opts.BackupRoot == "" {
 		return result, fmt.Errorf("claudeclean: backup root is required")
 	}
-	running, err := ports.Processes.Running(ctx)
+	check, err := processCheck(ctx, ports, opts)
 	if err != nil {
-		return result, fmt.Errorf("claudeclean: process check: %w", err)
+		return result, err
 	}
-	if len(running) > 0 {
-		return result, fmt.Errorf("%w: %v", ErrClaudeRunning, running)
+	result.ProcessCheck = check.Method
+	if len(check.Running) > 0 {
+		return result, fmt.Errorf("%w: %v", ErrClaudeRunning, check.Running)
 	}
 	planned, err := ClaudePlan(ctx, ports, opts)
 	if err != nil {
@@ -106,7 +126,7 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 	if planned.Plan.Empty() {
 		return result, nil
 	}
-	if planned.Plan.RequiresConfirm {
+	if opts.SkipProcessCheck || planned.Plan.RequiresConfirm {
 		if opts.Confirm == nil {
 			return result, ErrConfirmRequired
 		}
@@ -122,8 +142,10 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 	result.BatchDir = batch.Dir
 	result.RetainDays = retainDays(opts)
 	manifest := port.ClaudeBackupManifest{
-		CreatedAt:  batch.CreatedAt,
-		RetainDays: result.RetainDays,
+		CreatedAt:    batch.CreatedAt,
+		RetainDays:   result.RetainDays,
+		ProcessCheck: result.ProcessCheck,
+		Items:        []port.ClaudeBackupItem{},
 	}
 
 	for i, step := range planned.Plan.Steps {
@@ -194,7 +216,11 @@ func applyStep(ctx context.Context, ports ClaudePorts, batchDir string, index in
 }
 
 func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now time.Time) (ClaudeRestoreResult, error) {
-	result := ClaudeRestoreResult{BatchDir: batchDir}
+	result := ClaudeRestoreResult{
+		BatchDir: batchDir,
+		Restored: []port.ClaudeBackupItem{},
+		Skipped:  []port.ClaudeBackupItem{},
+	}
 	manifest, err := ports.Backup.Load(batchDir)
 	if err != nil {
 		return result, fmt.Errorf("%w: %s: %v", ErrBackupMissing, batchDir, err)

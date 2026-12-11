@@ -81,6 +81,9 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 ### 2.4 安全规则
 
 1. **Claude 正在运行时拒绝执行**：检测到 Claude Code 或 Claude Desktop 的进程就退出，并告诉用户先关掉哪些进程。程序不会自己结束进程。进程名在各平台适配器里核实后写定。
+   - **检测方法（2026-12-11 补充，Owner 决定）**：先用 `ps` 按进程名查找；`ps` 不能用时（例如被系统拒绝），自动改用 `lsof` 检查 `~/.claude` 和 Claude Desktop 数据目录下是否有被打开的文件。两种方法都能用时，只要有一种发现 Claude 在运行就拒绝。
+   - **两种都不能用时**：报错并写明原因，比如“ps 和 lsof 都不能用”，同时告诉用户：先手动退出 Claude Code 和 Claude Desktop，再加 `--skip-process-check` 重新运行。
+   - **`--skip-process-check` 的限制**：只在用户显式传入时才跳过检测；终端输出和备份 manifest 里都要标注 `process_check: skipped`；无论计划包含哪一层，都**必须在终端输入 `CONFIRM`**；**不能和 `--yes` 一起用**，同时传入就报错退出。
 2. **移走，而不是删除**：`apply` 把目录和文件**移进备份目录**，`~/.claude.json` 则先复制一份原文件再修改。`restore` 原样移回来；只有 `purge-backup --apply` 才会真正删除。
 3. **登录凭据不备份**：钥匙串和凭据文件里是登录密钥，不导出到备份里。删除后需要重新登录，plan 里会写明“不可恢复，需要重新登录”。
 4. **备份位置和权限**：默认放在 `os.UserConfigDir()/route-kit/claude-clean/<时间戳>/`，目录权限 0700，文件权限 0600。备份目录本身就含有身份信息。

@@ -162,7 +162,10 @@ type LocationReader interface {
 	ReadLocation(ctx context.Context) LocationStatus
 }
 
-var ErrNotEnoughSpace = errors.New("claudeclean: not enough free space for a cross-volume move")
+var (
+	ErrNotEnoughSpace          = errors.New("claudeclean: not enough free space for a cross-volume move")
+	ErrProcessCheckUnavailable = errors.New("claudeclean: neither ps nor lsof can list processes")
+)
 
 type ClaudeInventory interface {
 	Scan(ctx context.Context) (claudeclean.Inventory, error)
@@ -185,8 +188,13 @@ type CredentialStore interface {
 	Delete(ctx context.Context, service string) error
 }
 
+type ProcessCheck struct {
+	Method  string
+	Running []string
+}
+
 type ProcessChecker interface {
-	Running(ctx context.Context) ([]string, error)
+	Check(ctx context.Context) (ProcessCheck, error)
 }
 
 type ClaudeBackupBatch struct {
@@ -205,9 +213,10 @@ type ClaudeBackupItem struct {
 }
 
 type ClaudeBackupManifest struct {
-	CreatedAt  time.Time          `json:"created_at"`
-	RetainDays int                `json:"retain_days"`
-	Items      []ClaudeBackupItem `json:"items"`
+	CreatedAt    time.Time          `json:"created_at"`
+	RetainDays   int                `json:"retain_days"`
+	ProcessCheck string             `json:"process_check"`
+	Items        []ClaudeBackupItem `json:"items"`
 }
 
 type ClaudeBackupStore interface {
