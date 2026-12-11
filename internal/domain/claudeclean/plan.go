@@ -7,13 +7,13 @@ import (
 )
 
 type Entry struct {
-	Path     string
-	Resolved string
-	Level    Level
-	Kind     Kind
-	Field    string
-	Bytes    int64
-	Cowork   bool
+	Path        string
+	Resolved    string
+	Level       Level
+	Kind        Kind
+	Field       string
+	Bytes       int64
+	CoworkBytes int64
 }
 
 type BrowserTarget struct {
@@ -33,16 +33,16 @@ type Inventory struct {
 }
 
 type Step struct {
-	Action     Action
-	Kind       Kind
-	Level      Level
-	Path       string
-	Resolved   string
-	Field      string
-	Bytes      int64
-	Cowork     bool
-	Confirm    bool
-	Restorable bool
+	Action      Action
+	Kind        Kind
+	Level       Level
+	Path        string
+	Resolved    string
+	Field       string
+	Bytes       int64
+	CoworkBytes int64
+	Confirm     bool
+	Restorable  bool
 }
 
 type GuidedStep struct {
@@ -107,22 +107,20 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 			return Plan{}, err
 		}
 		step := Step{
-			Action:     action,
-			Kind:       e.Kind,
-			Level:      e.Level,
-			Path:       e.Path,
-			Resolved:   e.Resolved,
-			Field:      e.Field,
-			Bytes:      e.Bytes,
-			Cowork:     e.Cowork,
-			Confirm:    e.Level == LevelHigh,
-			Restorable: action.Reversible(),
+			Action:      action,
+			Kind:        e.Kind,
+			Level:       e.Level,
+			Path:        e.Path,
+			Resolved:    e.Resolved,
+			Field:       e.Field,
+			Bytes:       e.Bytes,
+			CoworkBytes: e.CoworkBytes,
+			Confirm:     e.Level == LevelHigh,
+			Restorable:  action.Reversible(),
 		}
 		plan.Steps = append(plan.Steps, step)
 		plan.TotalBytes += e.Bytes
-		if e.Cowork {
-			plan.CoworkBytes += e.Bytes
-		}
+		plan.CoworkBytes += e.CoworkBytes
 		if step.Confirm {
 			plan.RequiresConfirm = true
 		}

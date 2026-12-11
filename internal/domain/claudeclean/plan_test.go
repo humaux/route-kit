@@ -307,7 +307,7 @@ func TestNewPlanRejects(t *testing.T) {
 func TestNewPlanBytes(t *testing.T) {
 	entries := []Entry{
 		{Path: "~/.claude/cache", Level: LevelLow, Kind: KindDir, Bytes: 100},
-		{Path: "~/Library/Application Support/Claude", Level: LevelHigh, Kind: KindDir, Bytes: 2_000_000, Cowork: true},
+		{Path: "~/Library/Application Support/Claude", Level: LevelHigh, Kind: KindDir, Bytes: 2_000_000, CoworkBytes: 2_000_000},
 		{Path: "~/.claude.json", Level: LevelHigh, Kind: KindJSONField, Field: "userID", Bytes: 5},
 	}
 	all, err := NewPlan(Inventory{Entries: entries}, LevelAll)

@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
@@ -161,6 +162,8 @@ type LocationReader interface {
 	ReadLocation(ctx context.Context) LocationStatus
 }
 
+var ErrNotEnoughSpace = errors.New("claudeclean: not enough free space for a cross-volume move")
+
 type ClaudeInventory interface {
 	Scan(ctx context.Context) (claudeclean.Inventory, error)
 }
@@ -178,8 +181,8 @@ type ClaudeJSONEditor interface {
 }
 
 type CredentialStore interface {
-	Exists(service string) (bool, error)
-	Delete(service string) error
+	Exists(ctx context.Context, service string) (bool, error)
+	Delete(ctx context.Context, service string) error
 }
 
 type ProcessChecker interface {
@@ -192,8 +195,25 @@ type ClaudeBackupBatch struct {
 	Bytes     int64
 }
 
+type ClaudeBackupItem struct {
+	Action   claudeclean.Action `json:"action"`
+	Path     string             `json:"path"`
+	Resolved string             `json:"resolved"`
+	Backup   string             `json:"backup"`
+	Field    string             `json:"field,omitempty"`
+	Bytes    int64              `json:"bytes"`
+}
+
+type ClaudeBackupManifest struct {
+	CreatedAt  time.Time          `json:"created_at"`
+	RetainDays int                `json:"retain_days"`
+	Items      []ClaudeBackupItem `json:"items"`
+}
+
 type ClaudeBackupStore interface {
 	Create(root string) (ClaudeBackupBatch, error)
 	List(root string) ([]ClaudeBackupBatch, error)
+	Load(dir string) (ClaudeBackupManifest, error)
+	Save(dir string, manifest ClaudeBackupManifest) error
 	Remove(dir string) error
 }
