@@ -59,7 +59,11 @@ jobs:
           fi
           date_utc="$(date -u +%Y.%m.%d)"
           if [ "${AUTO_SUFFIX}" = "true" ]; then
-            mapfile -t existing < <(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/refs/tags?per_page=100" --jq '.[].ref' | sed 's|^refs/tags/||')
+            {
+              gh api --paginate "repos/${GITHUB_REPOSITORY}/git/refs/tags?per_page=100" --jq '.[].ref' | sed 's|^refs/tags/||'
+              git ls-remote --tags origin 'v*' | sed 's|\^{}$||; s|.*refs/tags/||'
+            } | sed '/^$/d' | sort -u > existing-tags.txt
+            mapfile -t existing < existing-tags.txt
             tag="$(bash scripts/next-release-tag.sh "${date_utc}" "${existing[@]}")"
           else
             tag="v${date_utc}"
@@ -220,29 +224,14 @@ jobs:
         with:
           name: release-assets
           path: release/
-      - name: Refuse to reuse an existing tag
-        run: |
-          set -euo pipefail
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
-            echo "::error::tag ${TAG} already exists; released tags are immutable"
-            exit 1
-          fi
-      - name: Render release notes
-        run: |
-          set -euo pipefail
-          sed "s/__TAG__/${TAG}/g" .github/release-notes.md > release-notes.md
-          if grep -qE '__TAG__|<tag>' release-notes.md; then
-            echo "::error::release-notes.md still contains unreplaced tag placeholder"
-            exit 1
-          fi
       - name: Create the release from the built commit
+        id: publish
         run: |
           set -euo pipefail
-          gh release create "${TAG}" release/* \
-            --target "${GITHUB_SHA}" \
-            --title "route-kit ${TAG}" \
-            --notes-file release-notes.md
+          bash scripts/publish-release.sh "${TAG}" "${GITHUB_SHA}" .github/release-notes.md release/*
       - name: Verify the release is immutable
+        env:
+          TAG: ${{ steps.publish.outputs.tag }}
         run: |
           set -euo pipefail
           immutable="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .immutable)"

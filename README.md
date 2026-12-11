@@ -235,7 +235,7 @@ route-kit 提供四样东西：
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
 4. **claude-clean**：清掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置（MCP、skills、plugins、hooks 等），效果接近刚安装；默认只出计划，`--apply` 才执行，移走而不是删除，7 天内可 `restore`。
 
-使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
+使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天多次发布用后缀区分（`vYYYY.MM.DD.N`），下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
 
 ### 清理 Claude 本机环境（claude-clean）
 
