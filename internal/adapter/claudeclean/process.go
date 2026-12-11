@@ -1,9 +1,13 @@
 package claudeclean
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/humaux/route-kit/internal/port"
 )
 
 var claudeProcessNames = map[string]struct{}{
@@ -66,4 +70,63 @@ func TasklistCandidates(out string) []string {
 		}
 	}
 	return candidates
+}
+
+func LsofCandidates(out string) []string {
+	var candidates []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "c") && len(line) > 1 {
+			candidates = append(candidates, line[1:])
+		}
+	}
+	return candidates
+}
+
+type Probe func(ctx context.Context) ([]string, error)
+
+func CheckClaude(ctx context.Context, ps, lsof Probe) (port.ProcessCheck, error) {
+	var psOK, lsofOK bool
+	var psErr, lsofErr error
+
+	if ps != nil {
+		running, err := ps(ctx)
+		if err != nil {
+			psErr = err
+		} else {
+			psOK = true
+			if len(running) > 0 {
+				return port.ProcessCheck{Method: "ps", Running: running}, nil
+			}
+		}
+	}
+	if lsof != nil {
+		running, err := lsof(ctx)
+		if err != nil {
+			lsofErr = err
+		} else {
+			lsofOK = true
+			if len(running) > 0 {
+				return port.ProcessCheck{Method: "lsof", Running: running}, nil
+			}
+		}
+	}
+
+	switch {
+	case psOK && lsofOK:
+		return port.ProcessCheck{Method: "ps+lsof"}, nil
+	case psOK:
+		return port.ProcessCheck{Method: "ps"}, nil
+	case lsofOK:
+		return port.ProcessCheck{Method: "lsof"}, nil
+	}
+	return port.ProcessCheck{}, fmt.Errorf("%w: ps %s; lsof %s",
+		port.ErrProcessCheckUnavailable, probeReason(ps, psErr), probeReason(lsof, lsofErr))
+}
+
+func probeReason(probe Probe, err error) string {
+	if probe == nil {
+		return "is not available on this platform"
+	}
+	return "failed: " + err.Error()
 }

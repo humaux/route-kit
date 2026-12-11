@@ -42,6 +42,19 @@ func (l Level) String() string {
 	return fmt.Sprintf("Level(%d)", int(l))
 }
 
+func (l Level) MarshalText() ([]byte, error) {
+	return []byte(l.String()), nil
+}
+
+func (l *Level) UnmarshalText(text []byte) error {
+	parsed, err := ParseLevel(string(text))
+	if err != nil {
+		return err
+	}
+	*l = parsed
+	return nil
+}
+
 type Kind int
 
 const (
@@ -89,6 +102,19 @@ func (k Kind) String() string {
 	return fmt.Sprintf("Kind(%d)", int(k))
 }
 
+func (k Kind) MarshalText() ([]byte, error) {
+	return []byte(k.String()), nil
+}
+
+func (k *Kind) UnmarshalText(text []byte) error {
+	parsed, err := ParseKind(string(text))
+	if err != nil {
+		return err
+	}
+	*k = parsed
+	return nil
+}
+
 func (k Kind) Removable() bool {
 	switch k {
 	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential:
@@ -107,6 +133,18 @@ const (
 	ActionDeleteCredential
 )
 
+func ParseAction(s string) (Action, error) {
+	switch s {
+	case "move":
+		return ActionMove, nil
+	case "remove-json-field":
+		return ActionRemoveJSONField, nil
+	case "delete-credential":
+		return ActionDeleteCredential, nil
+	}
+	return 0, fmt.Errorf("%w: %q", ErrInvalidAction, s)
+}
+
 func (a Action) String() string {
 	switch a {
 	case ActionMove:
@@ -117,6 +155,19 @@ func (a Action) String() string {
 		return "delete-credential"
 	}
 	return fmt.Sprintf("Action(%d)", int(a))
+}
+
+func (a Action) MarshalText() ([]byte, error) {
+	return []byte(a.String()), nil
+}
+
+func (a *Action) UnmarshalText(text []byte) error {
+	parsed, err := ParseAction(string(text))
+	if err != nil {
+		return err
+	}
+	*a = parsed
+	return nil
 }
 
 func (a Action) Reversible() bool {
@@ -132,6 +183,7 @@ func (a Action) Reversible() bool {
 var (
 	ErrInvalidLevel          = errors.New("claudeclean: invalid level")
 	ErrInvalidKind           = errors.New("claudeclean: invalid kind")
+	ErrInvalidAction         = errors.New("claudeclean: invalid action")
 	ErrInvalidEntry          = errors.New("claudeclean: invalid inventory entry")
 	ErrProtectedOverlap      = errors.New("claudeclean: path overlaps a protected path")
 	ErrBrowserIsGuidedOnly   = errors.New("claudeclean: browser data is never deleted by the program")

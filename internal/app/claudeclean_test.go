@@ -82,11 +82,19 @@ func (f *fakeClaudeCredentials) Delete(ctx context.Context, service string) erro
 
 type fakeClaudeProcesses struct {
 	running []string
+	method  string
 	err     error
 }
 
-func (f fakeClaudeProcesses) Running(ctx context.Context) ([]string, error) {
-	return f.running, f.err
+func (f fakeClaudeProcesses) Check(ctx context.Context) (port.ProcessCheck, error) {
+	if f.err != nil {
+		return port.ProcessCheck{}, f.err
+	}
+	method := f.method
+	if method == "" {
+		method = "ps"
+	}
+	return port.ProcessCheck{Method: method, Running: f.running}, nil
 }
 
 type fakeClaudeBackup struct {
@@ -378,5 +386,92 @@ func TestClaudeApplyRefusesInsufficientSpace(t *testing.T) {
 	}
 	if !errors.Is(err, port.ErrNotEnoughSpace) {
 		t.Fatalf("err = %v, want ErrNotEnoughSpace", err)
+	}
+}
+
+func TestClaudeApplySkipProcessCheckNeedsConfirm(t *testing.T) {
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{err: port.ErrProcessCheckUnavailable},
+		Backup:    &fakeClaudeBackup{},
+	}
+	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
+		BackupRoot:       t.TempDir(),
+		Level:            claudeclean.LevelLow,
+		SkipProcessCheck: true,
+	})
+	if !errors.Is(err, ErrConfirmRequired) {
+		t.Fatalf("err = %v, want %v even for the low layer", err, ErrConfirmRequired)
+	}
+}
+
+func TestClaudeApplySkipProcessCheckIsRecorded(t *testing.T) {
+	backup := &fakeClaudeBackup{}
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{err: port.ErrProcessCheckUnavailable},
+		Backup:    backup,
+	}
+	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
+		BackupRoot:       t.TempDir(),
+		Level:            claudeclean.LevelLow,
+		SkipProcessCheck: true,
+		Confirm:          func(plan claudeclean.Plan) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if result.ProcessCheck != "skipped" {
+		t.Fatalf("process check = %q, want skipped", result.ProcessCheck)
+	}
+	if backup.manifest.ProcessCheck != "skipped" {
+		t.Fatalf("manifest process_check = %q, want skipped", backup.manifest.ProcessCheck)
+	}
+}
+
+func TestClaudeApplyRecordsProcessMethod(t *testing.T) {
+	backup := &fakeClaudeBackup{}
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{method: "ps+lsof"},
+		Backup:    backup,
+	}
+	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelLow})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if result.ProcessCheck != "ps+lsof" {
+		t.Fatalf("process check = %q, want ps+lsof", result.ProcessCheck)
+	}
+	if backup.manifest.ProcessCheck != "ps+lsof" {
+		t.Fatalf("manifest process_check = %q, want ps+lsof", backup.manifest.ProcessCheck)
+	}
+}
+
+func TestClaudeApplyRefusesWhenProcessCheckUnavailable(t *testing.T) {
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{err: port.ErrProcessCheckUnavailable},
+		Backup:    &fakeClaudeBackup{},
+	}
+	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelLow})
+	if !errors.Is(err, port.ErrProcessCheckUnavailable) {
+		t.Fatalf("err = %v, want ErrProcessCheckUnavailable", err)
 	}
 }

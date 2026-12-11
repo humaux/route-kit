@@ -1,7 +1,9 @@
 package claudeclean
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -145,5 +147,99 @@ func TestActionReversible(t *testing.T) {
 	}
 	if Action(99).Reversible() {
 		t.Fatalf("an unknown action must never be treated as reversible")
+	}
+}
+
+func TestEnumsMarshalAsStrings(t *testing.T) {
+	tests := []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{name: "level all", value: LevelAll, want: `"all"`},
+		{name: "level medium", value: LevelMedium, want: `"medium"`},
+		{name: "kind file glob", value: KindFileGlob, want: `"file-glob"`},
+		{name: "action remove field", value: ActionRemoveJSONField, want: `"remove-json-field"`},
+		{name: "action delete credential", value: ActionDeleteCredential, want: `"delete-credential"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := json.Marshal(tt.value)
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("marshal = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEnumsRoundTripThroughText(t *testing.T) {
+	var level Level
+	if err := level.UnmarshalText([]byte("high")); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if level != LevelHigh {
+		t.Fatalf("level = %v, want high", level)
+	}
+	var action Action
+	if err := action.UnmarshalText([]byte("delete-credential")); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if action != ActionDeleteCredential {
+		t.Fatalf("action = %v, want delete-credential", action)
+	}
+	var kind Kind
+	if err := kind.UnmarshalText([]byte("file-glob")); err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if kind != KindFileGlob {
+		t.Fatalf("kind = %v, want file-glob", kind)
+	}
+	if err := kind.UnmarshalText([]byte("nope")); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("err = %v, want ErrInvalidKind", err)
+	}
+	if err := action.UnmarshalText([]byte("nope")); !errors.Is(err, ErrInvalidAction) {
+		t.Fatalf("err = %v, want ErrInvalidAction", err)
+	}
+}
+
+func TestEmptyPlanMarshalsEmptyArrays(t *testing.T) {
+	plan, err := NewPlan(Inventory{}, LevelLow)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{`"level":"low"`, `"steps":[]`, `"guided":[]`, `"browsers":[]`, `"unrecognized":[]`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("json %s does not contain %s", text, want)
+		}
+	}
+	if strings.Contains(text, "null") {
+		t.Fatalf("json %s must not contain null", text)
+	}
+}
+
+func TestStepMarshalsSnakeCaseWithTextField(t *testing.T) {
+	plan, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude.json", Resolved: "/h/.claude.json", Level: LevelHigh, Kind: KindJSONField, Field: "machineID"},
+	}}, LevelHigh)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	raw, err := json.Marshal(plan.Steps[0])
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{`"action":"remove-json-field"`, `"kind":"json-field"`, `"level":"high"`, `"field":"machineID"`, `"cowork_bytes":0`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("json %s does not contain %s", text, want)
+		}
 	}
 }

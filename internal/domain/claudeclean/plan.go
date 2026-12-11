@@ -7,62 +7,62 @@ import (
 )
 
 type Entry struct {
-	Path        string
-	Resolved    string
-	Level       Level
-	Kind        Kind
-	Field       string
-	Bytes       int64
-	CoworkBytes int64
+	Path        string `json:"path"`
+	Resolved    string `json:"resolved"`
+	Level       Level  `json:"level"`
+	Kind        Kind   `json:"kind"`
+	Field       string `json:"field,omitempty"`
+	Bytes       int64  `json:"bytes"`
+	CoworkBytes int64  `json:"cowork_bytes"`
 }
 
 type BrowserTarget struct {
-	Browser     string
-	DataPath    string
-	SettingsURL string
-	MenuPath    string
-	Profiles    []string
+	Browser     string   `json:"browser"`
+	DataPath    string   `json:"data_path"`
+	SettingsURL string   `json:"settings_url"`
+	MenuPath    string   `json:"menu_path"`
+	Profiles    []string `json:"profiles"`
 }
 
 type Inventory struct {
-	Entries      []Entry
-	Protected    []string
-	Browsers     []BrowserTarget
-	Domains      []string
-	Unrecognized []string
+	Entries      []Entry         `json:"entries"`
+	Protected    []string        `json:"protected"`
+	Browsers     []BrowserTarget `json:"browsers"`
+	Domains      []string        `json:"domains"`
+	Unrecognized []string        `json:"unrecognized"`
 }
 
 type Step struct {
-	Action      Action
-	Kind        Kind
-	Level       Level
-	Path        string
-	Resolved    string
-	Field       string
-	Bytes       int64
-	CoworkBytes int64
-	Confirm     bool
-	Restorable  bool
+	Action      Action `json:"action"`
+	Kind        Kind   `json:"kind"`
+	Level       Level  `json:"level"`
+	Path        string `json:"path"`
+	Resolved    string `json:"resolved"`
+	Field       string `json:"field,omitempty"`
+	Bytes       int64  `json:"bytes"`
+	CoworkBytes int64  `json:"cowork_bytes"`
+	Confirm     bool   `json:"confirm"`
+	Restorable  bool   `json:"restorable"`
 }
 
 type GuidedStep struct {
-	Browser     string
-	Profile     string
-	DataPath    string
-	SettingsURL string
-	MenuPath    string
-	Domains     []string
+	Browser     string   `json:"browser"`
+	Profile     string   `json:"profile"`
+	DataPath    string   `json:"data_path"`
+	SettingsURL string   `json:"settings_url"`
+	MenuPath    string   `json:"menu_path"`
+	Domains     []string `json:"domains"`
 }
 
 type Plan struct {
-	Level           Level
-	Steps           []Step
-	Guided          []GuidedStep
-	Browsers        []BrowserTarget
-	Unrecognized    []string
-	TotalBytes      int64
-	CoworkBytes     int64
-	RequiresConfirm bool
+	Level           Level           `json:"level"`
+	Steps           []Step          `json:"steps"`
+	Guided          []GuidedStep    `json:"guided"`
+	Browsers        []BrowserTarget `json:"browsers"`
+	Unrecognized    []string        `json:"unrecognized"`
+	TotalBytes      int64           `json:"total_bytes"`
+	CoworkBytes     int64           `json:"cowork_bytes"`
+	RequiresConfirm bool            `json:"requires_confirm"`
 }
 
 func (p Plan) Empty() bool {
@@ -94,6 +94,8 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 
 	plan := Plan{
 		Level:        level,
+		Steps:        make([]Step, 0, len(inv.Entries)),
+		Guided:       make([]GuidedStep, 0, len(inv.Browsers)),
 		Browsers:     copyBrowsers(inv.Browsers),
 		Unrecognized: sortedCopy(inv.Unrecognized),
 	}
@@ -283,7 +285,7 @@ func segments(p string) []string {
 
 func sortedCopy(in []string) []string {
 	if len(in) == 0 {
-		return nil
+		return []string{}
 	}
 	out := append([]string(nil), in...)
 	sort.Strings(out)
@@ -292,7 +294,7 @@ func sortedCopy(in []string) []string {
 
 func copyBrowsers(in []BrowserTarget) []BrowserTarget {
 	if len(in) == 0 {
-		return nil
+		return []BrowserTarget{}
 	}
 	out := make([]BrowserTarget, len(in))
 	for i, b := range in {
