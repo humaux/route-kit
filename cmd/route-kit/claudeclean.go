@@ -26,6 +26,7 @@ var errFlagConflict = errors.New("claudeclean: conflicting flags")
 type claudeFlags struct {
 	level      *string
 	dataDir    *string
+	configDir  *string
 	json       *bool
 	apply      *bool
 	yes        *bool
@@ -41,6 +42,7 @@ func newClaudeFlags(name string, args []string) claudeFlags {
 	f := claudeFlags{
 		level:      fs2.String("level", "all", "cleanup layer: low, medium, high or all"),
 		dataDir:    fs2.String("data", "data", "directory holding claude-paths.json, claude-protected.json and claude-browser-domains.json"),
+		configDir:  fs2.String("config-dir", "", "Claude config directory (default: $CLAUDE_CONFIG_DIR, then ~/.claude)"),
 		json:       fs2.Bool("json", false, "print the result as JSON"),
 		apply:      fs2.Bool("apply", false, "execute the plan"),
 		yes:        fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)"),
@@ -81,14 +83,19 @@ func runClaudePlan(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(*f.dataDir)
+	root, err := claudeRoot(*f.configDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
+		os.Exit(2)
+	}
+	ports, err := claudePorts(*f.dataDir, root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	result, err := app.ClaudePlan(ctx, ports, claudeOptions(f, level))
+	result, err := app.ClaudePlan(ctx, ports, claudeOptions(f, level, root))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(1)
@@ -97,7 +104,7 @@ func runClaudePlan(args []string) {
 		writeJSON(result)
 		return
 	}
-	printClaudePlan(result.Plan, result.Purged, result.Telemetry, *f.verbose)
+	printClaudePlan(result, *f.verbose)
 }
 
 func runClaudeApply(args []string) {
@@ -111,12 +118,17 @@ func runClaudeApply(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(*f.dataDir)
+	root, err := claudeRoot(*f.configDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
 	}
-	opts := claudeOptions(f, level)
+	ports, err := claudePorts(*f.dataDir, root)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
+		os.Exit(2)
+	}
+	opts := claudeOptions(f, level, root)
 	if *f.apply {
 		opts.SkipProcessCheck = *f.skipCheck
 		opts.Confirm = claudeConfirm(*f.yes, *f.skipCheck)
@@ -130,7 +142,7 @@ func runClaudeApply(args []string) {
 			fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 			os.Exit(1)
 		}
-		printClaudePlan(result.Plan, result.Purged, result.Telemetry, *f.verbose)
+		printClaudePlan(result, *f.verbose)
 		if *f.skipCheck {
 			fmt.Println("process check: skipped (pass --skip-process-check only after quitting Claude Code and Claude Desktop)")
 		}
@@ -169,7 +181,12 @@ func validateClaudeFlags(f claudeFlags) error {
 
 func runClaudeRestore(args []string) {
 	f := newClaudeFlags("claude-clean restore", args)
-	ports, err := claudePorts(*f.dataDir)
+	root, err := claudeRoot(*f.configDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
+		os.Exit(2)
+	}
+	ports, err := claudePorts(*f.dataDir, root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
 		os.Exit(2)
@@ -205,7 +222,12 @@ func runClaudeRestore(args []string) {
 
 func runClaudePurge(args []string) {
 	f := newClaudeFlags("claude-clean purge-backup", args)
-	ports, err := claudePorts(*f.dataDir)
+	configRoot, err := claudeRoot(*f.configDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
+		os.Exit(2)
+	}
+	ports, err := claudePorts(*f.dataDir, configRoot)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
 		os.Exit(2)
@@ -226,6 +248,7 @@ func runClaudePurge(args []string) {
 		}
 		removed = []string{*f.batch}
 	} else {
+		var err error
 		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now())
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
@@ -248,7 +271,7 @@ func runClaudePurge(args []string) {
 	}
 }
 
-func claudePorts(dataDir string) (app.ClaudePorts, error) {
+func claudePorts(dataDir string, root claudeclean.ConfigRoot) (app.ClaudePorts, error) {
 	data, err := cladapter.LoadData(dataDir)
 	if err != nil {
 		return app.ClaudePorts{}, err
@@ -258,9 +281,17 @@ func claudePorts(dataDir string) (app.ClaudePorts, error) {
 		return app.ClaudePorts{}, err
 	}
 	credentials := system.NewClaudeCredentialStore()
+	processes := system.NewClaudeProcessChecker()
+	if filepath.Clean(root.Path) != filepath.Join(home, ".claude") {
+		if setter, ok := processes.(port.ClaudeConfigDirSetter); ok {
+			setter.SetClaudeConfigDir(root.Path)
+		}
+	}
 	return app.ClaudePorts{
 		Inventory: &cladapter.Scanner{
 			Home:        home,
+			ConfigDir:   root.Path,
+			RootSource:  root.Source,
 			GOOS:        runtime.GOOS,
 			Data:        data,
 			Credentials: credentials,
@@ -268,14 +299,52 @@ func claudePorts(dataDir string) (app.ClaudePorts, error) {
 		Mover:       cladapter.Mover{},
 		JSON:        cladapter.JSONEditor{},
 		Credentials: credentials,
-		Processes:   system.NewClaudeProcessChecker(),
+		Processes:   processes,
 		Backup:      cladapter.BackupStore{},
 	}, nil
 }
 
-func claudeOptions(f claudeFlags, level claudeclean.Level) app.ClaudeOptions {
+func claudeRoot(flagValue string) (claudeclean.ConfigRoot, error) {
+	if flagValue != "" {
+		dir, err := absoluteDir(flagValue)
+		if err != nil {
+			return claudeclean.ConfigRoot{}, err
+		}
+		return claudeclean.ConfigRoot{Path: dir, Source: claudeclean.RootFlag}, nil
+	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		resolved, err := absoluteDir(dir)
+		if err != nil {
+			return claudeclean.ConfigRoot{}, err
+		}
+		return claudeclean.ConfigRoot{Path: resolved, Source: claudeclean.RootEnvironment}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return claudeclean.ConfigRoot{}, err
+	}
+	return claudeclean.ConfigRoot{Path: filepath.Join(home, ".claude"), Source: claudeclean.RootDefault}, nil
+}
+
+func absoluteDir(path string) (string, error) {
+	if strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(home, path[2:])
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("claudeclean: resolve config dir %q: %w", path, err)
+	}
+	return abs, nil
+}
+
+func claudeOptions(f claudeFlags, level claudeclean.Level, root claudeclean.ConfigRoot) app.ClaudeOptions {
 	return app.ClaudeOptions{
 		Level:      level,
+		ConfigDir:  root.Path,
 		BackupRoot: claudeBackupRoot(*f.backupDir),
 		RetainDays: *f.retainDays,
 		Now:        time.Now(),
@@ -351,9 +420,11 @@ func writeJSON(v any) {
 	_ = enc.Encode(v)
 }
 
-func printClaudePlan(plan claudeclean.Plan, purged []string, telemetry map[string]bool, verbose bool) {
+func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
+	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
-	for _, dir := range purged {
+	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
+	for _, dir := range result.Purged {
 		fmt.Printf("purged expired backup: %s\n", dir)
 	}
 	if len(plan.Steps) == 0 {
@@ -376,6 +447,12 @@ func printClaudePlan(plan claudeclean.Plan, purged []string, telemetry map[strin
 		}
 		fmt.Println("  do not clear google.com or apple.com: that would sign you out of every Google or Apple service")
 	}
+	if len(plan.Warnings) > 0 {
+		fmt.Println("manual, the program does not touch these:")
+		for _, warning := range plan.Warnings {
+			fmt.Printf("  %s\n", warning)
+		}
+	}
 	if n := len(plan.Unrecognized); n > 0 {
 		fmt.Printf("not in the data file, so not processed: %d item(s)\n", n)
 		if verbose {
@@ -393,7 +470,7 @@ func printClaudePlan(plan claudeclean.Plan, purged []string, telemetry map[strin
 		fmt.Println("run with --verbose to list every step")
 	}
 	var set, unset []string
-	for name, on := range telemetry {
+	for name, on := range result.Telemetry {
 		if on {
 			set = append(set, name)
 		} else {
@@ -404,6 +481,32 @@ func printClaudePlan(plan claudeclean.Plan, purged []string, telemetry map[strin
 	sort.Strings(unset)
 	fmt.Printf("telemetry variables set: %s\n", strings.Join(set, ", "))
 	fmt.Printf("telemetry variables unset: %s (claude-clean does not change them, use posture for the network side)\n", strings.Join(unset, ", "))
+	printPromptHistoryHint(result)
+}
+
+func rootSourceLabel(source claudeclean.RootSource) string {
+	switch source {
+	case claudeclean.RootEnvironment:
+		return "from CLAUDE_CONFIG_DIR"
+	case claudeclean.RootFlag:
+		return "from --config-dir"
+	case claudeclean.RootDefault:
+		return "default"
+	}
+	return "unknown"
+}
+
+func printPromptHistoryHint(result app.ClaudePlanResult) {
+	if result.SkipPromptHistory {
+		fmt.Println("CLAUDE_CODE_SKIP_PROMPT_HISTORY is set: new sessions are not written to disk, and --resume and --continue will not work")
+	} else {
+		fmt.Println("CLAUDE_CODE_SKIP_PROMPT_HISTORY is not set: sessions are written to disk")
+	}
+	if result.CleanupPeriodDays != nil {
+		fmt.Printf("cleanupPeriodDays: %d (the client deletes transcripts older than this)\n", *result.CleanupPeriodDays)
+		return
+	}
+	fmt.Println("cleanupPeriodDays: not set in settings.json, so the client default applies")
 }
 
 func printClaudeSummary(plan claudeclean.Plan) {

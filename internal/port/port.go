@@ -198,6 +198,10 @@ type ProcessChecker interface {
 	Check(ctx context.Context) (ProcessCheck, error)
 }
 
+type ClaudeConfigDirSetter interface {
+	SetClaudeConfigDir(dir string)
+}
+
 type ClaudeBackupBatch struct {
 	Dir       string
 	CreatedAt time.Time

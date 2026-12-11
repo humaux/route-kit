@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
@@ -268,5 +269,181 @@ func TestTasklistCandidates(t *testing.T) {
 	got := ClaudeProcesses(TasklistCandidates(out))
 	if !reflect.DeepEqual(got, []string{"Claude.exe"}) {
 		t.Fatalf("tasklist match = %v", got)
+	}
+}
+
+func TestScanFollowsConfigDir(t *testing.T) {
+	home := t.TempDir()
+	defaultDir := filepath.Join(home, ".claude")
+	altDir := filepath.Join(home, ".claude-alt")
+	writeFile(t, filepath.Join(defaultDir, "cache/blob"), 10)
+	writeFile(t, filepath.Join(defaultDir, "history.jsonl"), 20)
+	writeFile(t, filepath.Join(altDir, "cache/blob"), 11)
+	writeFile(t, filepath.Join(altDir, "transcripts/old.txt"), 12)
+	writeFile(t, filepath.Join(altDir, "skills/demo/SKILL.md"), 13)
+
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"},
+			{Platform: "all", Layer: "medium", Kind: "file", Path: "~/.claude/history.jsonl"},
+			{Platform: "all", Layer: "high", Kind: "credential", Path: "Claude Code-credentials"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+		Domains:   []DomainEntry{{Value: "claude.ai"}},
+	}
+	scanner := &Scanner{
+		Home:        home,
+		ConfigDir:   altDir,
+		RootSource:  claudeclean.RootFlag,
+		GOOS:        "darwin",
+		Data:        data,
+		Credentials: fakeCredentials{present: map[string]bool{"Claude Code-credentials": true}},
+	}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if inv.Root != (claudeclean.ConfigRoot{Path: "~/.claude-alt", Source: claudeclean.RootFlag}) {
+		t.Fatalf("root = %+v", inv.Root)
+	}
+	if !reflect.DeepEqual(inv.Protected, []string{"~/.claude-alt/skills"}) {
+		t.Fatalf("protected = %v", inv.Protected)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v, want only the entry inside the requested config dir", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Path != "~/.claude-alt/cache" {
+		t.Fatalf("path = %q, want ~/.claude-alt/cache", entry.Path)
+	}
+	if entry.Resolved != filepath.Join(altDir, "cache") {
+		t.Fatalf("resolved = %q", entry.Resolved)
+	}
+	if !reflect.DeepEqual(inv.Unrecognized, []string{"~/.claude-alt/transcripts"}) {
+		t.Fatalf("unrecognized = %v", inv.Unrecognized)
+	}
+	if len(inv.Entries) == 1 && inv.Entries[0].Path == "~/.claude/cache" {
+		t.Fatalf("the default config dir must not be scanned")
+	}
+	if len(inv.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one note about the keychain entry", inv.Warnings)
+	}
+}
+
+func TestScanDefaultRootKeepsTemplates(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "cache/blob"), 10)
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "darwin",
+		Data: Data{Paths: []PathEntry{{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"}}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if inv.Root != (claudeclean.ConfigRoot{Path: "~/.claude", Source: claudeclean.RootDefault}) {
+		t.Fatalf("root = %+v", inv.Root)
+	}
+	if len(inv.Entries) != 1 || inv.Entries[0].Path != "~/.claude/cache" {
+		t.Fatalf("entries = %v", inv.Entries)
+	}
+	if len(inv.Warnings) != 0 {
+		t.Fatalf("warnings = %v, want none", inv.Warnings)
+	}
+}
+
+func TestScanMovesClaudeJSONWithConfigDir(t *testing.T) {
+	home := t.TempDir()
+	altDir := filepath.Join(home, ".claude-alt")
+	writeFile(t, filepath.Join(home, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"default-user"}`), 0o600); err != nil {
+		t.Fatalf("write home json: %v", err)
+	}
+	writeFile(t, filepath.Join(altDir, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(altDir, ".claude.json"), []byte(`{"userID":"alt-user"}`), 0o600); err != nil {
+		t.Fatalf("write alt json: %v", err)
+	}
+
+	scanner := &Scanner{
+		Home:       home,
+		ConfigDir:  altDir,
+		RootSource: claudeclean.RootFlag,
+		GOOS:       "linux",
+		Data: Data{Paths: []PathEntry{
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "userID"},
+		}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v, want the .claude.json inside the requested config dir", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Resolved != filepath.Join(altDir, ".claude.json") {
+		t.Fatalf("resolved = %q, want the file inside the config dir", entry.Resolved)
+	}
+	if entry.Path != "~/.claude-alt/.claude.json" {
+		t.Fatalf("path = %q", entry.Path)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v, want none: .claude.json is a known entry", inv.Unrecognized)
+	}
+}
+
+func TestScanDefaultRootKeepsClaudeJSONInHome(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"default-user"}`), 0o600); err != nil {
+		t.Fatalf("write json: %v", err)
+	}
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "linux",
+		Data: Data{Paths: []PathEntry{
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "userID"},
+		}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v", inv.Entries)
+	}
+	if inv.Entries[0].Resolved != filepath.Join(home, ".claude.json") || inv.Entries[0].Path != "~/.claude.json" {
+		t.Fatalf("entry = %+v, want the home-level file with its template path", inv.Entries[0])
+	}
+}
+
+func TestScanWarnsAboutSettingsBackups(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "settings.json"), 10)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json.bak"), 10)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json.bak.2"), 10)
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: Data{Paths: []PathEntry{{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"}}}}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one about the settings backups", inv.Warnings)
+	}
+	warning := inv.Warnings[0]
+	if !strings.Contains(warning, "2 settings backup file(s)") {
+		t.Fatalf("warning does not count the files: %q", warning)
+	}
+	for _, name := range []string{"settings.json.bak", "settings.json.bak.2"} {
+		if !strings.Contains(warning, name) {
+			t.Fatalf("warning does not name %s: %q", name, warning)
+		}
+	}
+	for _, path := range inv.Unrecognized {
+		if strings.HasPrefix(path, "~/.claude/settings.json.bak") {
+			t.Fatalf("a settings backup is listed as unrecognized: %s", path)
+		}
 	}
 }

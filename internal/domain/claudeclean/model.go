@@ -55,6 +55,51 @@ func (l *Level) UnmarshalText(text []byte) error {
 	return nil
 }
 
+type RootSource int
+
+const (
+	RootDefault RootSource = iota + 1
+	RootEnvironment
+	RootFlag
+)
+
+func ParseRootSource(s string) (RootSource, error) {
+	switch s {
+	case "default":
+		return RootDefault, nil
+	case "environment":
+		return RootEnvironment, nil
+	case "flag":
+		return RootFlag, nil
+	}
+	return 0, fmt.Errorf("%w: %q", ErrInvalidRootSource, s)
+}
+
+func (r RootSource) String() string {
+	switch r {
+	case RootDefault:
+		return "default"
+	case RootEnvironment:
+		return "environment"
+	case RootFlag:
+		return "flag"
+	}
+	return fmt.Sprintf("RootSource(%d)", int(r))
+}
+
+func (r RootSource) MarshalText() ([]byte, error) {
+	return []byte(r.String()), nil
+}
+
+func (r *RootSource) UnmarshalText(text []byte) error {
+	parsed, err := ParseRootSource(string(text))
+	if err != nil {
+		return err
+	}
+	*r = parsed
+	return nil
+}
+
 type Kind int
 
 const (
@@ -183,6 +228,7 @@ func (a Action) Reversible() bool {
 var (
 	ErrInvalidLevel          = errors.New("claudeclean: invalid level")
 	ErrInvalidKind           = errors.New("claudeclean: invalid kind")
+	ErrInvalidRootSource     = errors.New("claudeclean: invalid config root source")
 	ErrInvalidAction         = errors.New("claudeclean: invalid action")
 	ErrInvalidEntry          = errors.New("claudeclean: invalid inventory entry")
 	ErrProtectedOverlap      = errors.New("claudeclean: path overlaps a protected path")

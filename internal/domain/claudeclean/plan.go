@@ -24,12 +24,19 @@ type BrowserTarget struct {
 	Profiles    []string `json:"profiles"`
 }
 
+type ConfigRoot struct {
+	Path   string     `json:"path"`
+	Source RootSource `json:"source"`
+}
+
 type Inventory struct {
+	Root         ConfigRoot      `json:"root"`
 	Entries      []Entry         `json:"entries"`
 	Protected    []string        `json:"protected"`
 	Browsers     []BrowserTarget `json:"browsers"`
 	Domains      []string        `json:"domains"`
 	Unrecognized []string        `json:"unrecognized"`
+	Warnings     []string        `json:"warnings"`
 }
 
 type Step struct {
@@ -56,10 +63,12 @@ type GuidedStep struct {
 
 type Plan struct {
 	Level           Level           `json:"level"`
+	Root            ConfigRoot      `json:"root"`
 	Steps           []Step          `json:"steps"`
 	Guided          []GuidedStep    `json:"guided"`
 	Browsers        []BrowserTarget `json:"browsers"`
 	Unrecognized    []string        `json:"unrecognized"`
+	Warnings        []string        `json:"warnings"`
 	TotalBytes      int64           `json:"total_bytes"`
 	CoworkBytes     int64           `json:"cowork_bytes"`
 	RequiresConfirm bool            `json:"requires_confirm"`
@@ -94,10 +103,12 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 
 	plan := Plan{
 		Level:        level,
+		Root:         inv.Root,
 		Steps:        make([]Step, 0, len(inv.Entries)),
 		Guided:       make([]GuidedStep, 0, len(inv.Browsers)),
 		Browsers:     copyBrowsers(inv.Browsers),
 		Unrecognized: sortedCopy(inv.Unrecognized),
+		Warnings:     append([]string{}, inv.Warnings...),
 	}
 
 	for _, e := range inv.Entries {

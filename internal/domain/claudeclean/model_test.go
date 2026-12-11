@@ -243,3 +243,60 @@ func TestStepMarshalsSnakeCaseWithTextField(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRootSource(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    RootSource
+		wantErr bool
+	}{
+		{in: "default", want: RootDefault},
+		{in: "environment", want: RootEnvironment},
+		{in: "flag", want: RootFlag},
+		{in: "", wantErr: true},
+		{in: "env", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseRootSource(tt.in)
+			if tt.wantErr {
+				if !errors.Is(err, ErrInvalidRootSource) {
+					t.Fatalf("err = %v, want ErrInvalidRootSource", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("ParseRootSource(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRootSourceRoundTrip(t *testing.T) {
+	for source, want := range map[RootSource]string{
+		RootDefault:     "default",
+		RootEnvironment: "environment",
+		RootFlag:        "flag",
+	} {
+		if source.String() != want {
+			t.Fatalf("%d = %q, want %q", int(source), source.String(), want)
+		}
+		text, err := source.MarshalText()
+		if err != nil {
+			t.Fatalf("marshal %d: %v", int(source), err)
+		}
+		var back RootSource
+		if err := back.UnmarshalText(text); err != nil {
+			t.Fatalf("unmarshal %q: %v", text, err)
+		}
+		if back != source {
+			t.Fatalf("round trip %q = %v, want %v", text, back, source)
+		}
+	}
+	if got := RootSource(99).String(); got != "RootSource(99)" {
+		t.Fatalf("unknown source = %q", got)
+	}
+}

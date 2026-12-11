@@ -14,6 +14,9 @@ import (
 
 func (a *Adapter) Check(ctx context.Context) (port.ProcessCheck, error) {
 	dirs := claudeDataDirs()
+	if a.ConfigDir != "" {
+		dirs = append([]string{a.ConfigDir}, dirs...)
+	}
 	return claudeclean.CheckClaude(ctx,
 		func(ctx context.Context) ([]string, error) {
 			out, err := a.Run(ctx, "ps", "-axo", "comm=")
@@ -26,6 +29,10 @@ func (a *Adapter) Check(ctx context.Context) (port.ProcessCheck, error) {
 			return a.lsofNames(ctx, dirs)
 		},
 	)
+}
+
+func (a *Adapter) SetClaudeConfigDir(dir string) {
+	a.ConfigDir = dir
 }
 
 func claudeDataDirs() []string {

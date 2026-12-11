@@ -130,6 +130,7 @@ printf '{"identity":"old"}\n' > "$fake_home/.claude/backups/claude.json.backup.1
 printf 'old transcript\n' > "$fake_home/.claude/transcripts/old.txt"
 printf '{"env":{"DISABLE_TELEMETRY":"1"}}\n' > "$fake_home/.claude/settings.json"
 printf '{"env":{}}\n' > "$fake_home/.claude/settings.local.json"
+printf '{"apiKey":"fake"}\n' > "$fake_home/.claude/settings.json.bak.1"
 printf '# user instructions\n' > "$fake_home/.claude/CLAUDE.md"
 printf '# demo skill\n' > "$fake_home/.claude/skills/demo/SKILL.md"
 printf '{"name":"demo"}\n' > "$fake_home/.claude/plugins/demo/plugin.json"
@@ -194,6 +195,14 @@ if (!Array.isArray(plan.unrecognized) || !plan.unrecognized.includes("~/.claude/
 }
 if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is not printed as an empty list");
 if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
+if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claude") {
+  fail("plan.root is " + JSON.stringify(plan.root) + ", want the default ~/.claude");
+}
+if (!Array.isArray(plan.warnings) || !plan.warnings.some((w) => /settings backup/.test(w))) {
+  fail("the plan does not warn about the settings backup files");
+}
+if (typeof res.skip_prompt_history !== "boolean") fail("skip_prompt_history is not a boolean");
+if (!("cleanup_period_days" in res)) fail("cleanup_period_days is missing");
 if (goos === "darwin") {
   if (!Array.isArray(plan.browsers) || plan.browsers.length === 0) fail("darwin plan has no browsers");
   if (!Array.isArray(plan.guided) || plan.guided.length === 0) fail("darwin plan has no guided steps");
@@ -339,6 +348,106 @@ ok("any claude-clean run deletes the expired batch first");
 JS
 [ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after plan"
 ok "the expired batch is gone from disk"
+
+alt_dir="$tmp/alt-config"
+mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/transcripts"
+printf 'alt cache\n' > "$alt_dir/cache/blob.bin"
+printf '{"type":"user"}\n' > "$alt_dir/projects/alt/session.jsonl"
+printf '# alt memory\n' > "$alt_dir/projects/alt/memory/MEMORY.md"
+printf '# alt skill\n' > "$alt_dir/skills/demo/SKILL.md"
+printf 'alt transcript\n' > "$alt_dir/transcripts/old.txt"
+printf '{"userID":"alt-user","machineID":"alt-machine"}\n' > "$alt_dir/.claude.json"
+snapshot "$alt_dir" "$tmp/alt-baseline.txt"
+snapshot "$fake_home" "$tmp/home-before-alt.txt"
+home_json_sha=$(sha_file "$fake_home/.claude.json")
+
+"$rk" claude-clean plan --level medium --config-dir "$(native "$alt_dir")" --json > "$tmp/plan-alt.json"
+
+node - "$(native "$tmp/plan-alt.json")" <<'JS'
+const fs = require("fs");
+const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const plan = res.plan;
+if (plan.root.source !== "flag") fail("plan.root.source is " + plan.root.source + ", want flag");
+if (!/alt-config$/.test(plan.root.path)) fail("plan.root.path is " + plan.root.path);
+if (!Array.isArray(plan.steps) || plan.steps.length === 0) fail("the alternate config dir has nothing to clean");
+for (const s of plan.steps) {
+  if (!s.resolved.includes("alt-config")) fail("step " + s.path + " resolved outside the requested config dir: " + s.resolved);
+}
+ok("--config-dir is reported as the source and nothing outside it is planned");
+JS
+
+"$rk" claude-clean apply --level medium --apply --yes --config-dir "$(native "$alt_dir")" --backup-dir "$(native "$backup_root")" --json > "$tmp/apply-alt.json"
+
+node - "$(native "$tmp/apply-alt.json")" <<'JS'
+const fs = require("fs");
+const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+if (!Array.isArray(res.done) || res.done.length === 0) fail("the alternate config dir was not cleaned");
+for (const item of res.done) {
+  if (!item.resolved.includes("alt-config")) fail("apply touched " + item.resolved + ", outside the requested config dir");
+}
+ok("apply cleaned the alternate config dir");
+JS
+
+[ ! -e "$alt_dir/projects/alt/session.jsonl" ] || fail "the alternate transcript survived"
+[ -e "$alt_dir/cache/blob.bin" ] || fail "a medium-layer apply removed the low-layer alt cache"
+[ -e "$alt_dir/projects/alt/memory/MEMORY.md" ] || fail "the alternate project memory was removed"
+[ -e "$alt_dir/skills/demo/SKILL.md" ] || fail "the alternate skills directory was removed"
+[ -e "$alt_dir/transcripts/old.txt" ] || fail "an unrecognized entry in the alternate dir was removed"
+
+snapshot "$fake_home" "$tmp/home-after-alt.txt"
+if ! diff -u "$tmp/home-before-alt.txt" "$tmp/home-after-alt.txt"; then
+  fail "cleaning the alternate config dir changed the default ~/.claude"
+fi
+ok "--config-dir left the default ~/.claude byte-for-byte unchanged"
+
+[ "$(sha_file "$fake_home/.claude.json")" = "$home_json_sha" ] || fail "cleaning the alternate config dir changed the default ~/.claude.json"
+ok "--config-dir left the default ~/.claude.json unchanged"
+
+"$rk" claude-clean plan --level high --config-dir "$(native "$alt_dir")" --json > "$tmp/plan-alt-high.json"
+node - "$(native "$tmp/plan-alt-high.json")" "$(native "$alt_dir")" "$(native "$fake_home")" <<'JS'
+const path = require("path");
+const fs = require("fs");
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const norm = (p) => path.resolve(p).toLowerCase();
+const plan = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).plan;
+const altTarget = norm(path.join(process.argv[3], ".claude.json"));
+const homeTarget = norm(path.join(process.argv[4], ".claude.json"));
+const jsonSteps = plan.steps.filter((s) => /(^|[\\/])\.claude\.json$/.test(s.resolved));
+if (jsonSteps.length === 0) fail("the high-layer plan does not target .claude.json at all");
+for (const s of jsonSteps) {
+  if (norm(s.resolved) === homeTarget) fail("the plan still targets the default " + homeTarget);
+  if (norm(s.resolved) !== altTarget) fail("the plan targets " + s.resolved + ", want " + altTarget);
+}
+if (norm(plan.root.path) !== norm(process.argv[3])) fail("plan.root.path is " + plan.root.path);
+ok("with an alternate config dir, .claude.json means the one inside that dir");
+JS
+
+batch_alt=$(json_field "$tmp/apply-alt.json" batch_dir)
+"$rk" claude-clean restore --backup "$(native "$batch_alt")"
+snapshot "$alt_dir" "$tmp/alt-restored.txt"
+if ! diff -u "$tmp/alt-baseline.txt" "$tmp/alt-restored.txt"; then
+  fail "restore did not rebuild the alternate config dir"
+fi
+ok "restore rebuilt the alternate config dir file by file"
+
+CLAUDE_CONFIG_DIR="$(native "$alt_dir")" "$rk" claude-clean plan --level low --json > "$tmp/plan-alt-env.json"
+node - "$(native "$tmp/plan-alt-env.json")" <<'JS'
+const fs = require("fs");
+const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+if (res.plan.root.source !== "environment") fail("plan.root.source is " + res.plan.root.source + ", want environment");
+ok("CLAUDE_CONFIG_DIR is picked up when no flag is passed");
+JS
+
+"$rk" claude-clean plan --level low --config-dir "$(native "$alt_dir")" > "$tmp/plan-alt.txt"
+grep -q "config dir: .*alt-config (from --config-dir)" "$tmp/plan-alt.txt" || fail "the text plan does not print the config dir and its source"
+ok "the text plan prints the config dir and where it came from"
 
 mkdir -p "$fake_src"
 cat > "$fake_src/main.go" <<'GO'
