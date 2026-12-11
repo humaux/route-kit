@@ -222,12 +222,12 @@ func runClaudeRestore(args []string) {
 
 func runClaudePurge(args []string) {
 	f := newClaudeFlags("claude-clean purge-backup", args)
-	root, err := claudeRoot(*f.configDir)
+	configRoot, err := claudeRoot(*f.configDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(*f.dataDir, root)
+	ports, err := claudePorts(*f.dataDir, configRoot)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
 		os.Exit(2)
@@ -248,6 +248,7 @@ func runClaudePurge(args []string) {
 		}
 		removed = []string{*f.batch}
 	} else {
+		var err error
 		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now())
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
