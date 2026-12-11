@@ -50,6 +50,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      - name: End-to-end claude-clean on a throwaway home
+        shell: bash
+        run: bash scripts/test-claude-clean-e2e.sh
 
   cross-build:
     runs-on: ubuntu-latest
@@ -78,6 +81,7 @@ jobs:
         run: |
           bash -n scripts/check-ci-green.sh
           bash -n scripts/next-release-tag.sh
+          bash -n scripts/test-claude-clean-e2e.sh
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail

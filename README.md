@@ -69,6 +69,30 @@ Known side effects:
 - Disabling telemetry may also disable feature-flag evaluation, so some features may be unavailable (per official docs).
 - Blocking telemetry domains at the network layer can cause Claude Code to display `offline` ([anthropics/claude-code#1805](https://github.com/anthropics/claude-code/issues/1805)) or trigger retry loops ([anthropics/claude-code#85707](https://github.com/anthropics/claude-code/issues/85707)).
 
+## Cleaning the local Claude environment
+
+`route-kit claude-clean` resets Claude Code and Claude Desktop on this machine to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only moves or deletes local data, and the official client generates new identifiers on its own.
+
+Three layers, all cleaned by default (`--level low|medium|high|all`):
+
+| Layer | Contents | Restorable |
+|---|---|---|
+| low | Regenerable caches and logs (`~/.claude/cache`, `shell-snapshots`, ...) | yes |
+| medium | Session transcripts, prompt history, file history, plans, tasks | yes |
+| high | Identity fields in `~/.claude.json`, keychain credentials, old client backups, Claude Desktop data including Cowork sessions and VM images | everything except the login credentials |
+
+- Run `plan` first: it prints the total count and size, the count and size per layer, how much of it is Cowork, and the entries it did not recognize. `--verbose` lists every step; `--json` prints machine-readable output.
+- `apply --apply` moves the targets into `os.UserConfigDir()/route-kit/claude-clean/<timestamp>/` and `restore` moves them back. `~/.claude.json` is copied first and then edited field by field, so `restore` puts the original file back byte for byte.
+- Backups are deleted **7 days** after creation (`--retain-days <n>`, minimum 1). Every subcommand deletes the expired batches first; after that `restore` no longer works, and `purge-backup --apply` deletes a batch immediately.
+- Login credentials are **never backed up**, because the backup would then hold a login secret. Deleting them signs you out, so sign in again afterwards.
+- The high layer asks you to type `CONFIRM` in a terminal. Non-interactive runs need `--yes`, but `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires.
+- Browsers are manual. The program lists the installed profiles and prints the steps: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
+- It never touches `settings.json`, `settings.local.json`, `CLAUDE.md`, `skills/`, `plugins/`, `agents/`, `hooks`, `commands/`, `projects/*/memory/`, any project directory, or the Claude Desktop application.
+- It does not change the timezone or the telemetry environment variables. Use `posture` for the timezone and the `env` block above for telemetry.
+- If Claude Code or Claude Desktop is running, `apply` refuses to start. When neither `ps` nor `lsof` can list processes it stops and explains why; only then can `--skip-process-check` continue, and it still needs `CONFIRM`.
+
+Browser detection covers the macOS profile directories today. The data file has no Linux or Windows browser paths yet, so the plan reports no browsers there.
+
 ## Using a release
 
 Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file. Only one release is published per UTC date; the next release uses the next date.
@@ -182,6 +206,7 @@ The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
+- `route-kit claude-clean <plan|apply|restore|purge-backup> [--level low|medium|high|all] [--json] [--apply] [--yes] [--backup-dir <dir>] [--backup <dir>] [--retain-days <n>] [--skip-process-check] [--verbose]` resets the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
 - `route-kit version` prints the release tag.
 
 See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries, and [ADR-0002](docs/adr/0002-client-distribution.md) for how each client family imports a single entry file.
@@ -196,13 +221,38 @@ Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go bui
 
 ## 简介（中文）
 
-route-kit 提供三样东西：
+route-kit 提供四样东西：
 
 1. **规则**：`private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`，按此首条命中顺序校验后发布（`ai-block` 与 `ai` 排在 `reject` 前）。
 2. **doctor**：只读体检，检查双源出口位置/时区一致性、DNS fake-ip、IPv6 接管、WebRTC STUN 泄露候选、系统定位状态与 Mihomo 控制器状态（默认脱敏为前缀）。
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
+4. **claude-clean**：把本机 Claude Code 和 Claude Desktop 的数据恢复成刚安装的状态；默认只出计划，`--apply` 才执行，移走而不是删除，7 天内可 `restore`。
 
 使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
+
+### 清理 Claude 本机环境（claude-clean）
+
+`route-kit claude-clean` 把本机的 Claude Code 和 Claude Desktop 恢复成刚安装的状态。它是隐私清理，不是用来规避封禁的：只移走或删除本地数据，新的标识由官方客户端自己生成。
+
+三层，默认全部清理（`--level low|medium|high|all`）：
+
+| 层 | 内容 | 能否恢复 |
+|---|---|---|
+| low | 可再生缓存和日志（`~/.claude/cache`、`shell-snapshots` 等） | 能 |
+| medium | 会话记录、输入历史、文件修改历史、计划、任务 | 能 |
+| high | `~/.claude.json` 里的身份字段、钥匙串登录凭据、旧备份、Claude Desktop 数据（含 Cowork 会话和虚拟机镜像） | 除登录凭据外都能 |
+
+- 先跑 `plan`：输出总条数和总大小、每层的条数和大小、Cowork 占多少、有哪些条目没被识别。加 `--verbose` 逐条列出，加 `--json` 输出机器可读结果。
+- `apply --apply` 把内容移进 `os.UserConfigDir()/route-kit/claude-clean/<时间戳>/`，`restore` 原样移回。`~/.claude.json` 先复制再按字段改写，`restore` 能把原文件一字不差地放回去。
+- 备份在创建 **7 天**后删除（`--retain-days <n>` 可调，最小 1 天）。每个子命令都会先删掉过期批次，删掉以后就不能再 `restore`；`purge-backup --apply` 可以立刻删除。
+- 登录凭据**不备份**，因为备份里不能出现登录密钥。删掉后需要重新登录一次。
+- high 层要在终端输入 `CONFIRM`。非交互运行要加 `--yes`，但 `--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`。
+- 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，然后给出步骤——先在 claude.ai 退出登录，再在浏览器的站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
+- 不改 `settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks`、`commands/`、`projects/*/memory/`、任何项目目录和 Claude Desktop 应用本身。
+- 不改时区和遥测环境变量：时区用 `posture`，遥测用上面那组 `env`。
+- Claude Code 或 Claude Desktop 正在运行时会拒绝执行。`ps` 和 `lsof` 都不能用时程序报错并说明原因，这时才允许加 `--skip-process-check`，而且必须在终端输入 `CONFIRM`。
+
+浏览器检测目前只有 macOS 的 profile 目录；数据文件里还没有 Linux 和 Windows 的浏览器路径，所以这两个平台上 `plan` 不列浏览器。
 
 ### FlClash：国内外同时下载会变慢
 

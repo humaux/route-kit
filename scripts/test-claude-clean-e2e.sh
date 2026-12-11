@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo_root"
+
+case "$(uname -s)" in
+  Darwin) goos=darwin ;;
+  Linux) goos=linux ;;
+  MINGW*|MSYS*|CYGWIN*) goos=windows ;;
+  *) echo "::error::unsupported platform $(uname -s)"; exit 1 ;;
+esac
+
+suffix=""
+[ "$goos" = "windows" ] && suffix=".exe"
+
+fail() {
+  echo "::error::$1"
+  exit 1
+}
+
+ok() {
+  echo "ok: $1"
+}
+
+native() {
+  if [ "$goos" = "windows" ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+}
+
+bin_dir="$repo_root/.claude-clean-e2e-bin"
+tmp=$(mktemp -d)
+fake_home="$tmp/home"
+backup_root="$tmp/backups"
+mkdir -p "$bin_dir" "$fake_home" "$backup_root"
+
+fake_pid=""
+stop_fake() {
+  [ -n "$fake_pid" ] || return 0
+  kill "$fake_pid" 2>/dev/null || taskkill //F //PID "$fake_pid" > /dev/null 2>&1 || true
+  wait "$fake_pid" 2>/dev/null || true
+  fake_pid=""
+}
+cleanup() {
+  stop_fake
+  rm -rf "$tmp" "$bin_dir"
+}
+trap cleanup EXIT
+
+rk="$bin_dir/route-kit$suffix"
+go build -trimpath -o ".claude-clean-e2e-bin/route-kit$suffix" ./cmd/route-kit
+[ -x "$rk" ] || fail "go build did not produce $rk"
+echo "built $rk for $goos"
+
+export HOME="$fake_home"
+if [ "$goos" = "windows" ]; then
+  export USERPROFILE="$(native "$fake_home")"
+fi
+
+sha_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+snapshot() {
+  ( cd "$1" && find . -type f -print0 | while IFS= read -r -d '' f; do
+      printf '%s  %s\n' "$(sha_file "$f")" "${f#./}"
+    done ) | LC_ALL=C sort > "$2"
+}
+
+baseline_sha() {
+  awk -v n="$1" 'substr($0, length($0) - length(n) + 1) == n { print $1 }' "$tmp/baseline.txt"
+}
+
+json_field() {
+  node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); let v = d; for (const k of process.argv[2].split(".")) { v = v[k]; } process.stdout.write(String(v));' "$(native "$1")" "$2"
+}
+
+expect_fail() {
+  pattern=$1
+  desc=$2
+  shift 2
+  if "$@" > "$tmp/expect.log" 2>&1; then
+    echo "::error::expected a refusal: $desc"
+    cat "$tmp/expect.log"
+    exit 1
+  fi
+  if ! grep -qi -- "$pattern" "$tmp/expect.log"; then
+    echo "::error::refusal did not mention '$pattern': $desc"
+    cat "$tmp/expect.log"
+    exit 1
+  fi
+  ok "refused: $desc"
+}
+
+mkdir -p "$fake_home/.claude/telemetry" \
+  "$fake_home/.claude/cache" \
+  "$fake_home/.claude/paste-cache" \
+  "$fake_home/.claude/shell-snapshots" \
+  "$fake_home/.claude/session-env" \
+  "$fake_home/.claude/file-history" \
+  "$fake_home/.claude/plans" \
+  "$fake_home/.claude/tasks" \
+  "$fake_home/.claude/backups" \
+  "$fake_home/.claude/transcripts" \
+  "$fake_home/.claude/projects/demo/memory" \
+  "$fake_home/.claude/skills/demo" \
+  "$fake_home/.claude/plugins/demo" \
+  "$fake_home/.claude/hooks" \
+  "$fake_home/.claude/agents" \
+  "$fake_home/.claude/commands"
+
+printf 'event\n' > "$fake_home/.claude/telemetry/events.log"
+printf 'cache\n' > "$fake_home/.claude/cache/blob.bin"
+printf 'paste\n' > "$fake_home/.claude/paste-cache/pasted.txt"
+printf 'snapshot\n' > "$fake_home/.claude/shell-snapshots/shell.sh"
+printf '{"env":"fake"}\n' > "$fake_home/.claude/session-env/session.json"
+printf '{"count":1}\n' > "$fake_home/.claude/stats-cache.json"
+printf '{"type":"user"}\n' > "$fake_home/.claude/projects/demo/session-1.jsonl"
+printf '{"type":"assistant"}\n' > "$fake_home/.claude/projects/demo/session-2.jsonl"
+printf '# project memory\n' > "$fake_home/.claude/projects/demo/memory/MEMORY.md"
+printf 'a prompt\n' > "$fake_home/.claude/history.jsonl"
+printf 'edit\n' > "$fake_home/.claude/file-history/edit-0001"
+printf '# plan\n' > "$fake_home/.claude/plans/first.md"
+printf '{"task":1}\n' > "$fake_home/.claude/tasks/task-1.json"
+printf '{"identity":"old"}\n' > "$fake_home/.claude/backups/claude.json.backup.1"
+printf 'old transcript\n' > "$fake_home/.claude/transcripts/old.txt"
+printf '{"env":{"DISABLE_TELEMETRY":"1"}}\n' > "$fake_home/.claude/settings.json"
+printf '{"env":{}}\n' > "$fake_home/.claude/settings.local.json"
+printf '# user instructions\n' > "$fake_home/.claude/CLAUDE.md"
+printf '# demo skill\n' > "$fake_home/.claude/skills/demo/SKILL.md"
+printf '{"name":"demo"}\n' > "$fake_home/.claude/plugins/demo/plugin.json"
+
+cat > "$fake_home/.claude.json" <<'JSON'
+{
+  "userID": "user-fake-0001",
+  "machineID": "machine-fake-0001",
+  "projects": {},
+  "other": {
+    "keep": true
+  }
+}
+JSON
+
+if [ "$goos" = "darwin" ]; then
+  app_support="$fake_home/Library/Application Support"
+  mkdir -p "$app_support/Claude/scratch-workspaces/ws-1" \
+    "$app_support/Google/Chrome/Default" \
+    "$app_support/Google/Chrome/Profile 1" \
+    "$fake_home/Library/Caches/claude-cli-nodejs" \
+    "$fake_home/Library/Logs/Claude" \
+    "$fake_home/Library/Safari"
+  printf '{"login":true}\n' > "$app_support/Claude/config.json"
+  printf 'vm image bytes\n' > "$app_support/Claude/scratch-workspaces/ws-1/disk.img"
+  printf 'cookies\n' > "$app_support/Google/Chrome/Default/Cookies"
+  printf '{"profile":1}\n' > "$app_support/Google/Chrome/Profile 1/Preferences"
+  printf 'node cache\n' > "$fake_home/Library/Caches/claude-cli-nodejs/cache.bin"
+  printf 'desktop log\n' > "$fake_home/Library/Logs/Claude/main.log"
+  printf 'safari history\n' > "$fake_home/Library/Safari/History.db"
+fi
+
+snapshot "$fake_home" "$tmp/baseline.txt"
+[ -s "$tmp/baseline.txt" ] || fail "snapshot of the throwaway home is empty"
+files_total=$(wc -l < "$tmp/baseline.txt" | tr -d ' ')
+echo "created a throwaway home with $files_total file(s)"
+
+"$rk" claude-clean plan --level all --backup-dir "$(native "$backup_root")" --json > "$tmp/plan.json"
+
+node - "$(native "$tmp/plan.json")" "$goos" <<'JS'
+const fs = require("fs");
+const [file, goos] = process.argv.slice(2);
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const raw = fs.readFileSync(file, "utf8");
+const res = JSON.parse(raw);
+const plan = res.plan;
+if (!Array.isArray(plan.steps) || plan.steps.length === 0) fail("plan has no steps");
+if (plan.level !== "all") fail("plan.level is " + plan.level + ", want all");
+const levels = new Set(plan.steps.map((s) => s.level));
+for (const want of ["low", "medium", "high"]) {
+  if (!levels.has(want)) fail("plan is missing the " + want + " layer");
+}
+for (const s of plan.steps) {
+  if (typeof s.action !== "string" || typeof s.level !== "string" || typeof s.kind !== "string") {
+    fail("step " + s.path + " does not print enums as strings");
+  }
+}
+if (plan.requires_confirm !== true) fail("requires_confirm is not true although high-layer steps are planned");
+if (!Array.isArray(plan.unrecognized) || !plan.unrecognized.includes("~/.claude/transcripts")) {
+  fail("unrecognized does not list ~/.claude/transcripts");
+}
+if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is not printed as an empty list");
+if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
+if (goos === "darwin") {
+  if (!Array.isArray(plan.browsers) || plan.browsers.length === 0) fail("darwin plan has no browsers");
+  if (!Array.isArray(plan.guided) || plan.guided.length === 0) fail("darwin plan has no guided steps");
+  for (const g of plan.guided) {
+    if (!Array.isArray(g.domains) || !g.domains.includes("claude.ai")) fail("guided step for " + g.browser + " lists no domains");
+    if (!g.settings_url && !g.menu_path) fail("guided step for " + g.browser + " has neither a settings URL nor a menu path");
+  }
+  if (!(plan.cowork_bytes > 0)) fail("darwin plan does not report the Cowork part");
+} else {
+  if (!Array.isArray(plan.browsers) || plan.browsers.length !== 0) fail("browser profiles are darwin-only, so " + goos + " must report none");
+  if (!/"browsers":\s*\[\]/.test(raw)) fail("empty browsers is printed as null");
+  if (plan.cowork_bytes !== 0) fail("non-darwin plan reports Cowork bytes");
+}
+ok("plan lists all three layers, the unrecognized entry and the browser guidance");
+JS
+
+"$rk" claude-clean apply --level medium --apply --yes --backup-dir "$(native "$backup_root")" --json > "$tmp/apply-medium.json"
+
+node - "$(native "$tmp/apply-medium.json")" <<'JS'
+const fs = require("fs");
+const path = require("path");
+const file = process.argv[2];
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const res = JSON.parse(fs.readFileSync(file, "utf8"));
+const done = res.done;
+const steps = res.plan.steps;
+if (!Array.isArray(done) || done.length === 0) fail("apply moved nothing");
+if (done.length !== steps.length) fail("apply moved " + done.length + " of " + steps.length + " planned step(s)");
+if (!res.process_check || res.process_check === "skipped") fail("apply did not record the process check");
+if (!fs.existsSync(res.batch_dir)) fail("batch directory " + res.batch_dir + " does not exist");
+for (const item of done) {
+  if (item.action !== "move") fail("medium layer produced the action " + item.action);
+  if (!item.backup || !fs.existsSync(item.backup)) fail("no backup file for " + item.path);
+}
+const manifest = JSON.parse(fs.readFileSync(path.join(res.batch_dir, "manifest.json"), "utf8"));
+if (!Array.isArray(manifest.items) || manifest.items.length !== done.length) fail("manifest lists " + manifest.items.length + " item(s), apply reported " + done.length);
+if (!manifest.process_check || manifest.process_check === "skipped") fail("manifest has no process_check");
+if (manifest.retain_days !== 7) fail("manifest retain_days is " + manifest.retain_days + ", want 7");
+ok("every medium-layer target went into the backup batch and the manifest records it");
+JS
+
+for rel in .claude/telemetry .claude/cache .claude/paste-cache .claude/shell-snapshots .claude/session-env .claude/stats-cache.json .claude/file-history .claude/plans .claude/tasks .claude/history.jsonl .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
+  if [ -e "$fake_home/$rel" ]; then
+    fail "$rel survived the medium-layer cleanup"
+  fi
+done
+[ -e "$fake_home/.claude/projects/demo/memory/MEMORY.md" ] || fail "projects/*/memory was removed"
+[ -e "$fake_home/.claude/transcripts/old.txt" ] || fail "an unrecognized entry was removed"
+ok "medium-layer targets are gone, project memory and unrecognized entries are untouched"
+
+for rel in .claude/settings.json .claude/settings.local.json .claude/CLAUDE.md .claude/skills/demo/SKILL.md .claude/plugins/demo/plugin.json .claude/projects/demo/memory/MEMORY.md; do
+  [ -e "$fake_home/$rel" ] || fail "protected path $rel is missing after apply"
+  now=$(sha_file "$fake_home/$rel")
+  was=$(baseline_sha "$rel")
+  [ "$now" = "$was" ] || fail "protected path $rel changed after apply"
+done
+ok "every protected path is byte-for-byte unchanged after apply"
+
+batch_medium=$(json_field "$tmp/apply-medium.json" batch_dir)
+"$rk" claude-clean restore --backup "$(native "$batch_medium")"
+snapshot "$fake_home" "$tmp/after-medium-restore.txt"
+if ! diff -u "$tmp/baseline.txt" "$tmp/after-medium-restore.txt"; then
+  fail "the tree after restore does not match the tree before apply"
+fi
+ok "restore rebuilt the medium-layer tree file by file"
+
+"$rk" claude-clean apply --level high --apply --yes --backup-dir "$(native "$backup_root")" --json > "$tmp/apply-high.json"
+
+node - "$(native "$tmp/apply-high.json")" "$goos" <<'JS'
+const fs = require("fs");
+const [file, goos] = process.argv.slice(2);
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const res = JSON.parse(fs.readFileSync(file, "utf8"));
+const done = res.done;
+if (!res.process_check || res.process_check === "skipped") fail("high-layer apply did not record the process check");
+const fields = done.filter((i) => i.action === "remove-json-field").map((i) => i.field);
+for (const want of ["userID", "machineID"]) {
+  if (!fields.includes(want)) fail("high layer did not remove " + want);
+}
+if (goos === "darwin" && !done.some((i) => i.path === "~/Library/Application Support/Claude")) {
+  fail("high layer did not move the Claude Desktop data directory");
+}
+ok("high layer removed the identity fields");
+JS
+
+node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if ("userID" in d || "machineID" in d) process.exit(1); if (!d.other || d.other.keep !== true) process.exit(2);' "$(native "$fake_home/.claude.json")" || fail "after apply, .claude.json still holds identity fields or lost the untouched keys"
+ok "apply rewrote .claude.json and kept the keys it does not own"
+
+if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude/config.json" ]; then
+  fail "the Claude Desktop data directory survived a high-layer apply"
+fi
+
+batch_high=$(json_field "$tmp/apply-high.json" batch_dir)
+"$rk" claude-clean restore --backup "$(native "$batch_high")"
+snapshot "$fake_home" "$tmp/after-high-restore.txt"
+if ! diff -u "$tmp/baseline.txt" "$tmp/after-high-restore.txt"; then
+  fail "the tree after the high-layer restore does not match the tree before apply"
+fi
+node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (d.userID !== "user-fake-0001" || d.machineID !== "machine-fake-0001") process.exit(1);' "$(native "$fake_home/.claude.json")" || fail "restore did not bring the identity fields back"
+ok "restore brought the whole tree back, identity fields included"
+
+newest=$(ls -1 "$backup_root" | LC_ALL=C sort | tail -1)
+[ -n "$newest" ] || fail "no backup batch to age"
+node -e 'const fs = require("fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.created_at = new Date(Date.now() - 8 * 86400000).toISOString(); fs.writeFileSync(p, JSON.stringify(m));' "$(native "$backup_root/$newest/manifest.json")"
+expect_fail "retention" "restore refuses an expired batch" "$rk" claude-clean restore --backup "$(native "$backup_root/$newest")"
+
+"$rk" claude-clean plan --level low --backup-dir "$(native "$backup_root")" --json > "$tmp/plan-aged.json"
+node - "$(native "$tmp/plan-aged.json")" <<'JS'
+const fs = require("fs");
+const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+if (!Array.isArray(res.purged) || res.purged.length !== 1) fail("plan purged " + (res.purged || []).length + " batch(es), want 1");
+ok("any claude-clean run deletes the expired batch first");
+JS
+[ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after plan"
+ok "the expired batch is gone from disk"
+
+if [ "$goos" = "windows" ]; then
+  winsys=$(cygpath -u "${SYSTEMROOT:-C:/Windows}")
+  cp "$winsys/System32/ping.exe" "$tmp/claude.exe"
+  "$tmp/claude.exe" -n 60 127.0.0.1 > /dev/null 2>&1 &
+else
+  cp /bin/sleep "$tmp/claude"
+  "$tmp/claude" 60 > /dev/null 2>&1 &
+fi
+fake_pid=$!
+sleep 2
+expect_fail "Claude is running" "apply refuses to run while Claude is running" "$rk" claude-clean apply --level low --apply --yes --backup-dir "$(native "$backup_root")"
+stop_fake
+
+: > "$tmp/empty.txt"
+batches_before=$(ls -1 "$backup_root" | wc -l | tr -d ' ')
+expect_fail "not a terminal" "apply refuses to ask for CONFIRM without a terminal" "$rk" claude-clean apply --level all --apply --backup-dir "$(native "$backup_root")" < "$tmp/empty.txt"
+batches_after=$(ls -1 "$backup_root" | wc -l | tr -d ' ')
+[ "$batches_before" = "$batches_after" ] || fail "the refused apply still created a backup batch"
+
+echo "claude-clean end-to-end passed on $goos"
