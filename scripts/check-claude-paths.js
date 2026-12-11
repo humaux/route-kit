@@ -123,6 +123,16 @@ if (!Array.isArray(paths) || paths.length === 0) {
     if (entry.kind === "credential" && !entry.path.startsWith("Claude Code-")) {
       report("data/claude-paths.json", i, "credential path must be a Claude keychain service name");
     }
+    if (entry.kind === "browser-profile") {
+      if (typeof entry.menu_path !== "string" || entry.menu_path === "") {
+        report("data/claude-paths.json", i, "browser-profile entry needs menu_path");
+      }
+      if (entry.settings_url !== undefined && entry.settings_url !== "") {
+        if (!/^(chrome|edge|brave|about):/.test(entry.settings_url)) {
+          report("data/claude-paths.json", i, "settings_url must be a browser-internal page, got " + entry.settings_url);
+        }
+      }
+    }
     if (typeof entry.path === "string") {
       for (const p of protectedNames) {
         if (overlaps(entry.path, p)) {

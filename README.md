@@ -86,7 +86,7 @@ Three layers, all cleaned by default (`--level low|medium|high|all`):
 - Backups are deleted **7 days** after creation (`--retain-days <n>`, minimum 1). Every subcommand deletes the expired batches first; after that `restore` no longer works, and `purge-backup --apply` deletes a batch immediately.
 - Login credentials are **never backed up**, because the backup would then hold a login secret. Deleting them signs you out, so sign in again afterwards.
 - The high layer asks you to type `CONFIRM` in a terminal. Non-interactive runs need `--yes`, but `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires.
-- Browsers are manual. The program lists the installed profiles and prints the steps: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
+- Browsers are manual. The program lists the installed profiles and, for each one, prints the steps plus a direct address (`chrome://settings/content/all`, `edge://settings/content/all`, `brave://settings/content/all`, `about:preferences#privacy`) or, for Safari, the menu path: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
 - It never touches `settings.json`, `settings.local.json`, `CLAUDE.md`, `skills/`, `plugins/`, `agents/`, `hooks`, `commands/`, `projects/*/memory/`, any project directory, or the Claude Desktop application.
 - It does not change the timezone or the telemetry environment variables. Use `posture` for the timezone and the `env` block above for telemetry.
 - If Claude Code or Claude Desktop is running, `apply` refuses to start. When neither `ps` nor `lsof` can list processes it stops and explains why; only then can `--skip-process-check` continue, and it still needs `CONFIRM`.
@@ -247,7 +247,7 @@ route-kit 提供四样东西：
 - 备份在创建 **7 天**后删除（`--retain-days <n>` 可调，最小 1 天）。每个子命令都会先删掉过期批次，删掉以后就不能再 `restore`；`purge-backup --apply` 可以立刻删除。
 - 登录凭据**不备份**，因为备份里不能出现登录密钥。删掉后需要重新登录一次。
 - high 层要在终端输入 `CONFIRM`。非交互运行要加 `--yes`，但 `--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`。
-- 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，然后给出步骤——先在 claude.ai 退出登录，再在浏览器的站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
+- 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，每个都给出直达地址（`chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`、`about:preferences#privacy`），Safari 给菜单路径；步骤是先在 claude.ai 退出登录，再在站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
 - 不改 `settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks`、`commands/`、`projects/*/memory/`、任何项目目录和 Claude Desktop 应用本身。
 - 不改时区和遥测环境变量：时区用 `posture`，遥测用上面那组 `env`。
 - Claude Code 或 Claude Desktop 正在运行时会拒绝执行。`ps` 和 `lsof` 都不能用时程序报错并说明原因，这时才允许加 `--skip-process-check`，而且必须在终端输入 `CONFIRM`。
