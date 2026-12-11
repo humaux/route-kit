@@ -2,7 +2,7 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.11](https://github.com/humaux/route-kit/releases/tag/v2026.12.11) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead. Upstream data is checked daily: when a pinned upstream changes, the bump is merged and a release is published automatically, so users pinned to a tag must switch to the new tag to get the new data.
+> Status: v0.x active. Latest published release: [v2026.12.11.1](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.1) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead. Upstream data is checked daily: when a pinned upstream changes, the bump is merged and a release is published automatically, so users pinned to a tag must switch to the new tag to get the new data.
 
 ## Rule sets
 
@@ -72,8 +72,6 @@ Known side effects:
 ## Cleaning the local Claude environment
 
 `route-kit claude-clean` clears the data Claude Code and Claude Desktop wrote on this machine and keeps what you wrote or installed, which leaves them close to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only moves or deletes local data, and the official client generates new identifiers on its own.
-
-> **Do not run `--level medium` or `--level all` with `v2026.12.11`.** That release deletes the whole `projects` field of `~/.claude.json`, and `claude mcp add` keeps local-scope MCP servers there, one entry per project, so project-level MCP configuration goes with it. `--level low` is safe. The next release keeps the six MCP subkeys of every project and removes everything else in that object.
 
 Three layers, all cleaned by default (`--level low|medium|high|all`):
 
@@ -242,8 +240,6 @@ route-kit 提供四样东西：
 ### 清理 Claude 本机环境（claude-clean）
 
 `route-kit claude-clean` 清掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置，效果接近刚安装。它是隐私清理，不是用来规避封禁的：只移走或删除本地数据，新的标识由官方客户端自己生成。
-
-> **`v2026.12.11` 不要跑 `--level medium` 或 `--level all`。** 这个版本会把 `~/.claude.json` 里整个 `projects` 字段删掉，而 `claude mcp add` 默认的 local scope 就存在那里（每个项目一条），项目级 MCP 配置会一起没掉。`--level low` 不受影响。下一个版本只保留每个项目的 6 个 MCP 子键，这个对象里其他内容都删。
 
 三层，默认全部清理（`--level low|medium|high|all`）：
 
