@@ -113,10 +113,10 @@ func TestNewPlanConfirmFlag(t *testing.T) {
 		confirm  []bool
 		requires bool
 	}{
-		{name: "all marks only high steps", lvl: LevelAll, confirm: []bool{false, false, true}, requires: true},
-		{name: "low needs no confirmation", lvl: LevelLow, confirm: []bool{false}, requires: false},
-		{name: "medium needs no confirmation", lvl: LevelMedium, confirm: []bool{false}, requires: false},
-		{name: "high always requires confirmation", lvl: LevelHigh, confirm: []bool{true}, requires: true},
+		{name: "all confirms every step", lvl: LevelAll, confirm: []bool{true, true, true}, requires: true},
+		{name: "low needs confirmation too", lvl: LevelLow, confirm: []bool{true}, requires: true},
+		{name: "medium needs confirmation too", lvl: LevelMedium, confirm: []bool{true}, requires: true},
+		{name: "high needs confirmation", lvl: LevelHigh, confirm: []bool{true}, requires: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -330,7 +330,7 @@ func TestNewPlanBytes(t *testing.T) {
 	}
 }
 
-func TestNewPlanCredentialIsNotRestorable(t *testing.T) {
+func TestNewPlanCredentialIsIrreversible(t *testing.T) {
 	plan, err := NewPlan(Inventory{Entries: []Entry{
 		{Path: "Claude Code-credentials", Level: LevelHigh, Kind: KindCredential},
 	}}, LevelAll)
@@ -344,8 +344,8 @@ func TestNewPlanCredentialIsNotRestorable(t *testing.T) {
 	if step.Action != ActionDeleteCredential {
 		t.Fatalf("action = %s, want %s", step.Action, ActionDeleteCredential)
 	}
-	if step.Restorable {
-		t.Fatalf("credentials must not be restorable")
+	if !plan.Irreversible {
+		t.Fatalf("a credential plan must be marked irreversible")
 	}
 	if !step.Confirm {
 		t.Fatalf("a credential step must require the CONFIRM prompt")
@@ -390,11 +390,11 @@ func TestNewPlanPrunesAJSONObject(t *testing.T) {
 	if step.Action != ActionPruneJSONObject {
 		t.Fatalf("action = %s, want %s", step.Action, ActionPruneJSONObject)
 	}
-	if !step.Restorable {
-		t.Fatalf("pruning a JSON object must stay restorable")
+	if !plan.Irreversible {
+		t.Fatalf("every plan is irreversible now")
 	}
-	if step.Confirm {
-		t.Fatalf("a medium-layer step must not require CONFIRM")
+	if !step.Confirm {
+		t.Fatalf("a medium-layer step must require CONFIRM too")
 	}
 	if want := []string{"mcpServers", "mcpContextUris"}; !reflect.DeepEqual(step.Subfields, want) {
 		t.Fatalf("subfields = %v, want %v", step.Subfields, want)
@@ -558,7 +558,7 @@ func TestNewPlanCarriesRootAndWarnings(t *testing.T) {
 	}
 }
 
-func TestNewPlanCredentialFileIsNotRestorable(t *testing.T) {
+func TestNewPlanCredentialFileIsIrreversible(t *testing.T) {
 	plan, err := NewPlan(Inventory{Entries: []Entry{
 		{Path: "~/.claude/.credentials.json", Resolved: "/h/.claude/.credentials.json", Level: LevelHigh, Kind: KindCredentialFile},
 	}}, LevelHigh)
@@ -572,7 +572,7 @@ func TestNewPlanCredentialFileIsNotRestorable(t *testing.T) {
 	if step.Action != ActionDeleteCredential {
 		t.Fatalf("action = %s, want %s", step.Action, ActionDeleteCredential)
 	}
-	if step.Restorable {
+	if !plan.Irreversible {
 		t.Fatalf("a credential file must not be restorable")
 	}
 	if !step.Confirm {

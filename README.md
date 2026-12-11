@@ -71,29 +71,29 @@ Known side effects:
 
 ## Cleaning the local Claude environment
 
-`route-kit claude-clean` clears the data Claude Code and Claude Desktop wrote on this machine and keeps what you wrote or installed, which leaves them close to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only moves or deletes local data, and the official client generates new identifiers on its own.
+`route-kit claude-clean` deletes the data Claude Code and Claude Desktop wrote on this machine and keeps what you wrote or installed, which leaves them close to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only deletes local data, and the official client generates new identifiers on its own. **Deletion cannot be undone**, so check the plan first.
 
 Three layers, all cleaned by default (`--level low|medium|high|all`):
 
-| Layer | Contents | Restorable |
-|---|---|---|
-| low | Regenerable caches and logs (`~/.claude/cache`, `shell-snapshots`, ...) | yes |
-| medium | Session transcripts, prompt history, file history, plans, tasks, automatic project and agent memory, preferences and usage records inside `~/.claude.json` | yes |
-| high | Identity and account fields in `~/.claude.json`, keychain credentials, old client backups, Claude Desktop data including Cowork sessions and VM images | everything except the login credentials |
+| Layer | Contents |
+|---|---|
+| low | Regenerable caches and logs (`~/.claude/cache`, `shell-snapshots`, `usage.jsonl`, `child-logs`, ...) |
+| medium | Session transcripts, prompt history, file history, plans, tasks, automatic project and agent memory, preferences and usage records inside `~/.claude.json`, and the whole `~/.claude/projects` directory (including `subagents/` and `tool-results/`) |
+| high | Identity and account fields in `~/.claude.json`, keychain credentials, old client backups, remote-settings and policy caches, Claude Desktop data including Cowork sessions and VM images |
 
-- Run `plan` first: it prints the total count and size, the count and size per layer, how much of it is Cowork, and the entries it did not recognize. `--verbose` lists every step; `--json` prints machine-readable output.
-- `apply --apply` moves the targets into `os.UserConfigDir()/route-kit/claude-clean/<timestamp>/` and `restore` moves them back. `~/.claude.json` is copied first and then edited field by field, so `restore` puts the original file back byte for byte.
-- Backups are deleted **7 days** after creation (`--retain-days <n>`, minimum 1). Every subcommand deletes the expired batches first; after that `restore` no longer works, and `purge-backup --apply` deletes a batch immediately.
-- Login credentials are **never backed up**, because the backup would then hold a login secret. Deleting them signs you out, so sign in again afterwards.
-- The high layer asks you to type `CONFIRM` in a terminal. Non-interactive runs need `--yes`, but `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires.
+- Run `plan` first: it prints the total count and size, the count and size per layer, how much of it is Cowork, and the entries it did not recognize. `--verbose` lists every step; `--json` prints machine-readable output. The summary starts with a warning that the deletion cannot be undone.
+- `apply --apply` deletes the targets directly; nothing is moved to a backup or the trash, and there is no `restore`. Editing `~/.claude.json` writes a temporary file (mode `0600`) in the same directory and atomically replaces the original, so no old copy is left behind.
+- Deleting is not secure erasure: the space is simply freed and the blocks may still be recoverable. Turn on FileVault (macOS) or BitLocker (Windows) if you need the freed space to stay unreadable.
+- Every layer requires `CONFIRM` typed in a terminal, because the deletion cannot be undone. Non-interactive runs need `--yes`; `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires, and `--skip-process-check` cannot be combined with `--yes`.
+- Login credentials are deleted and you sign in again afterwards.
 - Browsers are manual. The program lists the installed profiles and, for each one, prints the steps plus a direct address (`chrome://settings/content/all`, `edge://settings/content/all`, `brave://settings/content/all`, `about:preferences#privacy`) or, for Safari, the menu path: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
 - `CLAUDE_CONFIG_DIR` or `--config-dir <dir>` changes which directory is cleaned: the `~/.claude` entries, the protected paths and `~/.claude.json` all move with it, and the flag wins over the environment variable. `plan` starts with `config dir: <path> (<source>)`. On macOS with a non-default directory the keychain entry may be named differently, so the program lists it as a manual step instead of deleting it.
 - `~/.claude.json` keeps **9 keys**: your global `mcpServers` and the migration and update markers (`migrationVersion`, `*MigrationComplete`, `fable5ToFableAliasMigrationTimestamp`, `installMethod`, `autoUpdatesProtectedForNative`, `officialMarketplaceAutoInstalled`, `officialMarketplaceAutoInstallAttempted`). Everything else is treated as written by Claude: 19 identity and account fields at the high layer (including `oauthAccount`, `anonymousId`, `extraUsage`, `metrics`), 45 preferences and usage records at the medium layer (including `theme` and `autoUpdates`), 8 regenerable caches at the low layer. A key that is not on that list is removed at the medium layer and named in the plan.
 - Inside `projects`, every project keeps only its six MCP subkeys (`mcpServers`, `enabledMcpServers`, `disabledMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers`, `mcpContextUris`). Usage records, `allowedTools` and the trust record are removed at the medium layer, and a project is dropped entirely once none of the six is left non-empty, so the plan reports how many projects kept their MCP servers and how many were dropped. `~/.claude/.claude.json`, the older copy of the same file, follows the same rules; when `CLAUDE_CONFIG_DIR` makes both point at one file it is cleaned once.
-- `projects/*/memory/` and `agent-memory/` are cleaned at the medium layer, so Claude forgets the notes it wrote about your projects. A project's own `.claude/agent-memory/` belongs to the project directory and is left alone.
+- The whole `~/.claude/projects` directory is cleaned at the medium layer, which also covers the `subagents/`, `tool-results/`, `*.jsonl.superseded-*` and `*.orphaned-*.jsonl` files that a per-file pattern missed, and it makes Claude forget the notes it wrote about your projects. A project's own `.claude/agent-memory/` belongs to the project directory and is left alone. The official client can clear a single project with `claude purge <path>`.
 - Account and organization UUIDs are assigned by the server. Removing the local copy only drops this machine's copy and the sign-in state; signing in with the same account returns the same UUIDs.
 - `settings.json` backups (`settings.json.bak*`) are only counted and named in the plan, never read or deleted: they can hold API keys.
-- `plan` also reports whether `CLAUDE_CODE_SKIP_PROMPT_HISTORY` is set (new sessions are then not written to disk, and `--resume` and `--continue` stop working) and the `cleanupPeriodDays` value from `settings.json`. It reads only that key and changes neither.
+- `plan` also reports whether `CLAUDE_CODE_SKIP_PROMPT_HISTORY` is set (new sessions are then not written to disk, and `--resume` and `--continue` stop working), the `cleanupPeriodDays` value from `settings.json`, and the `desktopSessionCleanupPeriodDays` value that controls how long Claude Desktop and Cowork keep their session records. It reads only those keys and changes neither.
 - It never touches `settings.json`, `settings.local.json`, `CLAUDE.md`, `keybindings.json`, `skills/`, `plugins/`, `agents/`, `hooks/`, `commands/`, `rules/`, `output-styles/`, `workflows/`, `themes/`, any project directory, or the Claude Desktop application.
 - It does not change the timezone or the telemetry environment variables. Use `posture` for the timezone and the `env` block above for telemetry.
 - If Claude Code or Claude Desktop is running, `apply` refuses to start. When neither `ps` nor `lsof` can list processes it stops and explains why; only then can `--skip-process-check` continue, and it still needs `CONFIRM`.
@@ -213,7 +213,7 @@ The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
-- `route-kit claude-clean <plan|apply|restore|purge-backup> [--level low|medium|high|all] [--config-dir <dir>] [--json] [--apply] [--yes] [--backup-dir <dir>] [--backup <dir>] [--retain-days <n>] [--skip-process-check] [--verbose]` resets the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
+- `route-kit claude-clean <plan|apply> [--level low|medium|high|all] [--config-dir <dir>] [--json] [--apply] [--yes] [--old-backups <dir>] [--skip-process-check] [--verbose]` deletes the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
 - `route-kit version` prints the release tag.
 
 See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries, and [ADR-0002](docs/adr/0002-client-distribution.md) for how each client family imports a single entry file.
@@ -233,35 +233,35 @@ route-kit 提供四样东西：
 1. **规则**：`private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`，按此首条命中顺序校验后发布（`ai-block` 与 `ai` 排在 `reject` 前）。
 2. **doctor**：只读体检，检查双源出口位置/时区一致性、DNS fake-ip、IPv6 接管、WebRTC STUN 泄露候选、系统定位状态与 Mihomo 控制器状态（默认脱敏为前缀）。
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
-4. **claude-clean**：清掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置（MCP、skills、plugins、hooks 等），效果接近刚安装；默认只出计划，`--apply` 才执行，移走而不是删除，7 天内可 `restore`。
+4. **claude-clean**：删掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置（MCP、skills、plugins、hooks 等），效果接近刚安装；默认只出计划，`--apply` 才执行，直接删除不备份，三层都要输入 `CONFIRM`。
 
 使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天多次发布用后缀区分（`vYYYY.MM.DD.N`），下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
 
 ### 清理 Claude 本机环境（claude-clean）
 
-`route-kit claude-clean` 清掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置，效果接近刚安装。它是隐私清理，不是用来规避封禁的：只移走或删除本地数据，新的标识由官方客户端自己生成。
+`route-kit claude-clean` 删掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置，效果接近刚安装。它是隐私清理，不是用来规避封禁的：只删除本地数据，新的标识由官方客户端自己生成。**删除不能恢复**，所以先看计划再动手。
 
 三层，默认全部清理（`--level low|medium|high|all`）：
 
-| 层 | 内容 | 能否恢复 |
-|---|---|---|
-| low | 可再生缓存和日志（`~/.claude/cache`、`shell-snapshots` 等） | 能 |
-| medium | 会话记录、输入历史、文件修改历史、计划、任务、自动记忆、`~/.claude.json` 里的偏好和使用记录 | 能 |
-| high | `~/.claude.json` 里的身份与账号字段、钥匙串登录凭据、旧备份、Claude Desktop 数据（含 Cowork 会话和虚拟机镜像） | 除登录凭据外都能 |
+| 层 | 内容 |
+|---|---|
+| low | 可再生缓存和日志（`~/.claude/cache`、`shell-snapshots`、`usage.jsonl`、`child-logs` 等） |
+| medium | 会话记录、输入历史、文件修改历史、计划、任务、自动记忆、`~/.claude.json` 里的偏好和使用记录，以及整个 `~/.claude/projects` 目录（含 `subagents/`、`tool-results/`） |
+| high | `~/.claude.json` 里的身份与账号字段、钥匙串登录凭据、旧备份、remote-settings 和 policy 缓存、Claude Desktop 数据（含 Cowork 会话和虚拟机镜像） |
 
-- 先跑 `plan`：输出总条数和总大小、每层的条数和大小、Cowork 占多少、有哪些条目没被识别。加 `--verbose` 逐条列出，加 `--json` 输出机器可读结果。
-- `apply --apply` 把内容移进 `os.UserConfigDir()/route-kit/claude-clean/<时间戳>/`，`restore` 原样移回。`~/.claude.json` 先复制再按字段改写，`restore` 能把原文件一字不差地放回去。
-- 备份在创建 **7 天**后删除（`--retain-days <n>` 可调，最小 1 天）。每个子命令都会先删掉过期批次，删掉以后就不能再 `restore`；`purge-backup --apply` 可以立刻删除。
-- 登录凭据**不备份**，因为备份里不能出现登录密钥。删掉后需要重新登录一次。
-- high 层要在终端输入 `CONFIRM`。非交互运行要加 `--yes`，但 `--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`。
+- 先跑 `plan`：输出总条数和总大小、每层的条数和大小、Cowork 占多少、有哪些条目没被识别。加 `--verbose` 逐条列出，加 `--json` 输出机器可读结果。汇总第一行会提醒“本次删除不可恢复”。
+- `apply --apply` 直接把目标删掉，不放进备份目录，也不进废纸篓，没有 `restore`。改 `~/.claude.json` 时在同一目录写临时文件（`0600`），再原子替换原文件，不留旧版本。
+- 删除只是从文件系统移除，不等于安全擦除，被释放的块可能还能被恢复。需要保证释放的空间读不回来就开 FileVault（macOS）或 BitLocker（Windows）。
+- 因为删了不能恢复，low、medium、high 三层都要在终端输入 `CONFIRM`。非交互运行要加 `--yes`；`--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`，`--skip-process-check` 也不能和 `--yes` 一起用。
+- 登录凭据直接删掉，删完重新登录一次。
 - 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，每个都给出直达地址（`chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`、`about:preferences#privacy`），Safari 给菜单路径；步骤是先在 claude.ai 退出登录，再在站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
 - `CLAUDE_CONFIG_DIR` 或 `--config-dir <dir>` 可以换一个要清理的目录：`~/.claude` 下的条目、保护路径和 `~/.claude.json` 都跟着换根（设了 `CLAUDE_CONFIG_DIR` 后 `.claude.json` 也在该目录下，见官方文档 `claude-directory`），参数优先于环境变量。`plan` 第一行是 `config dir: <路径>（来源）`。macOS 上换了非默认目录时，钥匙串条目名可能不同，程序只把它列为手动步骤，不删。
 - `~/.claude.json` 只保留 **9 个键**：你自己的全局 `mcpServers`，以及迁移和更新标记（`migrationVersion`、各 `*MigrationComplete`、`fable5ToFableAliasMigrationTimestamp`、`installMethod`、`autoUpdatesProtectedForNative`、`officialMarketplaceAutoInstalled`、`officialMarketplaceAutoInstallAttempted`）。其余都按“Claude 写的”处理：high 层 19 个身份与账号字段（含 `oauthAccount`、`anonymousId`、`extraUsage`、`metrics`），medium 层 45 个偏好与使用记录（含 `theme`、`autoUpdates`），low 层 8 个可重新生成的缓存。不在清单里的键按 medium 层删除，并在计划里列出键名。
 - `projects` 里每个项目只保留 6 个 MCP 子键（`mcpServers`、`enabledMcpServers`、`disabledMcpServers`、`enabledMcpjsonServers`、`disabledMcpjsonServers`、`mcpContextUris`）。使用记录、`allowedTools` 和信任记录在 medium 层删除；6 个 MCP 子键都不存在或都为空时，整个项目条目删掉，所以计划里会写保留了几个项目的 MCP 配置、整条删了几个。`~/.claude/.claude.json` 是同一个文件的旧副本，按同一套规则处理；被 `CLAUDE_CONFIG_DIR` 指到同一个文件时只清理一次。
-- `projects/*/memory/` 和 `agent-memory/` 在 medium 层清理，清理后 Claude 会忘掉之前记下的项目笔记。项目目录里的 `.claude/agent-memory/` 属于项目目录，不动。
+- 整个 `~/.claude/projects` 目录在 medium 层清理，这样 `subagents/`、`tool-results/`、`*.jsonl.superseded-*`、`*.orphaned-*.jsonl` 这些以前按文件模式漏掉的内容也能覆盖到，清理后 Claude 会忘掉之前记下的项目笔记。项目目录里的 `.claude/agent-memory/` 属于项目目录，不动。官方客户端可以只清单个项目：`claude purge <项目路径>`。
 - 账号 UUID、组织 UUID 由服务端分配。清掉本地副本只是删掉本机的这份和登录状态；用同一账号重新登录，还是同一个 UUID。
 - `settings.json` 的备份文件（`settings.json.bak*`）只在计划里统计数量、列出文件名，不读也不删：里面可能有 API key。
-- `plan` 还会提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否设了（设了以后新会话不写到磁盘，`--resume` 和 `--continue` 也用不了），以及 `settings.json` 里 `cleanupPeriodDays` 的值。只读这一个键，两项都不改。
+- `plan` 还会提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否设了（设了以后新会话不写到磁盘，`--resume` 和 `--continue` 也用不了），`settings.json` 里 `cleanupPeriodDays` 的值，以及 `desktopSessionCleanupPeriodDays`（控制 Claude Desktop 和 Cowork 保留会话记录的时长）。只读这几个键，都不改。
 - 不改 `settings.json`、`settings.local.json`、`CLAUDE.md`、`keybindings.json`、`skills/`、`plugins/`、`agents/`、`hooks`、`commands/`、`rules/`、`output-styles/`、`workflows/`、`themes/`、任何项目目录和 Claude Desktop 应用本身。
 - 不改时区和遥测环境变量：时区用 `posture`，遥测用上面那组 `env`。
 - Claude Code 或 Claude Desktop 正在运行时会拒绝执行。`ps` 和 `lsof` 都不能用时程序报错并说明原因，这时才允许加 `--skip-process-check`，而且必须在终端输入 `CONFIRM`。

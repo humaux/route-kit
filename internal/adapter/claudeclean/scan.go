@@ -7,25 +7,30 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
 	"github.com/humaux/route-kit/internal/port"
 )
 
 type Scanner struct {
-	Home        string
-	ConfigDir   string
-	RootSource  claudeclean.RootSource
-	GOOS        string
-	Data        Data
-	Credentials port.CredentialStore
+	Home              string
+	ConfigDir         string
+	RootSource        claudeclean.RootSource
+	GOOS              string
+	Data              Data
+	Credentials       port.CredentialStore
+	LegacyBackupRoots []string
 }
 
 const (
 	configTemplate  = "~/.claude"
 	jsonTemplate    = "~/.claude.json"
 	jsonOldTemplate = "~/.claude/.claude.json"
+	tokenUID        = "{uid}"
+	tokenScratch    = "{scratch}"
 )
 
 func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
@@ -60,6 +65,9 @@ func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 		if err := s.collectUnknownKeys(target, &inv); err != nil {
 			return inv, err
 		}
+	}
+	if err := s.collectLegacyBackups(&inv); err != nil {
+		return inv, err
 	}
 	inv.Warnings = append(inv.Warnings, s.settingsBackupWarnings()...)
 	return inv, nil
@@ -112,7 +120,7 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 		})
 		return nil
 	case claudeclean.KindCredentialFile:
-		abs := s.expand(e.Path)
+		abs := s.expandEntry(e)
 		if _, err := os.Lstat(abs); err != nil {
 			if os.IsNotExist(err) {
 				return nil
@@ -131,7 +139,7 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 	case claudeclean.KindJSONField, claudeclean.KindJSONSubfield:
 		return s.collectJSON(e, level, kind, inv)
 	case claudeclean.KindFileGlob:
-		matches, err := filepath.Glob(s.expand(e.Path))
+		matches, err := filepath.Glob(s.expandEntry(e))
 		if err != nil {
 			return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
 		}
@@ -160,7 +168,7 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 }
 
 func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudeclean.Kind, inv *claudeclean.Inventory) error {
-	abs := s.expand(e.Path)
+	abs := s.expandEntry(e)
 	st, err := os.Lstat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -306,6 +314,52 @@ func (s *Scanner) collectUnknownKeys(target string, inv *claudeclean.Inventory) 
 		Level:   claudeclean.LevelMedium,
 		NewKeys: unknown,
 	})
+	return nil
+}
+
+const legacyBatchLayout = "20060102T150405Z"
+
+func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
+	seen := make(map[string]struct{})
+	for _, root := range s.LegacyBackupRoots {
+		if root == "" {
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fmt.Errorf("claudeclean: %s: %w", root, err)
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+		for _, ent := range entries {
+			if !ent.IsDir() {
+				continue
+			}
+			if _, err := time.Parse(legacyBatchLayout, ent.Name()); err != nil {
+				continue
+			}
+			dir := filepath.Join(root, ent.Name())
+			if _, ok := seen[dir]; ok {
+				continue
+			}
+			seen[dir] = struct{}{}
+			total, cowork, err := walkSize(dir)
+			if err != nil {
+				return fmt.Errorf("claudeclean: %s: %w", dir, err)
+			}
+			inv.Entries = append(inv.Entries, claudeclean.Entry{
+				Path:         s.template(dir),
+				Resolved:     dir,
+				Level:        claudeclean.LevelHigh,
+				Kind:         claudeclean.KindDir,
+				Bytes:        total,
+				CoworkBytes:  cowork,
+				LegacyBackup: true,
+			})
+		}
+	}
 	return nil
 }
 
@@ -574,7 +628,7 @@ func (s *Scanner) expand(path string) string {
 		return s.configDir()
 	}
 	if strings.HasPrefix(path, configTemplate+"/") {
-		return filepath.Join(s.configDir(), path[len(configTemplate)+1:])
+		return s.resolveTokens(filepath.Join(s.configDir(), path[len(configTemplate)+1:]))
 	}
 	if path == jsonTemplate {
 		if s.alternateDir() {
@@ -583,9 +637,63 @@ func (s *Scanner) expand(path string) string {
 		return filepath.Join(s.Home, ".claude.json")
 	}
 	if strings.HasPrefix(path, "~/") {
-		return filepath.Join(s.Home, path[2:])
+		return s.resolveTokens(filepath.Join(s.Home, path[2:]))
+	}
+	return s.resolveTokens(path)
+}
+
+func (s *Scanner) expandEntry(e PathEntry) string {
+	if e.Root != "home" {
+		return s.expand(e.Path)
+	}
+	path := e.Path
+	if path == configTemplate {
+		return filepath.Join(s.Home, ".claude")
+	}
+	if strings.HasPrefix(path, configTemplate+"/") {
+		return s.resolveTokens(filepath.Join(s.Home, ".claude", path[len(configTemplate)+1:]))
+	}
+	if strings.HasPrefix(path, "~/") {
+		return s.resolveTokens(filepath.Join(s.Home, path[2:]))
+	}
+	return s.resolveTokens(path)
+}
+
+func (s *Scanner) resolveTokens(path string) string {
+	if !strings.Contains(path, "{") {
+		return path
+	}
+	if strings.Contains(path, tokenScratch) {
+		path = strings.ReplaceAll(path, tokenScratch, s.scratchDir())
+	}
+	if strings.Contains(path, tokenUID) {
+		path = strings.ReplaceAll(path, tokenUID, strconv.Itoa(currentUID()))
 	}
 	return path
+}
+
+func (s *Scanner) scratchDir() string {
+	base := ""
+	if dir := os.Getenv("CLAUDE_CODE_TMPDIR"); dir != "" {
+		base = dir
+	} else if dir := os.Getenv("TMPDIR"); dir != "" {
+		base = dir
+	}
+	if base != "" {
+		switch s.GOOS {
+		case "windows":
+			return filepath.Join(base, "claude")
+		default:
+			return filepath.Join(base, "claude-"+strconv.Itoa(currentUID()))
+		}
+	}
+	switch s.GOOS {
+	case "darwin":
+		return filepath.Join("/private/tmp", "claude-"+strconv.Itoa(currentUID()))
+	case "linux":
+		return filepath.Join("/tmp", "claude-"+strconv.Itoa(currentUID()))
+	}
+	return filepath.Join(os.TempDir(), "claude")
 }
 
 func (s *Scanner) template(path string) string {

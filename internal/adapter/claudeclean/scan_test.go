@@ -677,13 +677,14 @@ func TestScanListsTheLegacyFileOnceUnderAnAlternateRoot(t *testing.T) {
 	}
 }
 
-func TestScanMovesProjectMemoryToTheMediumLayer(t *testing.T) {
+func TestScanCollectsTheWholeProjectsDir(t *testing.T) {
 	home := t.TempDir()
-	writeFile(t, filepath.Join(home, ".claude/projects/demo/memory/note.md"), 10)
+	writeFile(t, filepath.Join(home, ".claude/projects/demo/session/subagents/agent.jsonl"), 10)
+	writeFile(t, filepath.Join(home, ".claude/projects/demo/session/tool-results/out.txt"), 10)
 	writeFile(t, filepath.Join(home, ".claude/agent-memory/agent.md"), 10)
 	data := Data{
 		Paths: []PathEntry{
-			{Platform: "all", Layer: "medium", Kind: "file-glob", Path: "~/.claude/projects/*/memory"},
+			{Platform: "all", Layer: "medium", Kind: "dir", Path: "~/.claude/projects"},
 			{Platform: "all", Layer: "medium", Kind: "dir", Path: "~/.claude/agent-memory"},
 		},
 		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
@@ -698,11 +699,98 @@ func TestScanMovesProjectMemoryToTheMediumLayer(t *testing.T) {
 	for _, e := range inv.Entries {
 		paths = append(paths, e.Path)
 	}
-	want := []string{"~/.claude/projects/demo/memory", "~/.claude/agent-memory"}
+	want := []string{"~/.claude/projects", "~/.claude/agent-memory"}
 	if !reflect.DeepEqual(paths, want) {
 		t.Fatalf("paths = %v, want %v", paths, want)
 	}
 	if len(inv.Unrecognized) != 0 {
 		t.Fatalf("unrecognized = %v", inv.Unrecognized)
+	}
+}
+
+func TestScanExpandsTheScratchToken(t *testing.T) {
+	home := t.TempDir()
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "medium", Kind: "dir", Path: "{scratch}"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
+	scratch := scanner.scratchDir()
+	writeFile(t, filepath.Join(scratch, "session", "image.png"), 10)
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %+v, want the scratchpad dir", inv.Entries)
+	}
+	if inv.Entries[0].Resolved != scratch {
+		t.Fatalf("resolved = %q, want %q", inv.Entries[0].Resolved, scratch)
+	}
+}
+
+func TestScanKeepsChildLogsUnderHomeWhenConfigDirChanges(t *testing.T) {
+	home := t.TempDir()
+	alt := filepath.Join(home, ".claude-alt")
+	writeFile(t, filepath.Join(home, ".claude/child-logs/session.log"), 10)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/child-logs", Root: "home"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, ConfigDir: alt, RootSource: claudeclean.RootFlag, GOOS: "linux", Data: data}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %+v, want child-logs under home", inv.Entries)
+	}
+	want := filepath.Join(home, ".claude", "child-logs")
+	if inv.Entries[0].Resolved != want {
+		t.Fatalf("resolved = %q, want %q (child-logs stays under ~/.claude even with --config-dir)", inv.Entries[0].Resolved, want)
+	}
+}
+
+func TestScanCollectsLegacyBackupBatches(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "route-kit-backups")
+	batch := filepath.Join(root, "20261211T194812Z")
+	writeFile(t, filepath.Join(batch, "manifest.json"), 10)
+	writeFile(t, filepath.Join(batch, "0001-.claude.json"), 20)
+	writeFile(t, filepath.Join(root, "not-a-batch"), 10)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data, LegacyBackupRoots: []string{root}}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	var legacy []string
+	for _, e := range inv.Entries {
+		if e.LegacyBackup {
+			legacy = append(legacy, e.Resolved)
+		}
+	}
+	if len(legacy) != 1 {
+		t.Fatalf("legacy batches = %v, want exactly one", legacy)
+	}
+	if legacy[0] != batch {
+		t.Fatalf("legacy batch = %q, want %q", legacy[0], batch)
+	}
+	for _, e := range inv.Entries {
+		if e.LegacyBackup && e.Level != claudeclean.LevelHigh {
+			t.Fatalf("legacy batch %q has level %s, want high", e.Path, e.Level)
+		}
 	}
 }
