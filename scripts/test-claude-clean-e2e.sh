@@ -390,8 +390,8 @@ for (const item of res.done) {
 ok("apply cleaned the alternate config dir");
 JS
 
-[ ! -e "$alt_dir/cache" ] || fail "the alternate cache survived"
 [ ! -e "$alt_dir/projects/alt/session.jsonl" ] || fail "the alternate transcript survived"
+[ -e "$alt_dir/cache/blob.bin" ] || fail "a medium-layer apply removed the low-layer alt cache"
 [ -e "$alt_dir/projects/alt/memory/MEMORY.md" ] || fail "the alternate project memory was removed"
 [ -e "$alt_dir/skills/demo/SKILL.md" ] || fail "the alternate skills directory was removed"
 [ -e "$alt_dir/transcripts/old.txt" ] || fail "an unrecognized entry in the alternate dir was removed"
