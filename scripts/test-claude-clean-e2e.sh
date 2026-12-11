@@ -332,13 +332,10 @@ go build -trimpath -o "$bin_dir/claude$suffix" ./e2e-claude-fake
 "$bin_dir/claude$suffix" < "$fake_home/.claude/telemetry/events.log" > /dev/null 2> "$tmp/fake.err" &
 fake_pid=$!
 sleep 2
-if [ "$goos" != "windows" ]; then
-  echo "process check inputs: ps -p $fake_pid says $(ps -p "$fake_pid" -o comm= 2>/dev/null || echo missing)"
-  echo "process check inputs: ps sees $(ps -axo comm= | grep -ci claude || true) claude-like process(es)"
-fi
 if [ -s "$tmp/fake.err" ]; then
-  echo "fake process stderr: $(cat "$tmp/fake.err")"
+  fail "the simulated Claude process did not start: $(cat "$tmp/fake.err")"
 fi
+echo "simulated a running Claude as $bin_dir/claude$suffix"
 expect_fail "Claude is running" "apply refuses to run while Claude is running" "$rk" claude-clean apply --level low --apply --yes --backup-dir "$(native "$backup_root")"
 stop_fake
 
