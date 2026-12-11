@@ -197,9 +197,24 @@ if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry s
 if (goos === "darwin") {
   if (!Array.isArray(plan.browsers) || plan.browsers.length === 0) fail("darwin plan has no browsers");
   if (!Array.isArray(plan.guided) || plan.guided.length === 0) fail("darwin plan has no guided steps");
+  const address = {
+    Chrome: "chrome://settings/content/all",
+    Edge: "edge://settings/content/all",
+    Brave: "brave://settings/content/all",
+    Chromium: "chrome://settings/content/all",
+    Firefox: "about:preferences#privacy",
+    Safari: ""
+  };
+  const seen = new Set();
   for (const g of plan.guided) {
     if (!Array.isArray(g.domains) || !g.domains.includes("claude.ai")) fail("guided step for " + g.browser + " lists no domains");
+    if (typeof g.menu_path !== "string" || g.menu_path === "") fail("guided step for " + g.browser + " has no menu path");
+    if (!(g.browser in address)) fail("guided step for an unexpected browser " + g.browser);
+    if (g.settings_url !== address[g.browser]) fail("guided step for " + g.browser + " points at " + JSON.stringify(g.settings_url));
+    seen.add(g.browser);
   }
+  if (!seen.has("Chrome") || !seen.has("Safari")) fail("the e2e created Chrome and Safari profiles, so both must have a guided step");
+  ok("every guided step carries a settings address and a menu path");
   if (!(plan.cowork_bytes > 0)) fail("darwin plan does not report the Cowork part");
 } else {
   if (!Array.isArray(plan.browsers) || plan.browsers.length !== 0) fail("browser profiles are darwin-only, so " + goos + " must report none");
@@ -208,6 +223,13 @@ if (goos === "darwin") {
 }
 ok("plan lists all three layers, the unrecognized entry and the browser guidance");
 JS
+
+if [ "$goos" = "darwin" ]; then
+  "$rk" claude-clean plan --level high > "$tmp/plan.txt"
+  grep -q "address: chrome://settings/content/all" "$tmp/plan.txt" || fail "the text plan does not print the Chrome settings address"
+  grep -q "menu: Safari > Settings" "$tmp/plan.txt" || fail "the text plan does not print the Safari menu path"
+  ok "the text plan prints the settings address and the menu path"
+fi
 
 "$rk" claude-clean apply --level medium --apply --yes --backup-dir "$(native "$backup_root")" --json > "$tmp/apply-medium.json"
 

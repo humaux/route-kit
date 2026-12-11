@@ -367,11 +367,12 @@ func printClaudePlan(plan claudeclean.Plan, purged []string, telemetry map[strin
 			fmt.Printf("  %s: %d profile(s) under %s\n", b.Browser, len(b.Profiles), b.DataPath)
 		}
 		for _, g := range plan.Guided {
-			fmt.Printf("  - %s %s: sign out at claude.ai, then clear %s, then remove the Claude in Chrome extension\n",
-				g.Browser, g.Profile, strings.Join(g.Domains, ", "))
+			printGuided(g)
 		}
 		if len(plan.Guided) == 0 {
 			fmt.Println("  no profile found, so there is nothing to clear by hand")
+		} else {
+			fmt.Println("  remove the Claude in Chrome extension if it is installed")
 		}
 		fmt.Println("  do not clear google.com or apple.com: that would sign you out of every Google or Apple service")
 	}
@@ -423,6 +424,16 @@ func printClaudeSummary(plan claudeclean.Plan) {
 	fmt.Printf("  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
 }
 
+func printGuided(g claudeclean.GuidedStep) {
+	fmt.Printf("  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
+	if g.SettingsURL != "" {
+		fmt.Printf("    address: %s\n", g.SettingsURL)
+	}
+	if g.MenuPath != "" {
+		fmt.Printf("    menu: %s\n", g.MenuPath)
+	}
+}
+
 func stepTarget(step claudeclean.Step) string {
 	if step.Field != "" {
 		return step.Path + " → " + step.Field
@@ -468,7 +479,7 @@ func printClaudeApply(result app.ClaudeApplyResult) {
 	if len(result.Plan.Guided) > 0 {
 		fmt.Println("still to do by hand (the program did not touch any browser):")
 		for _, g := range result.Plan.Guided {
-			fmt.Printf("  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
+			printGuided(g)
 		}
 	}
 	for _, step := range result.Plan.Steps {

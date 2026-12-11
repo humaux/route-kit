@@ -68,7 +68,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - **不碰第三方登录用的域名**：`google.com`、`accounts.google.com`、`apple.com`、`appleid.apple.com` 等。如果用户是用 Google 或 Apple 账号登录 Claude 的，清掉这些会让该账号的所有服务都退出登录。plan 里要写明这一点。
 - **给出的步骤**（每个浏览器、每个 profile 各一份）：
   1. 先在 claude.ai 页面上手动退出登录，这样服务端的会话也会失效。
-  2. 打开浏览器的站点数据设置（Chromium 类给直达地址，例如 `chrome://settings/content/all?searchSubpage=claude.ai`；Firefox、Safari 给菜单路径），逐个搜索上面的 Claude 域名并删除。
+  2. 打开浏览器的站点数据设置（Chromium 类给直达地址，如 `chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`；Firefox 给 `about:preferences#privacy`，Safari 只有菜单路径，实际值以 `data/claude-paths.json` 为准），逐个搜索上面的 Claude 域名并删除。
   3. 如果装了 Claude in Chrome 扩展，到扩展管理页移除它（扩展会随之删除自己的数据）。
   4. 每个浏览器的直达地址和菜单路径，实施时都要按该浏览器官方帮助文档核实，并在数据文件里注明来源和核对日期。
 - **什么时候显示**：`plan` 里单独作为一节“浏览器（需手动）”；`apply` 结束时再打印一次，标注为“未完成，需手动”。程序**不会**在这一部分显示“已清理”。
@@ -163,7 +163,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 
 `.github/workflows/ci.yml` 的 `test` 任务在 Ubuntu、macOS、Windows 上各跑一次 `scripts/test-claude-clean-e2e.sh`。临时 `HOME`（Windows 上是 `USERPROFILE`）里造一套假的 `~/.claude`、`~/.claude.json`，macOS 上再加 Claude Desktop 数据和浏览器 profile 目录，依次验证：
 
-1. `plan --json` 列出全部三层、未识别条目和浏览器引导（浏览器数据只有 macOS 的路径，另外两个平台校验输出为空列表）。
+1. `plan --json` 列出全部三层、未识别条目和浏览器引导；每个引导步骤都带 `settings_url`（Safari 为空）和 `menu_path`，逐条按官方帮助文档核对过，来源和日期写在 `data/claude-paths.json` 的 `source` 里（浏览器数据只有 macOS 的路径，另外两个平台校验输出为空列表）。
 2. `apply --apply --yes` 后目标全部进了备份批次，manifest 记下 `process_check`，保护路径逐字节未变。
 3. `restore` 后整个目录树逐文件一致（SHA-256 比对）。
 4. 把备份时间改到 8 天前：`restore` 报错并说明超过保留期，随后任意子命令先删掉这个批次。
