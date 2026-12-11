@@ -180,6 +180,7 @@ type ClaudeMover interface {
 
 type ClaudeJSONEditor interface {
 	Copy(path, dst string) error
+	Restore(src, dst string) error
 	RemoveFields(path string, fields []string) error
 }
 

@@ -186,6 +186,10 @@ func runClaudeRestore(args []string) {
 	defer cancel()
 	result, err := app.ClaudeRestore(ctx, ports, dir, time.Now())
 	if err != nil {
+		if len(result.Restored) > 0 {
+			fmt.Fprintf(os.Stderr, "claude-clean restore: restored %d item(s) before the error; the batch is still at %s\n",
+				len(result.Restored), result.BatchDir)
+		}
 		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
 		os.Exit(1)
 	}
@@ -426,6 +430,13 @@ func stepTarget(step claudeclean.Step) string {
 	return step.Path
 }
 
+func itemTarget(item port.ClaudeBackupItem) string {
+	if item.Field != "" {
+		return item.Path + " → " + item.Field
+	}
+	return item.Path
+}
+
 func stepNote(step claudeclean.Step) string {
 	note := "restorable"
 	if !step.Restorable {
@@ -446,11 +457,11 @@ func printClaudeApply(result app.ClaudeApplyResult) {
 	} else {
 		fmt.Printf("claude-clean: moved %d item(s) into %s\n", len(result.Done), result.BatchDir)
 		for _, item := range result.Done {
-			target := item.Path
-			if item.Field != "" {
-				target = item.Path + " → " + item.Field
+			if item.Backup == "" {
+				fmt.Printf("  %s deleted, not backed up (sign in again)\n", itemTarget(item))
+				continue
 			}
-			fmt.Printf("  %s -> %s\n", target, item.Backup)
+			fmt.Printf("  %s -> %s\n", itemTarget(item), item.Backup)
 		}
 		fmt.Printf("backups are deleted after %d days; restore works until then\n", result.RetainDays)
 	}
