@@ -23,8 +23,9 @@ type Scanner struct {
 }
 
 const (
-	configTemplate = "~/.claude"
-	jsonTemplate   = "~/.claude.json"
+	configTemplate  = "~/.claude"
+	jsonTemplate    = "~/.claude.json"
+	jsonOldTemplate = "~/.claude/.claude.json"
 )
 
 func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
@@ -55,6 +56,11 @@ func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 	}
 
 	inv.Unrecognized = s.unrecognized(inv.Protected)
+	for _, target := range s.jsonTargets() {
+		if err := s.collectUnknownKeys(target, &inv); err != nil {
+			return inv, err
+		}
+	}
 	inv.Warnings = append(inv.Warnings, s.settingsBackupWarnings()...)
 	return inv, nil
 }
@@ -72,6 +78,9 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 		if ok {
 			inv.Browsers = append(inv.Browsers, target)
 		}
+		return nil
+	}
+	if kind == claudeclean.KindJSONKeep {
 		return nil
 	}
 	level, err := claudeclean.ParseLevel(e.Layer)
@@ -117,26 +126,10 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 			Kind:     kind,
 		})
 		return nil
-	case claudeclean.KindJSONField:
-		abs := s.expand(e.Path)
-		present, err := jsonFieldPresent(abs, e.Field)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
-		}
-		if !present {
-			return nil
-		}
-		inv.Entries = append(inv.Entries, claudeclean.Entry{
-			Path:     s.template(abs),
-			Resolved: abs,
-			Level:    level,
-			Kind:     kind,
-			Field:    e.Field,
-		})
+	case claudeclean.KindJSONKeep:
 		return nil
+	case claudeclean.KindJSONField, claudeclean.KindJSONSubfield:
+		return s.collectJSON(e, level, kind, inv)
 	case claudeclean.KindFileGlob:
 		matches, err := filepath.Glob(s.expand(e.Path))
 		if err != nil {
@@ -188,6 +181,218 @@ func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudec
 		CoworkBytes: cowork,
 	})
 	return nil
+}
+
+func (s *Scanner) jsonTargets() []string {
+	config := s.expand(jsonTemplate)
+	old := s.expand(jsonOldTemplate)
+	if filepath.Clean(config) == filepath.Clean(old) {
+		return []string{config}
+	}
+	return []string{config, old}
+}
+
+func (s *Scanner) targetsFor(path string) []string {
+	if path == jsonTemplate {
+		return s.jsonTargets()
+	}
+	return []string{s.expand(path)}
+}
+
+func (s *Scanner) collectJSON(e PathEntry, level claudeclean.Level, kind claudeclean.Kind, inv *claudeclean.Inventory) error {
+	for _, target := range s.targetsFor(e.Path) {
+		var err error
+		if kind == claudeclean.KindJSONSubfield {
+			err = s.collectJSONSubfield(e, level, target, inv)
+		} else {
+			err = s.collectJSONField(e, level, target, inv)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Scanner) collectJSONField(e PathEntry, level claudeclean.Level, target string, inv *claudeclean.Inventory) error {
+	present, err := jsonFieldPresent(target, e.Field)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("claudeclean: %s: %w", target, err)
+	}
+	if !present {
+		return nil
+	}
+	inv.Entries = append(inv.Entries, claudeclean.Entry{
+		Path:     s.template(target),
+		Resolved: target,
+		Level:    level,
+		Kind:     claudeclean.KindJSONField,
+		Field:    e.Field,
+	})
+	return nil
+}
+
+func (s *Scanner) collectJSONSubfield(e PathEntry, level claudeclean.Level, target string, inv *claudeclean.Inventory) error {
+	stats, err := scanSubfields(target, e.Field, e.KeepSubfields, e.KnownSubfields)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("claudeclean: %s: %w", target, err)
+	}
+	if !stats.present || !stats.changed {
+		return nil
+	}
+	inv.Entries = append(inv.Entries, claudeclean.Entry{
+		Path:      s.template(target),
+		Resolved:  target,
+		Level:     level,
+		Kind:      claudeclean.KindJSONSubfield,
+		Field:     e.Field,
+		Subfields: append([]string(nil), e.KeepSubfields...),
+	})
+	inv.JSONReports = append(inv.JSONReports, claudeclean.JSONReport{
+		Path:    s.template(target),
+		Field:   e.Field,
+		Level:   level,
+		Kept:    stats.kept,
+		Removed: stats.removed,
+		NewKeys: stats.newKeys,
+	})
+	return nil
+}
+
+func (s *Scanner) collectUnknownKeys(target string, inv *claudeclean.Inventory) error {
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("claudeclean: %s: %w", target, err)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("claudeclean: %s: %w", target, err)
+	}
+	known := s.knownJSONKeys()
+	if len(known) == 0 {
+		return nil
+	}
+	var unknown []string
+	for key := range obj {
+		if _, ok := known[key]; ok {
+			continue
+		}
+		unknown = append(unknown, key)
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	for _, key := range unknown {
+		inv.Entries = append(inv.Entries, claudeclean.Entry{
+			Path:     s.template(target),
+			Resolved: target,
+			Level:    claudeclean.LevelMedium,
+			Kind:     claudeclean.KindJSONField,
+			Field:    key,
+		})
+	}
+	inv.JSONReports = append(inv.JSONReports, claudeclean.JSONReport{
+		Path:    s.template(target),
+		Level:   claudeclean.LevelMedium,
+		NewKeys: unknown,
+	})
+	return nil
+}
+
+func (s *Scanner) knownJSONKeys() map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, e := range s.Data.Paths {
+		if e.Platform != "all" && e.Platform != s.GOOS {
+			continue
+		}
+		if e.Path != jsonTemplate || e.Field == "" {
+			continue
+		}
+		switch e.Kind {
+		case "json-field", "json-subfield", "json-keep":
+			out[e.Field] = struct{}{}
+		}
+	}
+	return out
+}
+
+type subfieldScan struct {
+	present bool
+	kept    int
+	removed int
+	changed bool
+	newKeys []string
+}
+
+func scanSubfields(path, field string, keep, known []string) (subfieldScan, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return subfieldScan{}, err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return subfieldScan{}, err
+	}
+	parent, ok := obj[field]
+	if !ok {
+		return subfieldScan{}, nil
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(parent, &entries); err != nil {
+		return subfieldScan{}, fmt.Errorf("%s is not a JSON object: %w", field, err)
+	}
+	keepSet := make(map[string]struct{}, len(keep))
+	for _, k := range keep {
+		keepSet[k] = struct{}{}
+	}
+	knownSet := make(map[string]struct{}, len(known))
+	for _, k := range known {
+		knownSet[k] = struct{}{}
+	}
+	out := subfieldScan{present: true}
+	fresh := make(map[string]struct{})
+	for _, entry := range entries {
+		var sub map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &sub); err != nil {
+			out.removed++
+			out.changed = true
+			continue
+		}
+		survives := false
+		for k, v := range sub {
+			if _, ok := keepSet[k]; ok {
+				if !emptyJSONValue(v) {
+					survives = true
+				}
+				continue
+			}
+			out.changed = true
+			if _, ok := knownSet[k]; !ok {
+				fresh[k] = struct{}{}
+			}
+		}
+		if survives {
+			out.kept++
+		} else {
+			out.removed++
+			out.changed = true
+		}
+	}
+	for k := range fresh {
+		out.newKeys = append(out.newKeys, k)
+	}
+	sort.Strings(out.newKeys)
+	return out, nil
 }
 
 func (s *Scanner) browser(e PathEntry) (claudeclean.BrowserTarget, bool, error) {
@@ -297,6 +502,7 @@ func (s *Scanner) unrecognized(protected []string) []string {
 		}
 		known[filepath.Clean(s.expand(prefix))] = struct{}{}
 	}
+	known[filepath.Clean(s.expand(jsonOldTemplate))] = struct{}{}
 	guards := make([]string, 0, len(protected))
 	for _, p := range protected {
 		guards = append(guards, filepath.Clean(s.expand(p)))

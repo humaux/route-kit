@@ -7,13 +7,23 @@ import (
 )
 
 type Entry struct {
-	Path        string `json:"path"`
-	Resolved    string `json:"resolved"`
-	Level       Level  `json:"level"`
-	Kind        Kind   `json:"kind"`
-	Field       string `json:"field,omitempty"`
-	Bytes       int64  `json:"bytes"`
-	CoworkBytes int64  `json:"cowork_bytes"`
+	Path        string   `json:"path"`
+	Resolved    string   `json:"resolved"`
+	Level       Level    `json:"level"`
+	Kind        Kind     `json:"kind"`
+	Field       string   `json:"field,omitempty"`
+	Subfields   []string `json:"subfields,omitempty"`
+	Bytes       int64    `json:"bytes"`
+	CoworkBytes int64    `json:"cowork_bytes"`
+}
+
+type JSONReport struct {
+	Path    string   `json:"path"`
+	Field   string   `json:"field,omitempty"`
+	Level   Level    `json:"level"`
+	Kept    int      `json:"kept"`
+	Removed int      `json:"removed"`
+	NewKeys []string `json:"new_keys"`
 }
 
 type BrowserTarget struct {
@@ -36,20 +46,22 @@ type Inventory struct {
 	Browsers     []BrowserTarget `json:"browsers"`
 	Domains      []string        `json:"domains"`
 	Unrecognized []string        `json:"unrecognized"`
+	JSONReports  []JSONReport    `json:"json_reports"`
 	Warnings     []string        `json:"warnings"`
 }
 
 type Step struct {
-	Action      Action `json:"action"`
-	Kind        Kind   `json:"kind"`
-	Level       Level  `json:"level"`
-	Path        string `json:"path"`
-	Resolved    string `json:"resolved"`
-	Field       string `json:"field,omitempty"`
-	Bytes       int64  `json:"bytes"`
-	CoworkBytes int64  `json:"cowork_bytes"`
-	Confirm     bool   `json:"confirm"`
-	Restorable  bool   `json:"restorable"`
+	Action      Action   `json:"action"`
+	Kind        Kind     `json:"kind"`
+	Level       Level    `json:"level"`
+	Path        string   `json:"path"`
+	Resolved    string   `json:"resolved"`
+	Field       string   `json:"field,omitempty"`
+	Subfields   []string `json:"subfields,omitempty"`
+	Bytes       int64    `json:"bytes"`
+	CoworkBytes int64    `json:"cowork_bytes"`
+	Confirm     bool     `json:"confirm"`
+	Restorable  bool     `json:"restorable"`
 }
 
 type GuidedStep struct {
@@ -68,6 +80,8 @@ type Plan struct {
 	Guided          []GuidedStep    `json:"guided"`
 	Browsers        []BrowserTarget `json:"browsers"`
 	Unrecognized    []string        `json:"unrecognized"`
+	JSONReports     []JSONReport    `json:"json_reports"`
+	Notes           []string        `json:"notes"`
 	Warnings        []string        `json:"warnings"`
 	TotalBytes      int64           `json:"total_bytes"`
 	CoworkBytes     int64           `json:"cowork_bytes"`
@@ -108,6 +122,8 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 		Guided:       make([]GuidedStep, 0, len(inv.Browsers)),
 		Browsers:     copyBrowsers(inv.Browsers),
 		Unrecognized: sortedCopy(inv.Unrecognized),
+		JSONReports:  []JSONReport{},
+		Notes:        []string{},
 		Warnings:     append([]string{}, inv.Warnings...),
 	}
 
@@ -126,6 +142,7 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 			Path:        e.Path,
 			Resolved:    e.Resolved,
 			Field:       e.Field,
+			Subfields:   append([]string(nil), e.Subfields...),
 			Bytes:       e.Bytes,
 			CoworkBytes: e.CoworkBytes,
 			Confirm:     e.Level == LevelHigh,
@@ -139,7 +156,26 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 		}
 	}
 
+	for _, r := range inv.JSONReports {
+		if level != LevelAll && r.Level != level {
+			continue
+		}
+		report := r
+		report.NewKeys = sortedCopy(r.NewKeys)
+		plan.JSONReports = append(plan.JSONReports, report)
+	}
+	sort.SliceStable(plan.JSONReports, func(i, j int) bool {
+		if plan.JSONReports[i].Path != plan.JSONReports[j].Path {
+			return plan.JSONReports[i].Path < plan.JSONReports[j].Path
+		}
+		return plan.JSONReports[i].Field < plan.JSONReports[j].Field
+	})
+
 	sort.SliceStable(plan.Steps, func(i, j int) bool { return stepLess(plan.Steps[i], plan.Steps[j]) })
+
+	if memoryIsCleaned(plan.Steps) {
+		plan.Notes = append(plan.Notes, "cleaning the memory directories makes Claude forget the project notes it wrote")
+	}
 
 	if level == LevelAll || level == LevelHigh {
 		for _, b := range inv.Browsers {
@@ -159,6 +195,15 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 	return plan, nil
 }
 
+func memoryIsCleaned(steps []Step) bool {
+	for _, s := range steps {
+		if strings.HasSuffix(s.Path, "/memory") || strings.HasSuffix(s.Path, "/agent-memory") {
+			return true
+		}
+	}
+	return false
+}
+
 func validateEntry(e Entry) error {
 	if e.Path == "" {
 		return fmt.Errorf("%w: empty path", ErrInvalidEntry)
@@ -174,6 +219,12 @@ func validateEntry(e Entry) error {
 	}
 	if e.Kind == KindJSONField && e.Field == "" {
 		return fmt.Errorf("%w: %s has no field", ErrInvalidEntry, e.Path)
+	}
+	if e.Kind == KindJSONSubfield && (e.Field == "" || len(e.Subfields) == 0) {
+		return fmt.Errorf("%w: %s needs a field and the subfields to keep", ErrInvalidEntry, e.Path)
+	}
+	if e.Kind == KindJSONKeep {
+		return fmt.Errorf("%w: %s is on the keep list and must not become a step", ErrInvalidEntry, e.Path)
 	}
 	if (e.Kind == KindCredential || e.Kind == KindCredentialFile) && e.Level != LevelHigh {
 		return fmt.Errorf("%w: %s is %s", ErrCredentialOutsideHigh, e.Path, e.Level)
@@ -193,7 +244,7 @@ func validLevel(l Level) bool {
 
 func validKind(k Kind) bool {
 	switch k {
-	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential, KindCredentialFile, KindBrowserProfile:
+	case KindDir, KindFile, KindFileGlob, KindJSONField, KindJSONSubfield, KindJSONKeep, KindCredential, KindCredentialFile, KindBrowserProfile:
 		return true
 	}
 	return false
@@ -205,6 +256,10 @@ func actionFor(e Entry) (Action, error) {
 		return ActionMove, nil
 	case KindJSONField:
 		return ActionRemoveJSONField, nil
+	case KindJSONSubfield:
+		return ActionPruneJSONObject, nil
+	case KindJSONKeep:
+		return 0, fmt.Errorf("%w: %s is on the keep list", ErrInvalidEntry, e.Path)
 	case KindCredential, KindCredentialFile:
 		return ActionDeleteCredential, nil
 	case KindBrowserProfile:
@@ -247,10 +302,12 @@ func actionRank(a Action) int {
 		return 0
 	case ActionRemoveJSONField:
 		return 1
-	case ActionDeleteCredential:
+	case ActionPruneJSONObject:
 		return 2
+	case ActionDeleteCredential:
+		return 3
 	}
-	return 3
+	return 4
 }
 
 func firstOverlap(path string, protected []string) string {

@@ -14,16 +14,18 @@ const (
 )
 
 type PathEntry struct {
-	Platform    string `json:"platform"`
-	Layer       string `json:"layer"`
-	Kind        string `json:"kind"`
-	Path        string `json:"path"`
-	Field       string `json:"field"`
-	Reason      string `json:"reason"`
-	Source      string `json:"source"`
-	Verified    string `json:"verified"`
-	SettingsURL string `json:"settings_url"`
-	MenuPath    string `json:"menu_path"`
+	Platform       string   `json:"platform"`
+	Layer          string   `json:"layer"`
+	Kind           string   `json:"kind"`
+	Path           string   `json:"path"`
+	Field          string   `json:"field"`
+	KeepSubfields  []string `json:"keep_subfields"`
+	KnownSubfields []string `json:"known_subfields"`
+	Reason         string   `json:"reason"`
+	Source         string   `json:"source"`
+	Verified       string   `json:"verified"`
+	SettingsURL    string   `json:"settings_url"`
+	MenuPath       string   `json:"menu_path"`
 }
 
 type ProtectedEntry struct {

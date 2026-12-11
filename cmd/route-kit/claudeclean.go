@@ -433,6 +433,19 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	} else {
 		printClaudeSummary(plan)
 	}
+	for _, report := range plan.JSONReports {
+		if report.Field != "" {
+			fmt.Printf("%s: %s keeps %d entry/entries with its MCP subkeys, deletes %d entirely\n",
+				report.Path, report.Field, report.Kept, report.Removed)
+		}
+		if len(report.NewKeys) > 0 {
+			fmt.Printf("%s: %d key(s) not in the known list, removed by default: %s\n",
+				report.Path, len(report.NewKeys), strings.Join(report.NewKeys, ", "))
+		}
+	}
+	for _, note := range plan.Notes {
+		fmt.Println(note)
+	}
 	if len(plan.Browsers) > 0 {
 		fmt.Println("browsers (manual, the program never touches browser files):")
 		for _, b := range plan.Browsers {

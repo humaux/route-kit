@@ -32,7 +32,7 @@ Owner 决定（2026-12-11）：
 
 ADR-0001 的范围增加一项：**Claude 本机环境清理**。它是一个独立的子命令，和 `posture` 平行，互不调用。
 
-**定位**：隐私清理，以及把 Claude 恢复成“刚安装”的状态，效果相当于重装一次。
+**定位**：隐私清理，以及把 Claude 恢复成“刚安装”的状态。判据是**谁写的**：Claude 自己写的数据清理，用户自己写的或安装的配置保留，效果接近重装一次。
 **不做**：规避封禁、关联多个账号、伪造设备标识、绕过平台风控。README 和命令帮助都不能按这个方向描述。程序只**删除或移走**本地数据，由官方客户端自己重新生成标识，不写入任何伪造的值。
 
 ### 2.2 命令
@@ -53,13 +53,24 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 ### 2.3 三层内容
 
 具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、file-glob、json-field、credential、credential-file、browser-profile）、`reason`、`source`、`verified`（核对日期）。路径统一写成 `~/.claude/...` 或 `~/.claude.json`，实际根目录按 `CLAUDE_CONFIG_DIR` / `--config-dir` 展开（见 2.2）。
-没有收录在这个文件里的路径一律不处理，并在 plan 里列为“未识别，未处理”。
+没有收录在这个文件里的路径一律不处理，并在 plan 里列为“未识别，未处理”。JSON 里的键另有一套规则（见 2.3b）：清单之外的键按“Claude 写的”处理，删除并在 plan 里列出键名。
 
 | 层 | 内容（实施前逐条按官方文档和实际安装核实） |
 |---|---|
 | low：可以重新生成 | `~/.claude` 下的 `telemetry`、`cache`、`debug`、`paste-cache`、`shell-snapshots`、`session-env`、`statsig`、`stats-cache.json`；系统缓存和日志目录（例如 macOS 的 `~/Library/Caches/claude-cli-nodejs`、`~/Library/Logs/Claude`） |
-| medium：记录类 | `~/.claude/projects/*/*.jsonl` 会话记录、`history.jsonl`、`file-history`、`todos`、`plans`、`tasks` |
-| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（例如 `userID`、`machineID`、`anonymousId`、`oauthAccount`，以及各类账号缓存，以核实结果为准）；登录凭据（macOS 钥匙串条目，`kind` 为 `credential`；Linux 和 Windows 的 `~/.claude/.credentials.json`，以及 macOS 钥匙串写不进时的回退文件，`kind` 为 `credential-file`）；`~/.claude/backups/` 下含旧身份信息的备份；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
+| medium：记录类 | `~/.claude/projects/*/*.jsonl` 会话记录、`history.jsonl`、`file-history`、`todos`、`plans`、`tasks`、`sessions`、`transcripts`，**自动记忆** `projects/*/memory/` 和 `agent-memory/`；`~/.claude.json` 里的偏好、使用记录、提示曝光记录和项目状态（`projects` 按子键处理，见 2.3b） |
+| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（`userID`、`machineID`、`oauthAccount`、`anonymousId`、`firstStartTime`、`firstStartVersion`、`extraUsage`、`metrics` 等 19 个，见 2.3b）；登录凭据（macOS 钥匙串条目，`kind` 为 `credential`；Linux 和 Windows 的 `~/.claude/.credentials.json`，以及 macOS 钥匙串写不进时的回退文件，`kind` 为 `credential-file`）；`~/.claude/backups/` 下含旧身份信息的备份；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
+
+### 2.3b `~/.claude.json` 的键（R8-5f，2026-12-11 Owner 确认）
+
+判据是 §2.1 的“谁写的”。逐键的表在 `data/claude-paths.json`，PR 里附完整表格。
+
+- **保留 9 个**：用户的全局 `mcpServers`，以及迁移和更新标记（`migrationVersion`、`opusProMigrationComplete`、`sonnet1m45MigrationComplete`、`fable5ToFableAliasMigrationTimestamp`、`installMethod`、`autoUpdatesProtectedForNative`、`officialMarketplaceAutoInstalled`、`officialMarketplaceAutoInstallAttempted`）。这些在数据文件里是 `kind` 为 `json-keep` 的声明，只用于“已知键”判定，不产生步骤。
+- **其余全部清理**：high 19 个（身份、账号、资格，以及 `customApiKeyResponses`、`penguinModeOrgEnabled`），medium 44 个（偏好、使用记录、提示曝光，包括原来的 `theme`、`autoUpdates`、`appleTerminal*`、`unpin*`），low 8 个（缓存）。
+- **`projects` 按子键处理**（`kind` 为 `json-subfield`）：每个项目只留 6 个 MCP 子键（`mcpServers`、`enabledMcpServers`、`disabledMcpServers`、`enabledMcpjsonServers`、`disabledMcpjsonServers`、`mcpContextUris`），`allowedTools`、信任记录、全部 `last*`、`exampleFiles*` 都删。一个项目删完以后 6 个子键都不存在或都是空值（空对象、空数组），就把这个项目条目整条删掉。判空只在运行时读值、只做空/非空的布尔判断，**不打印、不写日志、不写进 manifest**；plan 只显示“保留几个、整条删几个”。
+- **不在清单里的键**：顶层键和 `projects` 子键都按“Claude 写的”处理，删除，plan 里单独列出键名。
+- `~/.claude/.claude.json` 是同一套规则的第二个目标：数据文件不重复写一份，扫描器把它和 `~/.claude.json` 一起展开；被 `CLAUDE_CONFIG_DIR` 指到同一个文件时按路径去重，只清理一次。
+- 账号 UUID、组织 UUID 由服务端分配，本地清掉的只是本机副本和登录状态；这一条写进 README。
 
 ### 2.3a 浏览器（引导清理，O-19）
 
@@ -76,9 +87,11 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - **什么时候显示**：`plan` 里单独作为一节“浏览器（需手动）”；`apply` 结束时再打印一次，标注为“未完成，需手动”。程序**不会**在这一部分显示“已清理”。
 - **不做**：不读写浏览器的任何文件；不结束浏览器进程；不调用 `sqlite3`；不清浏览器的整体缓存或历史记录。
 
-**永远不动**：`settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`projects/*/memory/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
+**永远不动**：`settings.json`（含 hooks、env、权限规则）、`settings.local.json`、`CLAUDE.md`、`keybindings.json`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`rules/`、`output-styles/`、`workflows/`、`themes/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
 
-`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。键的归类按 Owner 2026-12-11 确认的结果写在数据文件里：high **10** 个（身份、安装痕迹、账号与资格状态）、medium **31** 个（项目状态、使用历史、提示曝光记录）、low **8** 个（可重新生成的缓存）；其余 **25** 个一律不动（用户偏好、MCP 配置、键位与终端设置、迁移完成标记、用途查不清的键）。逐键的理由和依据见 R8-5e 的确认稿。
+`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。键的归类见 2.3b：**保留 9** 个，high **19** 个、medium **44** 个、low **8** 个，`projects` 作为 `json-subfield` 按 6 个 MCP 子键保留、其余子键删除。逐键的理由和依据见 R8-5f 的确认稿。
+
+自动记忆（`projects/*/memory/`、`agent-memory/`）归 medium，Owner 2026-12-11 决定清理：它们是 Claude 自己写的笔记。项目目录里的 `.claude/agent-memory/` 属于项目目录，照旧不动。
 
 ### 2.4 安全规则
 
@@ -172,6 +185,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 5. 模拟 Claude 正在运行（一个名为 `claude` 的进程）：`apply` 被拒绝。
 6. 非终端、不带 `--yes`：`apply` 被拒绝，且没有创建备份批次。
 7. 另造一个配置目录（`--config-dir` 和 `CLAUDE_CONFIG_DIR` 各跑一次）：只清理这个目录，默认 `~/.claude` 和默认 `~/.claude.json` 逐字节不变；`plan --level high` 指向这个目录时，`.claude.json` 的目标是该目录下的 `.claude.json`；`restore` 后这个目录逐文件复原。
+8. `~/.claude.json` 里的两个项目：有 MCP 的那个只留 6 个 MCP 子键（`allowedTools`、信任记录、`last*` 都没了），只有使用痕迹的那个整条删掉；`~/.claude/.claude.json` 清完只剩迁移标记；`projects/*/memory` 和 `agent-memory` 进了备份批次；保护清单的 13 项逐字节不变；`restore` 后两个 `.claude.json` 的 SHA-256 与清理前一致。
 
 ### 7.3 Linux / Windows 凭据路径的更正（R8-5e 第 1 条）
 
@@ -184,6 +198,8 @@ R8-5a 的数据清单里写过“Linux / Windows 的凭据路径没有官方文�
 未收录的仍然是：`CLAUDE_CONFIG_DIR` 下 macOS 钥匙串条目的命名规则（文档没写），以及 Linux / Windows 的 Desktop 数据目录（官方没有文档）。
 
 ### 7.4 键归类与未识别条目（R8-5e 第 3、4 条）
+
+> 这一节被 §7.5 取代：`projects` 改成按子键处理，原来的“不动 25 个”里大部分改为清理。这里保留当年的核实记录。
 
 `~/.claude.json` 的 74 个**键名**（只看键名，不看值）按 Owner 2026-12-11 的确认结果分成四组，写进 `data/claude-paths.json` 的 `json-field` 条目：
 
@@ -200,3 +216,14 @@ Owner 相对原建议改了 5 处，都不放进清单：`migrationVersion`、`i
 
 端到端固定了三点：清理后 `~/.claude.json` 里只少了归类的字段（`theme`、`mcpServers`、未知键都在，medium 和 low 的键在 high 层不受影响），`restore` 之后整个文件与清理前的 SHA-256 一致，`state` 这类不动的条目仍列在“未识别”里。
 
+
+### 7.5 项目子键与键归类的重做（R8-5f）
+
+R8-5f 之前的 7.4 把 `projects` 当成一个普通键、整条删除，`--level medium` 和 `all` 会连带删掉每个项目单独加的 local scope MCP 服务器（`v2026.12.11` 已发布，README 在修好前挂了一条“不要跑 medium/all”的提醒）。Owner 2026-12-11 重新定了规则，见 R8-5f-REVIEW 的 §7，实现如下：
+
+- 新增 `kind`：`json-subfield`（对一个 JSON 对象按子键处理，带 `keep_subfields` 和 `known_subfields`）、`json-keep`（声明“保留”的键，只参与“已知键”判定，不产生步骤）；新增 `action`：`prune-json-object`（复制原文件后按子键裁剪，可 `restore`）。
+- 判空只看结构：键不存在、`null`、`{}`、`[]`、空字符串算空。扫描时读值只做布尔判断，不打印、不写日志、不写 manifest；plan 只显示“保留 N 个项目、整条删 M 个”。
+- 顶层未知键按“Claude 写的”处理，按 medium 删除，plan 列出键名；`projects` 里的未知子键随裁剪一起删掉，plan 也列键名。
+- `~/.claude/.claude.json` 与 `~/.claude.json` 用同一套展开规则，数据文件不重复；`CLAUDE_CONFIG_DIR` 让两者指向同一文件时按路径去重。
+- 保护清单补 `rules/`、`output-styles/`、`workflows/`、`themes/`、`keybindings.json`（后者从“未识别”挪进来），并从保护清单移除 `projects/*/memory`、加进 medium 的清理范围。
+- 端到端补了 §7.2 第 8 项。

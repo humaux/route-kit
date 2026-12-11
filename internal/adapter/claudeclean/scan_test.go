@@ -40,7 +40,7 @@ func TestScanCollectsLayers(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".claude/projects/p1/memory/note.md"), 40)
 	writeFile(t, filepath.Join(home, ".claude/skills/s/SKILL.md"), 50)
 	writeFile(t, filepath.Join(home, ".claude.json"), 60)
-	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"u","other":1}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"u"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -495,5 +495,214 @@ func TestScanSkipsAbsentCredentialFile(t *testing.T) {
 	}
 	if len(inv.Entries) != 0 {
 		t.Fatalf("entries = %v, want none", inv.Entries)
+	}
+}
+
+func writeJSON(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func projectData(keep, known []string) Data {
+	return Data{
+		Paths: []PathEntry{{
+			Platform:       "all",
+			Layer:          "medium",
+			Kind:           "json-subfield",
+			Path:           "~/.claude.json",
+			Field:          "projects",
+			KeepSubfields:  keep,
+			KnownSubfields: known,
+		}},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+}
+
+func TestScanPrunesProjectSubkeys(t *testing.T) {
+	home := t.TempDir()
+	writeJSON(t, filepath.Join(home, ".claude.json"), `{
+  "projects": {
+    "/work/a": {"mcpServers": {"demo": {"command": "demo"}}, "allowedTools": ["Bash"], "lastCost": 12, "brandNewSubkey": 1},
+    "/work/b": {"lastCost": 3},
+    "/work/c": {"mcpContextUris": []}
+  }
+}
+`)
+	keep := []string{"mcpServers", "enabledMcpServers", "disabledMcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers", "mcpContextUris"}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: projectData(keep, append(keep, "allowedTools", "lastCost"))}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %+v, want one subfield step", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Kind != claudeclean.KindJSONSubfield || entry.Field != "projects" || entry.Level != claudeclean.LevelMedium {
+		t.Fatalf("entry = %+v", entry)
+	}
+	if !reflect.DeepEqual(entry.Subfields, keep) {
+		t.Fatalf("subfields = %v", entry.Subfields)
+	}
+	if len(inv.JSONReports) != 1 {
+		t.Fatalf("reports = %+v", inv.JSONReports)
+	}
+	report := inv.JSONReports[0]
+	if report.Path != "~/.claude.json" || report.Field != "projects" {
+		t.Fatalf("report = %+v", report)
+	}
+	if report.Kept != 1 || report.Removed != 2 {
+		t.Fatalf("kept = %d, removed = %d, want 1 and 2", report.Kept, report.Removed)
+	}
+	if want := []string{"brandNewSubkey"}; !reflect.DeepEqual(report.NewKeys, want) {
+		t.Fatalf("new keys = %v, want %v", report.NewKeys, want)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v", inv.Unrecognized)
+	}
+}
+
+func TestScanSkipsProjectsThatNeedNoChange(t *testing.T) {
+	home := t.TempDir()
+	writeJSON(t, filepath.Join(home, ".claude.json"), `{"projects": {"/work/a": {"mcpServers": {"demo": {"command": "demo"}}}}}`)
+	keep := []string{"mcpServers", "mcpContextUris"}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: projectData(keep, keep)}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 0 || len(inv.JSONReports) != 0 {
+		t.Fatalf("entries = %+v, reports = %+v, want nothing to do", inv.Entries, inv.JSONReports)
+	}
+}
+
+func TestScanRemovesUnknownTopLevelKeys(t *testing.T) {
+	home := t.TempDir()
+	writeJSON(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"demo": {"command": "demo"}}, "theme": "dark", "brandNewKey": 1}`)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "keep", Kind: "json-keep", Path: "~/.claude.json", Field: "mcpServers"},
+			{Platform: "all", Layer: "medium", Kind: "json-field", Path: "~/.claude.json", Field: "theme"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 2 {
+		t.Fatalf("entries = %+v, want theme and the unknown key", inv.Entries)
+	}
+	var fields []string
+	for _, e := range inv.Entries {
+		fields = append(fields, e.Field)
+	}
+	if want := []string{"theme", "brandNewKey"}; !reflect.DeepEqual(fields, want) {
+		t.Fatalf("fields = %v, want %v", fields, want)
+	}
+	for _, e := range inv.Entries {
+		if e.Level != claudeclean.LevelMedium || e.Kind != claudeclean.KindJSONField {
+			t.Fatalf("entry = %+v, want a medium json-field", e)
+		}
+	}
+	if len(inv.JSONReports) != 1 {
+		t.Fatalf("reports = %+v", inv.JSONReports)
+	}
+	if want := []string{"brandNewKey"}; !reflect.DeepEqual(inv.JSONReports[0].NewKeys, want) {
+		t.Fatalf("new keys = %v, want %v", inv.JSONReports[0].NewKeys, want)
+	}
+}
+
+func TestScanCoversTheLegacyClaudeJSON(t *testing.T) {
+	home := t.TempDir()
+	writeJSON(t, filepath.Join(home, ".claude.json"), `{"theme": "dark"}`)
+	writeJSON(t, filepath.Join(home, ".claude", ".claude.json"), `{"theme": "light"}`)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "medium", Kind: "json-field", Path: "~/.claude.json", Field: "theme"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	var paths []string
+	for _, e := range inv.Entries {
+		paths = append(paths, e.Path)
+		if e.Resolved == "" {
+			t.Fatalf("entry has no resolved path: %+v", e)
+		}
+	}
+	if want := []string{"~/.claude.json", "~/.claude/.claude.json"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v, the legacy file is a known entry", inv.Unrecognized)
+	}
+}
+
+func TestScanListsTheLegacyFileOnceUnderAnAlternateRoot(t *testing.T) {
+	home := t.TempDir()
+	alt := filepath.Join(home, ".claude-alt")
+	writeJSON(t, filepath.Join(alt, ".claude.json"), `{"theme": "dark"}`)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "medium", Kind: "json-field", Path: "~/.claude.json", Field: "theme"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, ConfigDir: alt, RootSource: claudeclean.RootFlag, GOOS: "linux", Data: data}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %+v, want the config file listed once", inv.Entries)
+	}
+	if inv.Entries[0].Resolved != filepath.Join(alt, ".claude.json") {
+		t.Fatalf("resolved = %q", inv.Entries[0].Resolved)
+	}
+}
+
+func TestScanMovesProjectMemoryToTheMediumLayer(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/projects/demo/memory/note.md"), 10)
+	writeFile(t, filepath.Join(home, ".claude/agent-memory/agent.md"), 10)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "medium", Kind: "file-glob", Path: "~/.claude/projects/*/memory"},
+			{Platform: "all", Layer: "medium", Kind: "dir", Path: "~/.claude/agent-memory"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	var paths []string
+	for _, e := range inv.Entries {
+		paths = append(paths, e.Path)
+	}
+	want := []string{"~/.claude/projects/demo/memory", "~/.claude/agent-memory"}
+	if !reflect.DeepEqual(paths, want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v", inv.Unrecognized)
 	}
 }
