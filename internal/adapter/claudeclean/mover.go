@@ -83,7 +83,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("claudeclean: %s: %w", src, err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	info, err := in.Stat()
 	if err != nil {
 		return fmt.Errorf("claudeclean: %s: %w", src, err)
@@ -96,7 +96,7 @@ func copyFile(src, dst string) error {
 		return fmt.Errorf("claudeclean: %s: %w", dst, err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
 		return fmt.Errorf("claudeclean: copy %s: %w", src, err)
 	}
 	if err := out.Close(); err != nil {

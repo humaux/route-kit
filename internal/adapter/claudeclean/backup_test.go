@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -76,19 +77,21 @@ func TestBackupManifestRoundTrip(t *testing.T) {
 	if want := filepath.Join(root, "20261211T120000Z"); batch.Dir != want {
 		t.Fatalf("batch dir = %q, want %q", batch.Dir, want)
 	}
-	info, err := os.Stat(batch.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("batch mode = %o, want 700", perm)
-	}
-	manifestInfo, err := os.Stat(filepath.Join(batch.Dir, manifestName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := manifestInfo.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("manifest mode = %o, want 600", perm)
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(batch.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Fatalf("batch mode = %o, want 700", perm)
+		}
+		manifestInfo, err := os.Stat(filepath.Join(batch.Dir, manifestName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := manifestInfo.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("manifest mode = %o, want 600", perm)
+		}
 	}
 
 	manifest := manifestFixture(batch.CreatedAt)
