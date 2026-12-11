@@ -427,3 +427,23 @@ func TestNewPlanDoesNotAliasInput(t *testing.T) {
 		t.Fatalf("plan aliases the caller's slices")
 	}
 }
+
+func TestNewPlanCarriesRootAndWarnings(t *testing.T) {
+	inv := Inventory{
+		Root:     ConfigRoot{Path: "~/.claude-work", Source: RootFlag},
+		Warnings: []string{"keychain entry left alone"},
+	}
+	plan, err := NewPlan(inv, LevelAll)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if plan.Root != inv.Root {
+		t.Fatalf("root = %+v, want %+v", plan.Root, inv.Root)
+	}
+	if !reflect.DeepEqual(plan.Warnings, inv.Warnings) {
+		t.Fatalf("warnings = %v, want %v", plan.Warnings, inv.Warnings)
+	}
+	if plan.Warnings == nil {
+		t.Fatalf("warnings must be an empty list, not nil")
+	}
+}

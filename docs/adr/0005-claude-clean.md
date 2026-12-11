@@ -38,7 +38,7 @@ ADR-0001 的范围增加一项：**Claude 本机环境清理**。它是一个独
 ### 2.2 命令
 
 ```
-route-kit claude-clean plan    [--level low|medium|high|all] [--json]
+route-kit claude-clean plan    [--level low|medium|high|all] [--config-dir <dir>] [--json]
 route-kit claude-clean apply   [--level ...] [--backup-dir <dir>] --apply
 route-kit claude-clean restore [--backup <dir>]
 route-kit claude-clean purge-backup [--backup <dir>] --apply
@@ -47,10 +47,12 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - `--level` 不写时为 `all`。
 - `apply` 不带 `--apply` 时只打印计划，和 `posture apply` 的行为一致。
 - 每次 `apply` 前都会先完整打印计划：每一项写明路径、大小、所属层、是否可以恢复。
+- **配置目录（2026-12-11 补充）**：设置了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 下的所有条目和保护路径都改为以它作为根目录；`--config-dir <dir>` 可以覆盖环境变量，参数优先。`plan` 第一行写明实际要清理的目录和它的来源（默认 / 环境变量 / 参数）。数据文件里仍然写 `~/.claude/...` 这种模板路径，由适配器按根目录展开，条目里同时保留展开后的绝对路径供执行使用。`~/.claude.json` 仍在用户主目录下：官方文档没有说它会跟着换，所以不改。macOS 上换了非默认目录时，钥匙串条目的服务名文档没有写清楚（可能带目录后缀），程序不删这一条，只在计划里列为手动步骤并说明原因。
+- **两个提示项（2026-12-11 补充）**：`plan` 报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置（设了以后新会话不再写到磁盘，`--resume` 和 `--continue` 不能用），以及 `settings.json` 里 `cleanupPeriodDays` 的当前值（只读这一个键）。两项都不自动修改。
 
 ### 2.3 三层内容
 
-具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、json-field、credential）、`reason`、`source`、`verified`（核对日期）。
+具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、json-field、credential）、`reason`、`source`、`verified`（核对日期）。路径统一写成 `~/.claude/...`，实际根目录按 `CLAUDE_CONFIG_DIR` / `--config-dir` 展开（见 2.2）。
 没有收录在这个文件里的路径一律不处理，并在 plan 里列为“未识别，未处理”。
 
 | 层 | 内容（实施前逐条按官方文档和实际安装核实） |
@@ -81,7 +83,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 ### 2.4 安全规则
 
 1. **Claude 正在运行时拒绝执行**：检测到 Claude Code 或 Claude Desktop 的进程就退出，并告诉用户先关掉哪些进程。程序不会自己结束进程。进程名在各平台适配器里核实后写定。
-   - **检测方法（2026-12-11 补充，Owner 决定）**：先用 `ps` 按进程名查找；`ps` 不能用时（例如被系统拒绝），自动改用 `lsof` 检查 `~/.claude` 和 Claude Desktop 数据目录下是否有被打开的文件。两种方法都能用时，只要有一种发现 Claude 在运行就拒绝。
+   - **检测方法（2026-12-11 补充，Owner 决定）**：先用 `ps` 按进程名查找；`ps` 不能用时（例如被系统拒绝），自动改用 `lsof` 检查 `~/.claude` 和 Claude Desktop 数据目录下是否有被打开的文件；设了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 换成了那个目录，`lsof` 检查的是它。两种方法都能用时，只要有一种发现 Claude 在运行就拒绝。
    - **两种都不能用时**：报错并写明原因，比如“ps 和 lsof 都不能用”，同时告诉用户：先手动退出 Claude Code 和 Claude Desktop，再加 `--skip-process-check` 重新运行。
    - **`--skip-process-check` 的限制**：只在用户显式传入时才跳过检测；终端输出和备份 manifest 里都要标注 `process_check: skipped`；无论计划包含哪一层，都**必须在终端输入 `CONFIRM`**；**不能和 `--yes` 一起用**，同时传入就报错退出。
 2. **移走，而不是删除**：`apply` 把目录和文件**移进备份目录**，`~/.claude.json` 则先复制一份原文件再修改。`restore` 原样移回来；只有 `purge-backup --apply` 才会真正删除。
@@ -91,7 +93,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 4b. **high 层二次确认（O-18）**：计划里包含 high 层条目时，`--apply` 之外还要在终端输入 `CONFIRM`（区分大小写）才执行。输入不是终端（例如管道）时直接拒绝，除非带 `--yes`。不接受从参数或环境变量传入确认词。
 5. **空间检查**：备份目录和源目录不在同一个卷上时，“移走”实际上变成复制，需要先检查剩余空间，不够就拒绝执行。Cowork 虚拟机镜像体积大，这一条对它尤其重要。
 6. **出错就停**：任何一步失败都立即停止，报告哪些已经完成、哪些没有做、怎么用 `restore` 回退。不会笼统地说“清理成功”。
-7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置。
+7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置；另外提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置和 `cleanupPeriodDays` 的当前值（见 2.2）。这些都不改。
 
 ### 2.5 架构
 

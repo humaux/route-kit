@@ -15,13 +15,20 @@ import (
 
 type Scanner struct {
 	Home        string
+	ConfigDir   string
+	RootSource  claudeclean.RootSource
 	GOOS        string
 	Data        Data
 	Credentials port.CredentialStore
 }
 
+const configTemplate = "~/.claude"
+
 func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
-	var inv claudeclean.Inventory
+	inv := claudeclean.Inventory{
+		Root:     claudeclean.ConfigRoot{Path: s.template(s.configDir()), Source: s.rootSource()},
+		Warnings: []string{},
+	}
 	if err := ctx.Err(); err != nil {
 		return inv, err
 	}
@@ -29,7 +36,7 @@ func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 		if p.Platform != "all" && p.Platform != s.GOOS {
 			continue
 		}
-		inv.Protected = append(inv.Protected, p.Path)
+		inv.Protected = append(inv.Protected, s.template(s.expand(p.Path)))
 	}
 	for _, d := range s.Data.Domains {
 		inv.Domains = append(inv.Domains, d.Value)
@@ -71,6 +78,10 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 	switch kind {
 	case claudeclean.KindCredential:
 		if s.Credentials == nil {
+			return nil
+		}
+		if s.GOOS == "darwin" && s.alternateDir() {
+			inv.Warnings = append(inv.Warnings, fmt.Sprintf("keychain entry %s: macOS may name it differently when CLAUDE_CONFIG_DIR is set, so the program leaves it alone; delete it by hand if it is still there", e.Path))
 			return nil
 		}
 		exists, err := s.Credentials.Exists(ctx, e.Path)
@@ -248,7 +259,7 @@ func firefoxProfiles(dir string) []string {
 }
 
 func (s *Scanner) unrecognized(protected []string) []string {
-	dir := filepath.Join(s.Home, ".claude")
+	dir := s.configDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -265,17 +276,21 @@ func (s *Scanner) unrecognized(protected []string) []string {
 		if idx := strings.Index(prefix, "*"); idx >= 0 {
 			prefix = strings.TrimSuffix(prefix[:idx], "/")
 		}
-		known[prefix] = struct{}{}
+		known[filepath.Clean(s.expand(prefix))] = struct{}{}
+	}
+	guards := make([]string, 0, len(protected))
+	for _, p := range protected {
+		guards = append(guards, filepath.Clean(s.expand(p)))
 	}
 	var out []string
 	for _, ent := range entries {
-		path := "~/.claude/" + ent.Name()
-		if _, ok := known[path]; ok {
+		full := filepath.Join(dir, ent.Name())
+		if _, ok := known[full]; ok {
 			continue
 		}
 		covered := false
-		for _, p := range protected {
-			if strings.HasPrefix(p, path+"/") || p == path {
+		for _, p := range guards {
+			if p == full || strings.HasPrefix(p, full+string(filepath.Separator)) {
 				covered = true
 				break
 			}
@@ -283,13 +298,41 @@ func (s *Scanner) unrecognized(protected []string) []string {
 		if covered {
 			continue
 		}
-		out = append(out, path)
+		out = append(out, s.template(full))
 	}
 	sort.Strings(out)
 	return out
 }
 
+func (s *Scanner) configDir() string {
+	if s.ConfigDir != "" {
+		return s.ConfigDir
+	}
+	return filepath.Join(s.Home, ".claude")
+}
+
+func (s *Scanner) rootSource() claudeclean.RootSource {
+	switch s.RootSource {
+	case claudeclean.RootDefault, claudeclean.RootEnvironment, claudeclean.RootFlag:
+		return s.RootSource
+	}
+	return claudeclean.RootDefault
+}
+
+func (s *Scanner) alternateDir() bool {
+	if s.ConfigDir == "" || s.Home == "" {
+		return s.ConfigDir != ""
+	}
+	return filepath.Clean(s.ConfigDir) != filepath.Join(s.Home, ".claude")
+}
+
 func (s *Scanner) expand(path string) string {
+	if path == configTemplate {
+		return s.configDir()
+	}
+	if strings.HasPrefix(path, configTemplate+"/") {
+		return filepath.Join(s.configDir(), path[len(configTemplate)+1:])
+	}
 	if strings.HasPrefix(path, "~/") {
 		return filepath.Join(s.Home, path[2:])
 	}

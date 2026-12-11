@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -43,6 +44,7 @@ type ClaudePorts struct {
 
 type ClaudeOptions struct {
 	Level            claudeclean.Level
+	ConfigDir        string
 	BackupRoot       string
 	RetainDays       int
 	Now              time.Time
@@ -51,9 +53,11 @@ type ClaudeOptions struct {
 }
 
 type ClaudePlanResult struct {
-	Plan      claudeclean.Plan `json:"plan"`
-	Purged    []string         `json:"purged"`
-	Telemetry map[string]bool  `json:"telemetry"`
+	Plan              claudeclean.Plan `json:"plan"`
+	Purged            []string         `json:"purged"`
+	Telemetry         map[string]bool  `json:"telemetry"`
+	SkipPromptHistory bool             `json:"skip_prompt_history"`
+	CleanupPeriodDays *int             `json:"cleanup_period_days"`
 }
 
 type ClaudeApplyResult struct {
@@ -87,7 +91,13 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if purged == nil {
 		purged = []string{}
 	}
-	return ClaudePlanResult{Plan: plan, Purged: purged, Telemetry: telemetryState()}, nil
+	return ClaudePlanResult{
+		Plan:              plan,
+		Purged:            purged,
+		Telemetry:         telemetryState(),
+		SkipPromptHistory: os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
+		CleanupPeriodDays: settingsCleanupDays(opts.ConfigDir),
+	}, nil
 }
 
 func processCheck(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (port.ProcessCheck, error) {
@@ -302,4 +312,21 @@ func telemetryState() map[string]bool {
 		out[name] = os.Getenv(name) != ""
 	}
 	return out
+}
+
+func settingsCleanupDays(configDir string) *int {
+	if configDir == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		return nil
+	}
+	var settings struct {
+		CleanupPeriodDays *int `json:"cleanupPeriodDays"`
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return nil
+	}
+	return settings.CleanupPeriodDays
 }

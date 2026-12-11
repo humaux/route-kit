@@ -270,3 +270,85 @@ func TestTasklistCandidates(t *testing.T) {
 		t.Fatalf("tasklist match = %v", got)
 	}
 }
+
+func TestScanFollowsConfigDir(t *testing.T) {
+	home := t.TempDir()
+	defaultDir := filepath.Join(home, ".claude")
+	altDir := filepath.Join(home, ".claude-alt")
+	writeFile(t, filepath.Join(defaultDir, "cache/blob"), 10)
+	writeFile(t, filepath.Join(defaultDir, "history.jsonl"), 20)
+	writeFile(t, filepath.Join(altDir, "cache/blob"), 11)
+	writeFile(t, filepath.Join(altDir, "transcripts/old.txt"), 12)
+	writeFile(t, filepath.Join(altDir, "skills/demo/SKILL.md"), 13)
+
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"},
+			{Platform: "all", Layer: "medium", Kind: "file", Path: "~/.claude/history.jsonl"},
+			{Platform: "all", Layer: "high", Kind: "credential", Path: "Claude Code-credentials"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+		Domains:   []DomainEntry{{Value: "claude.ai"}},
+	}
+	scanner := &Scanner{
+		Home:        home,
+		ConfigDir:   altDir,
+		RootSource:  claudeclean.RootFlag,
+		GOOS:        "darwin",
+		Data:        data,
+		Credentials: fakeCredentials{present: map[string]bool{"Claude Code-credentials": true}},
+	}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if inv.Root != (claudeclean.ConfigRoot{Path: "~/.claude-alt", Source: claudeclean.RootFlag}) {
+		t.Fatalf("root = %+v", inv.Root)
+	}
+	if !reflect.DeepEqual(inv.Protected, []string{"~/.claude-alt/skills"}) {
+		t.Fatalf("protected = %v", inv.Protected)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v, want only the entry inside the requested config dir", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Path != "~/.claude-alt/cache" {
+		t.Fatalf("path = %q, want ~/.claude-alt/cache", entry.Path)
+	}
+	if entry.Resolved != filepath.Join(altDir, "cache") {
+		t.Fatalf("resolved = %q", entry.Resolved)
+	}
+	if !reflect.DeepEqual(inv.Unrecognized, []string{"~/.claude-alt/transcripts"}) {
+		t.Fatalf("unrecognized = %v", inv.Unrecognized)
+	}
+	if len(inv.Entries) == 1 && inv.Entries[0].Path == "~/.claude/cache" {
+		t.Fatalf("the default config dir must not be scanned")
+	}
+	if len(inv.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one note about the keychain entry", inv.Warnings)
+	}
+}
+
+func TestScanDefaultRootKeepsTemplates(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "cache/blob"), 10)
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "darwin",
+		Data: Data{Paths: []PathEntry{{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"}}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if inv.Root != (claudeclean.ConfigRoot{Path: "~/.claude", Source: claudeclean.RootDefault}) {
+		t.Fatalf("root = %+v", inv.Root)
+	}
+	if len(inv.Entries) != 1 || inv.Entries[0].Path != "~/.claude/cache" {
+		t.Fatalf("entries = %v", inv.Entries)
+	}
+	if len(inv.Warnings) != 0 {
+		t.Fatalf("warnings = %v, want none", inv.Warnings)
+	}
+}

@@ -15,7 +15,8 @@ import (
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 type Adapter struct {
-	Run Runner
+	Run       Runner
+	ConfigDir string
 }
 
 func New() *Adapter {

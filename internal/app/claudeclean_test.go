@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -480,5 +482,44 @@ func TestClaudeApplyRefusesWhenProcessCheckUnavailable(t *testing.T) {
 	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelLow})
 	if !errors.Is(err, port.ErrProcessCheckUnavailable) {
 		t.Fatalf("err = %v, want ErrProcessCheckUnavailable", err)
+	}
+}
+
+func TestClaudePlanReportsPromptHistoryHints(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"cleanupPeriodDays":30,"env":{"X":"1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1")
+	ports := ClaudePorts{Inventory: fakeClaudeInventory{inv: inventory()}}
+	result, err := ClaudePlan(context.Background(), ports, ClaudeOptions{
+		Level:     claudeclean.LevelAll,
+		ConfigDir: dir,
+		Now:       time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !result.SkipPromptHistory {
+		t.Fatalf("skip_prompt_history = false, want true")
+	}
+	if result.CleanupPeriodDays == nil || *result.CleanupPeriodDays != 30 {
+		t.Fatalf("cleanup_period_days = %v, want 30", result.CleanupPeriodDays)
+	}
+}
+
+func TestClaudePlanWithoutSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "")
+	ports := ClaudePorts{Inventory: fakeClaudeInventory{inv: inventory()}}
+	result, err := ClaudePlan(context.Background(), ports, ClaudeOptions{Level: claudeclean.LevelAll, ConfigDir: dir, Now: time.Now()})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if result.SkipPromptHistory {
+		t.Fatalf("skip_prompt_history = true, want false")
+	}
+	if result.CleanupPeriodDays != nil {
+		t.Fatalf("cleanup_period_days = %v, want nil", *result.CleanupPeriodDays)
 	}
 }
