@@ -189,6 +189,10 @@ type CredentialStore interface {
 	Delete(ctx context.Context, service string) error
 }
 
+type ClaudeCredentialFileStore interface {
+	Delete(path string) error
+}
+
 type ProcessCheck struct {
 	Method  string
 	Running []string

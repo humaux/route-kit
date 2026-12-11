@@ -66,6 +66,7 @@ func TestParseKind(t *testing.T) {
 		"file-glob":       KindFileGlob,
 		"json-field":      KindJSONField,
 		"credential":      KindCredential,
+		"credential-file": KindCredentialFile,
 		"browser-profile": KindBrowserProfile,
 	} {
 		got, err := ParseKind(in)
@@ -91,6 +92,7 @@ func TestKindNames(t *testing.T) {
 		KindFileGlob:       "file-glob",
 		KindJSONField:      "json-field",
 		KindCredential:     "credential",
+		KindCredentialFile: "credential-file",
 		KindBrowserProfile: "browser-profile",
 	} {
 		if kind.String() != want {
@@ -109,6 +111,7 @@ func TestKindRemovable(t *testing.T) {
 		KindFileGlob:       true,
 		KindJSONField:      true,
 		KindCredential:     true,
+		KindCredentialFile: true,
 		KindBrowserProfile: false,
 	} {
 		if kind.Removable() != want {

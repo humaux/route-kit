@@ -523,3 +523,82 @@ func TestClaudePlanWithoutSettings(t *testing.T) {
 		t.Fatalf("cleanup_period_days = %v, want nil", *result.CleanupPeriodDays)
 	}
 }
+
+type fakeCredentialFiles struct {
+	deleted []string
+	err     error
+}
+
+func (f *fakeCredentialFiles) Delete(path string) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.deleted = append(f.deleted, path)
+	return nil
+}
+
+func TestClaudeApplyDeletesCredentialFiles(t *testing.T) {
+	files := &fakeCredentialFiles{}
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/.credentials.json", Resolved: "/h/.claude/.credentials.json", Level: claudeclean.LevelHigh, Kind: claudeclean.KindCredentialFile,
+		})},
+		Mover:           &fakeClaudeMover{},
+		JSON:            &fakeClaudeJSON{},
+		CredentialFiles: files,
+		Processes:       fakeClaudeProcesses{},
+		Backup:          &fakeClaudeBackup{},
+	}
+	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
+		BackupRoot: t.TempDir(),
+		Level:      claudeclean.LevelHigh,
+		Confirm:    func(claudeclean.Plan) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !reflect.DeepEqual(files.deleted, []string{"/h/.claude/.credentials.json"}) {
+		t.Fatalf("credential files deleted = %v", files.deleted)
+	}
+	if len(result.Done) != 1 || result.Done[0].Backup != "" {
+		t.Fatalf("done = %+v, want one item without a backup", result.Done)
+	}
+}
+
+func TestClaudeApplyNeedsTheCredentialFileStore(t *testing.T) {
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude/.credentials.json", Resolved: "/h/.claude/.credentials.json", Level: claudeclean.LevelHigh, Kind: claudeclean.KindCredentialFile,
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
+	}
+	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
+		BackupRoot: t.TempDir(),
+		Level:      claudeclean.LevelHigh,
+		Confirm:    func(claudeclean.Plan) error { return nil },
+	})
+	if err == nil {
+		t.Fatalf("apply without a credential file store must fail")
+	}
+}
+
+func TestClaudeRestoreSkipsCredentialFiles(t *testing.T) {
+	created := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	backup := &fakeClaudeBackup{manifest: port.ClaudeBackupManifest{
+		CreatedAt:  created,
+		RetainDays: 7,
+		Items: []port.ClaudeBackupItem{
+			{Action: claudeclean.ActionDeleteCredential, Path: "~/.claude/.credentials.json", Resolved: "/h/.claude/.credentials.json"},
+		},
+	}}
+	result, err := ClaudeRestore(context.Background(), ClaudePorts{Backup: backup}, "/b", created.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(result.Restored) != 0 || len(result.Skipped) != 1 {
+		t.Fatalf("restored = %d, skipped = %d", len(result.Restored), len(result.Skipped))
+	}
+}

@@ -447,3 +447,34 @@ func TestNewPlanCarriesRootAndWarnings(t *testing.T) {
 		t.Fatalf("warnings must be an empty list, not nil")
 	}
 }
+
+func TestNewPlanCredentialFileIsNotRestorable(t *testing.T) {
+	plan, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude/.credentials.json", Resolved: "/h/.claude/.credentials.json", Level: LevelHigh, Kind: KindCredentialFile},
+	}}, LevelHigh)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(plan.Steps) != 1 {
+		t.Fatalf("steps = %d, want 1", len(plan.Steps))
+	}
+	step := plan.Steps[0]
+	if step.Action != ActionDeleteCredential {
+		t.Fatalf("action = %s, want %s", step.Action, ActionDeleteCredential)
+	}
+	if step.Restorable {
+		t.Fatalf("a credential file must not be restorable")
+	}
+	if !step.Confirm {
+		t.Fatalf("a credential file must require the CONFIRM prompt")
+	}
+}
+
+func TestNewPlanRejectsCredentialFileOutsideHigh(t *testing.T) {
+	_, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude/.credentials.json", Level: LevelMedium, Kind: KindCredentialFile},
+	}}, LevelAll)
+	if !errors.Is(err, ErrCredentialOutsideHigh) {
+		t.Fatalf("err = %v, want %v", err, ErrCredentialOutsideHigh)
+	}
+}

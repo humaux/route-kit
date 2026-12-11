@@ -34,12 +34,13 @@ var telemetryVars = []string{
 }
 
 type ClaudePorts struct {
-	Inventory   port.ClaudeInventory
-	Mover       port.ClaudeMover
-	JSON        port.ClaudeJSONEditor
-	Credentials port.CredentialStore
-	Processes   port.ProcessChecker
-	Backup      port.ClaudeBackupStore
+	Inventory       port.ClaudeInventory
+	Mover           port.ClaudeMover
+	JSON            port.ClaudeJSONEditor
+	Credentials     port.CredentialStore
+	CredentialFiles port.ClaudeCredentialFileStore
+	Processes       port.ProcessChecker
+	Backup          port.ClaudeBackupStore
 }
 
 type ClaudeOptions struct {
@@ -214,6 +215,15 @@ func applyStep(ctx context.Context, ports ClaudePorts, batchDir string, index in
 		item.Backup = dst
 		return item, nil
 	case claudeclean.ActionDeleteCredential:
+		if step.Kind == claudeclean.KindCredentialFile {
+			if ports.CredentialFiles == nil {
+				return item, fmt.Errorf("claudeclean: credential files are not supported on this platform")
+			}
+			if err := ports.CredentialFiles.Delete(step.Resolved); err != nil {
+				return item, err
+			}
+			return item, nil
+		}
 		if ports.Credentials == nil {
 			return item, fmt.Errorf("claudeclean: credentials are not supported on this platform")
 		}

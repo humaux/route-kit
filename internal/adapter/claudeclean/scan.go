@@ -102,6 +102,21 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 			Kind:     kind,
 		})
 		return nil
+	case claudeclean.KindCredentialFile:
+		abs := s.expand(e.Path)
+		if _, err := os.Lstat(abs); err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("claudeclean: credential file %s: %w", e.Path, err)
+		}
+		inv.Entries = append(inv.Entries, claudeclean.Entry{
+			Path:     e.Path,
+			Resolved: abs,
+			Level:    level,
+			Kind:     kind,
+		})
+		return nil
 	case claudeclean.KindJSONField:
 		abs := s.expand(e.Path)
 		present, err := jsonFieldPresent(abs, e.Field)
