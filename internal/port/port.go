@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
@@ -160,6 +161,8 @@ type LocationStatus struct {
 type LocationReader interface {
 	ReadLocation(ctx context.Context) LocationStatus
 }
+
+var ErrNotEnoughSpace = errors.New("claudeclean: not enough free space for a cross-volume move")
 
 type ClaudeInventory interface {
 	Scan(ctx context.Context) (claudeclean.Inventory, error)

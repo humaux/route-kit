@@ -2,14 +2,11 @@ package claudeclean
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 )
-
-var ErrNotEnoughSpace = errors.New("claudeclean: not enough free space for a cross-volume move")
 
 type Mover struct{}
 

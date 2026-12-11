@@ -11,16 +11,16 @@ import (
 	"github.com/humaux/route-kit/internal/port"
 )
 
-type fakeInventory struct {
+type fakeClaudeInventory struct {
 	inv claudeclean.Inventory
 	err error
 }
 
-func (f fakeInventory) Scan(ctx context.Context) (claudeclean.Inventory, error) {
+func (f fakeClaudeInventory) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 	return f.inv, f.err
 }
 
-type fakeMover struct {
+type fakeClaudeMover struct {
 	order  *[]string
 	failOn string
 	same   bool
@@ -28,11 +28,11 @@ type fakeMover struct {
 	moved  []string
 }
 
-func (f *fakeMover) SameVolume(a, b string) (bool, error) { return f.same, nil }
+func (f *fakeClaudeMover) SameVolume(a, b string) (bool, error) { return f.same, nil }
 
-func (f *fakeMover) FreeBytes(path string) (int64, error) { return f.free, nil }
+func (f *fakeClaudeMover) FreeBytes(path string) (int64, error) { return f.free, nil }
 
-func (f *fakeMover) Move(ctx context.Context, src, dst string) error {
+func (f *fakeClaudeMover) Move(ctx context.Context, src, dst string) error {
 	if f.order != nil {
 		*f.order = append(*f.order, "move:"+src)
 	}
@@ -43,53 +43,53 @@ func (f *fakeMover) Move(ctx context.Context, src, dst string) error {
 	return nil
 }
 
-func (f *fakeMover) Restore(ctx context.Context, src, dst string) error {
+func (f *fakeClaudeMover) Restore(ctx context.Context, src, dst string) error {
 	if f.order != nil {
 		*f.order = append(*f.order, "restore:"+dst)
 	}
 	return nil
 }
 
-type fakeJSON struct {
+type fakeClaudeJSON struct {
 	order  *[]string
 	fields []string
 }
 
-func (f *fakeJSON) Copy(path, dst string) error {
+func (f *fakeClaudeJSON) Copy(path, dst string) error {
 	if f.order != nil {
 		*f.order = append(*f.order, "copy:"+path)
 	}
 	return nil
 }
 
-func (f *fakeJSON) RemoveFields(path string, fields []string) error {
+func (f *fakeClaudeJSON) RemoveFields(path string, fields []string) error {
 	f.fields = append(f.fields, fields...)
 	return nil
 }
 
-type fakeCredentials struct {
+type fakeClaudeCredentials struct {
 	deleted []string
 }
 
-func (f *fakeCredentials) Exists(ctx context.Context, service string) (bool, error) {
+func (f *fakeClaudeCredentials) Exists(ctx context.Context, service string) (bool, error) {
 	return true, nil
 }
 
-func (f *fakeCredentials) Delete(ctx context.Context, service string) error {
+func (f *fakeClaudeCredentials) Delete(ctx context.Context, service string) error {
 	f.deleted = append(f.deleted, service)
 	return nil
 }
 
-type fakeProcesses struct {
+type fakeClaudeProcesses struct {
 	running []string
 	err     error
 }
 
-func (f fakeProcesses) Running(ctx context.Context) ([]string, error) {
+func (f fakeClaudeProcesses) Running(ctx context.Context) ([]string, error) {
 	return f.running, f.err
 }
 
-type fakeBackup struct {
+type fakeClaudeBackup struct {
 	dir      string
 	manifest port.ClaudeBackupManifest
 	batches  []port.ClaudeBackupBatch
@@ -97,29 +97,29 @@ type fakeBackup struct {
 	loadErr  error
 }
 
-func (f *fakeBackup) Create(root string) (port.ClaudeBackupBatch, error) {
+func (f *fakeClaudeBackup) Create(root string) (port.ClaudeBackupBatch, error) {
 	f.dir = root + "/batch-1"
 	f.manifest = port.ClaudeBackupManifest{CreatedAt: time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)}
 	return port.ClaudeBackupBatch{Dir: f.dir, CreatedAt: f.manifest.CreatedAt}, nil
 }
 
-func (f *fakeBackup) List(root string) ([]port.ClaudeBackupBatch, error) {
+func (f *fakeClaudeBackup) List(root string) ([]port.ClaudeBackupBatch, error) {
 	return f.batches, nil
 }
 
-func (f *fakeBackup) Load(dir string) (port.ClaudeBackupManifest, error) {
+func (f *fakeClaudeBackup) Load(dir string) (port.ClaudeBackupManifest, error) {
 	if f.loadErr != nil {
 		return port.ClaudeBackupManifest{}, f.loadErr
 	}
 	return f.manifest, nil
 }
 
-func (f *fakeBackup) Save(dir string, manifest port.ClaudeBackupManifest) error {
+func (f *fakeClaudeBackup) Save(dir string, manifest port.ClaudeBackupManifest) error {
 	f.manifest = manifest
 	return nil
 }
 
-func (f *fakeBackup) Remove(dir string) error {
+func (f *fakeClaudeBackup) Remove(dir string) error {
 	f.removed = append(f.removed, dir)
 	return nil
 }
@@ -130,13 +130,13 @@ func inventory(entries ...claudeclean.Entry) claudeclean.Inventory {
 
 func TestClaudeApplyRefusesRunningClaude(t *testing.T) {
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(claudeclean.Entry{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
 			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
 		})},
-		Mover:     &fakeMover{},
-		JSON:      &fakeJSON{},
-		Processes: fakeProcesses{running: []string{"/usr/local/bin/claude"}},
-		Backup:    &fakeBackup{},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{running: []string{"/usr/local/bin/claude"}},
+		Backup:    &fakeClaudeBackup{},
 	}
 	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelAll})
 	if !errors.Is(err, ErrClaudeRunning) {
@@ -146,13 +146,13 @@ func TestClaudeApplyRefusesRunningClaude(t *testing.T) {
 
 func TestClaudeApplyNeedsConfirmForHighLayer(t *testing.T) {
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(claudeclean.Entry{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
 			Path: "~/.claude.json", Resolved: "/h/.claude.json", Level: claudeclean.LevelHigh, Kind: claudeclean.KindJSONField, Field: "userID",
 		})},
-		Mover:     &fakeMover{},
-		JSON:      &fakeJSON{},
-		Processes: fakeProcesses{},
-		Backup:    &fakeBackup{},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
 	}
 	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelAll})
 	if !errors.Is(err, ErrConfirmRequired) {
@@ -160,7 +160,7 @@ func TestClaudeApplyNeedsConfirmForHighLayer(t *testing.T) {
 	}
 
 	var confirmed claudeclean.Plan
-	ports.Backup = &fakeBackup{}
+	ports.Backup = &fakeClaudeBackup{}
 	if _, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
 		BackupRoot: t.TempDir(),
 		Level:      claudeclean.LevelAll,
@@ -174,16 +174,16 @@ func TestClaudeApplyNeedsConfirmForHighLayer(t *testing.T) {
 }
 
 func TestClaudeApplyStopsOnFirstError(t *testing.T) {
-	jsonEditor := &fakeJSON{}
+	jsonEditor := &fakeClaudeJSON{}
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(
+		Inventory: fakeClaudeInventory{inv: inventory(
 			claudeclean.Entry{Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir},
 			claudeclean.Entry{Path: "~/.claude/debug", Resolved: "/h/.claude/debug", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir},
 		)},
-		Mover:     &fakeMover{failOn: "/h/.claude/debug"},
+		Mover:     &fakeClaudeMover{failOn: "/h/.claude/debug"},
 		JSON:      jsonEditor,
-		Processes: fakeProcesses{},
-		Backup:    &fakeBackup{},
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
 	}
 	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelAll})
 	if err == nil {
@@ -199,18 +199,18 @@ func TestClaudeApplyStopsOnFirstError(t *testing.T) {
 
 func TestClaudeApplyMovesThenEditsThenCredentials(t *testing.T) {
 	var order []string
-	credentials := &fakeCredentials{}
+	credentials := &fakeClaudeCredentials{}
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(
+		Inventory: fakeClaudeInventory{inv: inventory(
 			claudeclean.Entry{Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir},
 			claudeclean.Entry{Path: "~/.claude.json", Resolved: "/h/.claude.json", Level: claudeclean.LevelHigh, Kind: claudeclean.KindJSONField, Field: "userID"},
 			claudeclean.Entry{Path: "Claude Code-credentials", Resolved: "Claude Code-credentials", Level: claudeclean.LevelHigh, Kind: claudeclean.KindCredential},
 		)},
-		Mover:       &fakeMover{order: &order},
-		JSON:        &fakeJSON{order: &order},
+		Mover:       &fakeClaudeMover{order: &order},
+		JSON:        &fakeClaudeJSON{order: &order},
 		Credentials: credentials,
-		Processes:   fakeProcesses{},
-		Backup:      &fakeBackup{},
+		Processes:   fakeClaudeProcesses{},
+		Backup:      &fakeClaudeBackup{},
 	}
 	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
 		BackupRoot: t.TempDir(),
@@ -242,13 +242,13 @@ func TestClaudeApplyMovesThenEditsThenCredentials(t *testing.T) {
 
 func TestClaudeApplyReportsRetainDays(t *testing.T) {
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(claudeclean.Entry{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
 			Path: "~/.claude/cache", Resolved: "/h/.claude/cache", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
 		})},
-		Mover:     &fakeMover{},
-		JSON:      &fakeJSON{},
-		Processes: fakeProcesses{},
-		Backup:    &fakeBackup{},
+		Mover:     &fakeClaudeMover{},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
 	}
 	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelAll, RetainDays: 3})
 	if err != nil {
@@ -269,7 +269,7 @@ func TestClaudeApplyReportsRetainDays(t *testing.T) {
 func TestClaudeRestoreIsReverseAndSkipsCredentials(t *testing.T) {
 	var order []string
 	created := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
-	backup := &fakeBackup{manifest: port.ClaudeBackupManifest{
+	backup := &fakeClaudeBackup{manifest: port.ClaudeBackupManifest{
 		CreatedAt:  created,
 		RetainDays: 7,
 		Items: []port.ClaudeBackupItem{
@@ -279,8 +279,8 @@ func TestClaudeRestoreIsReverseAndSkipsCredentials(t *testing.T) {
 		},
 	}}
 	ports := ClaudePorts{
-		Mover:  &fakeMover{order: &order},
-		JSON:   &fakeJSON{order: &order},
+		Mover:  &fakeClaudeMover{order: &order},
+		JSON:   &fakeClaudeJSON{order: &order},
 		Backup: backup,
 	}
 	result, err := ClaudeRestore(context.Background(), ports, "/b", created.Add(24*time.Hour))
@@ -297,7 +297,7 @@ func TestClaudeRestoreIsReverseAndSkipsCredentials(t *testing.T) {
 
 func TestClaudeRestoreRefusesExpiredBatch(t *testing.T) {
 	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	ports := ClaudePorts{Backup: &fakeBackup{manifest: port.ClaudeBackupManifest{CreatedAt: created, RetainDays: 7}}}
+	ports := ClaudePorts{Backup: &fakeClaudeBackup{manifest: port.ClaudeBackupManifest{CreatedAt: created, RetainDays: 7}}}
 	_, err := ClaudeRestore(context.Background(), ports, "/b", created.AddDate(0, 0, 8))
 	if !errors.Is(err, ErrBackupExpired) {
 		t.Fatalf("err = %v, want %v", err, ErrBackupExpired)
@@ -306,7 +306,7 @@ func TestClaudeRestoreRefusesExpiredBatch(t *testing.T) {
 
 func TestClaudePurgeRemovesOnlyExpired(t *testing.T) {
 	now := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
-	backup := &fakeBackup{
+	backup := &fakeClaudeBackup{
 		batches: []port.ClaudeBackupBatch{
 			{Dir: "/b/old"},
 			{Dir: "/b/new"},
@@ -325,12 +325,12 @@ func TestClaudePurgeRemovesOnlyExpired(t *testing.T) {
 
 func TestClaudePlanPurgesBeforePlanning(t *testing.T) {
 	now := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
-	backup := &fakeBackup{
+	backup := &fakeClaudeBackup{
 		batches:  []port.ClaudeBackupBatch{{Dir: "/b/old"}},
 		manifest: port.ClaudeBackupManifest{CreatedAt: now.AddDate(0, 0, -8), RetainDays: 7},
 	}
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory()},
+		Inventory: fakeClaudeInventory{inv: inventory()},
 		Backup:    backup,
 	}
 	result, err := ClaudePlan(context.Background(), ports, ClaudeOptions{BackupRoot: "/b", Level: claudeclean.LevelAll, Now: now})
@@ -347,10 +347,10 @@ func TestClaudePlanPurgesBeforePlanning(t *testing.T) {
 
 func TestClaudePlanSurfacesProtectedOverlap(t *testing.T) {
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: inventory(claudeclean.Entry{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
 			Path: "~/.claude/skills/foo", Resolved: "/h/.claude/skills/foo", Level: claudeclean.LevelLow, Kind: claudeclean.KindDir,
 		})},
-		Backup: &fakeBackup{},
+		Backup: &fakeClaudeBackup{},
 	}
 	_, err := ClaudePlan(context.Background(), ports, ClaudeOptions{Level: claudeclean.LevelAll, Now: time.Now()})
 	if !errors.Is(err, claudeclean.ErrProtectedOverlap) {
@@ -360,13 +360,13 @@ func TestClaudePlanSurfacesProtectedOverlap(t *testing.T) {
 
 func TestClaudeApplyRefusesInsufficientSpace(t *testing.T) {
 	ports := ClaudePorts{
-		Inventory: fakeInventory{inv: claudeclean.Inventory{Entries: []claudeclean.Entry{
+		Inventory: fakeClaudeInventory{inv: claudeclean.Inventory{Entries: []claudeclean.Entry{
 			{Path: "~/Library/Application Support/Claude", Resolved: "/h/Library/Application Support/Claude", Level: claudeclean.LevelHigh, Kind: claudeclean.KindDir, Bytes: 1 << 30},
 		}}},
-		Mover:     &fakeMover{same: false, free: 1 << 20},
-		JSON:      &fakeJSON{},
-		Processes: fakeProcesses{},
-		Backup:    &fakeBackup{},
+		Mover:     &fakeClaudeMover{same: false, free: 1 << 20},
+		JSON:      &fakeClaudeJSON{},
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
 	}
 	_, err := ClaudeApply(context.Background(), ports, ClaudeOptions{
 		BackupRoot: t.TempDir(),
@@ -376,7 +376,7 @@ func TestClaudeApplyRefusesInsufficientSpace(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a cross-volume move without space must be refused")
 	}
-	if !errors.Is(err, claudeclean.ErrNotEnoughSpace) {
+	if !errors.Is(err, port.ErrNotEnoughSpace) {
 		t.Fatalf("err = %v, want ErrNotEnoughSpace", err)
 	}
 }

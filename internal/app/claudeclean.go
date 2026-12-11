@@ -56,10 +56,11 @@ type ClaudePlanResult struct {
 }
 
 type ClaudeApplyResult struct {
-	Plan     claudeclean.Plan        `json:"plan"`
-	BatchDir string                  `json:"batch_dir"`
-	Done     []port.ClaudeBackupItem `json:"done"`
-	Purged   []string                `json:"purged,omitempty"`
+	Plan       claudeclean.Plan        `json:"plan"`
+	BatchDir   string                  `json:"batch_dir"`
+	Done       []port.ClaudeBackupItem `json:"done"`
+	Purged     []string                `json:"purged,omitempty"`
+	RetainDays int                     `json:"retain_days"`
 }
 
 type ClaudeRestoreResult struct {
@@ -162,7 +163,7 @@ func applyStep(ctx context.Context, ports ClaudePorts, batchDir string, index in
 				return item, err
 			}
 			if free < step.Bytes {
-				return item, fmt.Errorf("%w: need %d bytes, %d available", claudeclean.ErrNotEnoughSpace, step.Bytes, free)
+				return item, fmt.Errorf("%w: need %d bytes, %d available", port.ErrNotEnoughSpace, step.Bytes, free)
 			}
 		}
 		if err := ports.Mover.Move(ctx, step.Resolved, dst); err != nil {
