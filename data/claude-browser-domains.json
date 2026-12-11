@@ -1,0 +1,7 @@
+[
+  {"kind":"suffix","value":"claude.ai","reason":"Claude web app cookies and site data","source":"data/sets/ai.json (Claude main service)","verified":"2026-12-11"},
+  {"kind":"suffix","value":"claude.com","reason":"Claude product cookies and site data","source":"data/sets/ai.json (Claude product domain)","verified":"2026-12-11"},
+  {"kind":"suffix","value":"anthropic.com","reason":"Anthropic console and account cookies","source":"data/sets/ai.json (Anthropic main domain)","verified":"2026-12-11"},
+  {"kind":"suffix","value":"claudeusercontent.com","reason":"Claude user content host cookies","source":"data/sets/ai.json (Claude user content domain)","verified":"2026-12-11"},
+  {"kind":"suffix","value":"claudemcpcontent.com","reason":"Claude MCP content host cookies","source":"data/sets/ai.json (Claude MCP content domain)","verified":"2026-12-11"}
+]

@@ -1,0 +1,119 @@
+const fs = require("fs");
+const path = require("path");
+
+const root = path.resolve(__dirname, "..");
+const errors = [];
+
+function readJson(rel) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
+  } catch (err) {
+    errors.push(rel + ": " + err.message);
+    return null;
+  }
+}
+
+function report(rel, index, message) {
+  errors.push(rel + "[" + index + "]: " + message);
+}
+
+const PLATFORMS = new Set(["all", "darwin", "linux", "windows"]);
+const LAYERS = new Set(["low", "medium", "high", "browser"]);
+const KINDS = new Set(["dir", "file", "file-glob", "json-field", "credential", "browser-profile"]);
+const PROTECTED = [
+  "~/.claude/settings.json",
+  "~/.claude/settings.local.json",
+  "~/.claude/CLAUDE.md",
+  "~/.claude/skills",
+  "~/.claude/plugins",
+  "~/.claude/agents",
+  "~/.claude/hooks",
+  "~/.claude/commands",
+  "~/.claude/projects/*/memory",
+  "/Applications/Claude.app"
+];
+
+function segments(p) {
+  return p.split("/").filter((s) => s !== "");
+}
+
+function overlaps(a, b) {
+  const sa = segments(a);
+  const sb = segments(b);
+  const n = Math.min(sa.length, sb.length);
+  for (let i = 0; i < n; i++) {
+    const x = sa[i];
+    const y = sb[i];
+    if (x === "*" || y === "*") continue;
+    if (x !== y) return false;
+  }
+  return true;
+}
+
+function validVerified(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}/
+    .test(v) && v.length >= 10;
+}
+
+const paths = readJson("data/claude-paths.json");
+if (!Array.isArray(paths) || paths.length === 0) {
+  errors.push("data/claude-paths.json: must be a non-empty array");
+} else {
+  paths.forEach((entry, i) => {
+    if (!PLATFORMS.has(entry.platform)) report("data/claude-paths.json", i, "unknown platform " + entry.platform);
+    if (!LAYERS.has(entry.layer)) report("data/claude-paths.json", i, "unknown layer " + entry.layer);
+    if (!KINDS.has(entry.kind)) report("data/claude-paths.json", i, "unknown kind " + entry.kind);
+    if (typeof entry.path !== "string" || entry.path === "") {
+      report("data/claude-paths.json", i, "missing path");
+    }
+    if (typeof entry.reason !== "string" || entry.reason === "") {
+      report("data/claude-paths.json", i, "missing reason");
+    }
+    if (typeof entry.source !== "string" || entry.source === "") {
+      report("data/claude-paths.json", i, "missing source");
+    }
+    if (!validVerified(entry.verified)) {
+      report("data/claude-paths.json", i, "missing or malformed verified date");
+    }
+    if (entry.kind === "json-field" && (typeof entry.field !== "string" || entry.field === "")) {
+      report("data/claude-paths.json", i, "json-field entry needs field");
+    }
+    if (entry.kind === "credential" && !entry.path.startsWith("Claude Code-")) {
+      report("data/claude-paths.json", i, "credential path must be a Claude keychain service name");
+    }
+    if (typeof entry.path === "string") {
+      for (const p of PROTECTED) {
+        if (overlaps(entry.path, p)) {
+          report("data/claude-paths.json", i, "path overlaps protected path " + p);
+        }
+      }
+    }
+  });
+}
+
+const domains = readJson("data/claude-browser-domains.json");
+const ai = readJson("data/sets/ai.json");
+if (!Array.isArray(domains) || domains.length === 0) {
+  errors.push("data/claude-browser-domains.json: must be a non-empty array");
+} else if (Array.isArray(ai)) {
+  const known = new Set(ai.map((e) => e.value));
+  domains.forEach((entry, i) => {
+    if (!validVerified(entry.verified)) report("data/claude-browser-domains.json", i, "missing verified date");
+    if (typeof entry.source !== "string" || entry.source === "") report("data/claude-browser-domains.json", i, "missing source");
+    if (!known.has(entry.value)) {
+      report("data/claude-browser-domains.json", i, entry.value + " is not in data/sets/ai.json");
+    }
+  });
+  const forbidden = ["google.com", "apple.com", "accounts.google.com", "appleid.apple.com"];
+  domains.forEach((entry, i) => {
+    if (forbidden.includes(entry.value)) {
+      report("data/claude-browser-domains.json", i, entry.value + " is a third-party identity domain and must not be cleared");
+    }
+  });
+}
+
+if (errors.length > 0) {
+  for (const e of errors) console.error("::error::" + e);
+  process.exit(1);
+}
+console.log("claude path data passed: " + paths.length + " paths, " + domains.length + " browser domains, no protected overlap");

@@ -12,3 +12,6 @@
 | Posture | Posture | Device settings that should match the egress: system timezone, automatic timezone, location services. |
 | Plan | Posture | Ordered steps that would bring posture in line with the egress. Data only; nothing is changed until `apply`. |
 | Backup | Posture | Original values captured before `apply`, used by `restore`. |
+| Layer | Claude clean | One of the three cleanup tiers: `low` (regenerable), `medium` (records), `high` (identity and login). `all` means all three. |
+| Backup batch | Claude clean | One timestamped directory under the backup root holding everything `apply` moved or copied in a single run; `restore` and `purge-backup` act on a whole batch. |
+| Guided step | Claude clean | A step the program cannot perform and prints for the user to carry out by hand, such as clearing a browser's site data; never reported as done. |

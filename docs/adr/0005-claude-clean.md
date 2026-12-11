@@ -1,0 +1,141 @@
+# ADR-0005：Claude 本机环境清理（`claude-clean`）
+
+- 状态：**已接受（Accepted，Owner 2026-12-11 批准）**
+- 日期：2026-12-11
+- 决策人：Owner（luogangan7-lgtm）
+- 关联：ADR-0001（范围与架构边界）、ADR-0002（客户端分发）、`posture`（时区与定位）
+
+## 1. 背景
+
+route-kit 的用户在调整网络出口后，通常还会清理 Claude 的本机环境。现有工具（2026-12-11 调研）都覆盖不全：
+
+| 工具 | 可再生数据 | 会话记录 | 身份与登录 | 不采用的原因 |
+|---|---|---|---|---|
+| suyuan2022/suyuan-skill `claude-cleanup`（MIT） | ✅ | ❌ 明确保护 | ✅ | 不清会话记录；清理只支持 macOS；会提示改成台北时区，和 posture 冲突 |
+| geminiwen/cccleaner（无许可证） | ✅ | ✅ | ✅ | 没有许可证，不能复用代码；只支持 macOS 和 Linux；会写死 `TZ=America/Los_Angeles`；依赖 `jq` |
+| chyroc/claude-code-reset（MIT） | 部分 | ❌ | ✅ | 不清会话记录 |
+| GarrickZ2/claude-code-cleaner（MIT） | ✅ | ✅ | ❌ | 只管磁盘空间 |
+
+Claude Code 自带的清理每 24 小时最多运行一次，只能通过 `cleanupPeriodDays` 调整，不处理身份字段、遥测缓冲区和登录凭据。
+
+Owner 决定（2026-12-11）：
+- route-kit 自己实现；
+- 不带参数时默认清理**全部三层**；
+- **包括 Claude Desktop** 的登录状态和数据（不删除应用本身），**Cowork 会话和虚拟机镜像也一起清**（O-16）；
+- 备份**自动删除**（O-17）；
+- 清理 high 层前**再输入一次 `CONFIRM`**（O-18）；
+- **浏览器里 Claude 的缓存和登录状态也要清**，采用**引导清理**（O-19）：程序给出每个浏览器的清理步骤，由用户在浏览器里手动清，程序不改浏览器文件。
+
+## 2. 决策
+
+### 2.1 范围变更
+
+ADR-0001 的范围增加一项：**Claude 本机环境清理**。它是一个独立的子命令，和 `posture` 平行，互不调用。
+
+**定位**：隐私清理，以及把 Claude 恢复成“刚安装”的状态，效果相当于重装一次。
+**不做**：规避封禁、关联多个账号、伪造设备标识、绕过平台风控。README 和命令帮助都不能按这个方向描述。程序只**删除或移走**本地数据，由官方客户端自己重新生成标识，不写入任何伪造的值。
+
+### 2.2 命令
+
+```
+route-kit claude-clean plan    [--level low|medium|high|all] [--json]
+route-kit claude-clean apply   [--level ...] [--backup-dir <dir>] --apply
+route-kit claude-clean restore [--backup <dir>]
+route-kit claude-clean purge-backup [--backup <dir>] --apply
+```
+
+- `--level` 不写时为 `all`。
+- `apply` 不带 `--apply` 时只打印计划，和 `posture apply` 的行为一致。
+- 每次 `apply` 前都会先完整打印计划：每一项写明路径、大小、所属层、是否可以恢复。
+
+### 2.3 三层内容
+
+具体路径**不写死在代码里**，放在数据文件 `data/claude-paths.json` 中，格式和 `data/sets/*.json` 一致。每条写明 `platform`、`layer`、`path`、`kind`（dir、file、json-field、credential）、`reason`、`source`、`verified`（核对日期）。
+没有收录在这个文件里的路径一律不处理，并在 plan 里列为“未识别，未处理”。
+
+| 层 | 内容（实施前逐条按官方文档和实际安装核实） |
+|---|---|
+| low：可以重新生成 | `~/.claude` 下的 `telemetry`、`cache`、`debug`、`paste-cache`、`shell-snapshots`、`session-env`、`statsig`、`stats-cache.json`；系统缓存和日志目录（例如 macOS 的 `~/Library/Caches/claude-cli-nodejs`、`~/Library/Logs/Claude`） |
+| medium：记录类 | `~/.claude/projects/*/*.jsonl` 会话记录、`history.jsonl`、`file-history`、`todos`、`plans`、`tasks` |
+| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（例如 `userID`、`machineID`、`anonymousId`、`oauthAccount`，以及各类账号缓存，以核实结果为准）；登录凭据（macOS 钥匙串条目；Linux 和 Windows 上的 `~/.claude/.credentials.json`，以官方文档为准）；`~/.claude/backups/` 下含旧身份信息的备份；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
+
+### 2.3a 浏览器（引导清理，O-19）
+
+浏览器数据**不由程序删除**。原因：Chromium 和 Firefox 的 Cookie 存在 SQLite 里，Go 标准库读写不了，项目又要求 `go.mod` 零依赖；Chromium 的 Local Storage 是所有网站共用一个库，没法只删 Claude 的；Safari 用的是私有格式，还需要“完全磁盘访问”权限；浏览器开着时这些文件也不能动。用浏览器自带的“清除站点数据”最可靠，也不会误伤别的网站。
+
+- **检测（只读）**：`plan` 列出本机装了哪些浏览器，以及每个浏览器有几个配置文件（profile）：Chrome、Edge、Brave、Arc、Chromium、Firefox，macOS 上还有 Safari。检测只看目录是否存在、统计 profile 数量，**不读取 Cookie、历史记录等任何内容**。检测路径和 Claude 路径一样写在 `data/claude-paths.json` 里，`kind` 为 `browser-profile`，每条注明来源。
+- **只清 Claude 自己的域名**：`claude.ai`、`claude.com`、`anthropic.com`、`claudeusercontent.com`、`claudemcpcontent.com`（以 `ai.json` 为准，由数据文件统一列出）。
+- **不碰第三方登录用的域名**：`google.com`、`accounts.google.com`、`apple.com`、`appleid.apple.com` 等。如果用户是用 Google 或 Apple 账号登录 Claude 的，清掉这些会让该账号的所有服务都退出登录。plan 里要写明这一点。
+- **给出的步骤**（每个浏览器、每个 profile 各一份）：
+  1. 先在 claude.ai 页面上手动退出登录，这样服务端的会话也会失效。
+  2. 打开浏览器的站点数据设置（Chromium 类给直达地址，例如 `chrome://settings/content/all?searchSubpage=claude.ai`；Firefox、Safari 给菜单路径），逐个搜索上面的 Claude 域名并删除。
+  3. 如果装了 Claude in Chrome 扩展，到扩展管理页移除它（扩展会随之删除自己的数据）。
+  4. 每个浏览器的直达地址和菜单路径，实施时都要按该浏览器官方帮助文档核实，并在数据文件里注明来源和核对日期。
+- **什么时候显示**：`plan` 里单独作为一节“浏览器（需手动）”；`apply` 结束时再打印一次，标注为“未完成，需手动”。程序**不会**在这一部分显示“已清理”。
+- **不做**：不读写浏览器的任何文件；不结束浏览器进程；不调用 `sqlite3`；不清浏览器的整体缓存或历史记录。
+
+**永远不动**：`settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`projects/*/memory/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
+
+`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。
+
+### 2.4 安全规则
+
+1. **Claude 正在运行时拒绝执行**：检测到 Claude Code 或 Claude Desktop 的进程就退出，并告诉用户先关掉哪些进程。程序不会自己结束进程。进程名在各平台适配器里核实后写定。
+2. **移走，而不是删除**：`apply` 把目录和文件**移进备份目录**，`~/.claude.json` 则先复制一份原文件再修改。`restore` 原样移回来；只有 `purge-backup --apply` 才会真正删除。
+3. **登录凭据不备份**：钥匙串和凭据文件里是登录密钥，不导出到备份里。删除后需要重新登录，plan 里会写明“不可恢复，需要重新登录”。
+4. **备份位置和权限**：默认放在 `os.UserConfigDir()/route-kit/claude-clean/<时间戳>/`，目录权限 0700，文件权限 0600。备份目录本身就含有身份信息。
+4a. **备份自动删除（O-17）**：默认保留 **7 天**，可用 `--retain-days <n>` 调整（最小 1）。route-kit 不是常驻程序，所以自动删除发生在**下一次运行任何 `claude-clean` 子命令时**：先删掉超过保留期的备份批次，再执行本次操作，并在输出里列出删了哪些批次。`apply` 结束时提示“备份将保留到 <日期>，之后不能再 restore”；`restore` 遇到已过期或已删除的批次时报错并说明原因。`purge-backup` 仍然可以随时手动删除。
+4b. **high 层二次确认（O-18）**：计划里包含 high 层条目时，`--apply` 之外还要在终端输入 `CONFIRM`（区分大小写）才执行。输入不是终端（例如管道）时直接拒绝，除非带 `--yes`。不接受从参数或环境变量传入确认词。
+5. **空间检查**：备份目录和源目录不在同一个卷上时，“移走”实际上变成复制，需要先检查剩余空间，不够就拒绝执行。Cowork 虚拟机镜像体积大，这一条对它尤其重要。
+6. **出错就停**：任何一步失败都立即停止，报告哪些已经完成、哪些没有做、怎么用 `restore` 回退。不会笼统地说“清理成功”。
+7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置。
+
+### 2.5 架构
+
+- `internal/domain/claudeclean`：纯数据。输入是盘点结果（发现了哪些条目、在哪一层、多大），输出是有序的步骤列表。层级过滤、保护路径检查、步骤顺序都在这里完成。保持 depguard 规则：不导入 `os`、`net`。
+- `internal/port`：新增 `ClaudeInventory`、`ClaudeMover`、`ClaudeJSONEditor`、`CredentialStore`、`ProcessChecker`、`ClaudeBackupStore` 这几个接口。
+- `internal/adapter/system/{darwin,linux,windows}`：各平台的路径展开、进程检测、凭据删除（macOS 用 `security delete-generic-password`，具体服务名以核实结果为准）。
+- `internal/app/claudeclean.go`：把以上部分串起来，形成 plan、apply、restore、purge 四个流程。
+
+### 2.6 测试
+
+- domain：各层过滤、保护路径重叠时拒绝、步骤顺序，全部用表驱动测试。
+- adapter：用假的 Runner 和假的文件系统；凭据删除只验证调用的命令和参数，不真正操作钥匙串。
+- **CI 端到端**：在三个 OS 的 runner 上，把 `HOME`（Windows 上是 `USERPROFILE`）指向临时目录，造一套假的 `~/.claude` 和 `~/.claude.json`，依次跑 `plan → apply → restore`，校验文件内容和恢复前完全一致；再跑 `apply → purge-backup`，校验备份已删除、保护路径没有被碰过。
+- 增加一个“Claude 正在运行”的模拟用例，验证会被拒绝。
+
+## 3. 不做的事
+
+- 不删除 Claude Desktop 应用本身。
+- 不结束任何进程。
+- 不备份、不导出登录凭据。
+- 不修改时区、语言、代理或遥测设置。
+- 不修改任何项目目录。
+- 不清空系统废纸篓。
+- 不读写任何浏览器文件（浏览器部分只给引导步骤）。
+
+## 4. Owner 决定（2026-12-11）
+
+| # | 事项 | 决定 |
+|---|---|---|
+| O-16 | Cowork 会话和虚拟机镜像 | **随 high 层一起清**，plan 中单独列出大小 |
+| O-17 | 备份是否自动删除 | **自动删除**，默认保留 7 天，下次运行时清理过期批次 |
+| O-18 | high 层是否二次确认 | **要**，终端输入 `CONFIRM`；非终端需 `--yes` |
+| O-19 | 浏览器中 Claude 的缓存和登录状态 | **要清，采用引导清理**：程序列出步骤，用户手动清，程序不改浏览器文件 |
+
+## 5. 被否决的方案
+
+| 方案 | 否决原因 |
+|---|---|
+| 只在 README 推荐 suyuan2022 的 skill | 不清会话记录，满足不了“三层都清”的需求 |
+| 复用 geminiwen/cccleaner 的代码 | 没有许可证 |
+| 直接 `rm` 删除，不备份 | 不可恢复，和 posture 的 plan / apply / restore 原则不一致 |
+| 程序自动删浏览器的 Cookie 和站点数据（调用 `sqlite3`，或只删按站点分开的目录） | 需要外部工具或依赖；Chromium 的 Local Storage 删不了单个网站；Safari 格式私有；随浏览器版本变化，容易失效；Owner 选择了引导清理 |
+| 生成新的伪造 ID 写回去 | 超出“恢复成刚安装的状态”这个定位，属于伪造标识 |
+
+## 6. 来源
+
+- suyuan2022/suyuan-skill `claude-cleanup/SKILL.md`（MIT，2026-12-04 更新）
+- geminiwen/cccleaner README、chyroc/claude-code-reset README、GarrickZ2/claude-code-cleaner README（2026-12-11 抓取）
+- YoraiLevi，《Claude Code 2.1.234 — every automatic file cleanup》gist
+- Claude Code 官方文档：Data usage（本地会话记录保存在 `~/.claude/projects/`，`cleanupPeriodDays` 默认 30 天）
