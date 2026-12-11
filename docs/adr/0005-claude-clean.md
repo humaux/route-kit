@@ -47,7 +47,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - `--level` 不写时为 `all`。
 - `apply` 不带 `--apply` 时只打印计划，和 `posture apply` 的行为一致。
 - 每次 `apply` 前都会先完整打印计划：每一项写明路径、大小、所属层、是否可以恢复。
-- **配置目录（2026-12-11 补充）**：设置了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 下的所有条目和保护路径都改为以它作为根目录；`--config-dir <dir>` 可以覆盖环境变量，参数优先。`plan` 第一行写明实际要清理的目录和它的来源（默认 / 环境变量 / 参数）。数据文件里仍然写 `~/.claude/...` 这种模板路径，由适配器按根目录展开，条目里同时保留展开后的绝对路径供执行使用。`~/.claude.json` 仍在用户主目录下：官方文档没有说它会跟着换，所以不改。macOS 上换了非默认目录时，钥匙串条目的服务名文档没有写清楚（可能带目录后缀），程序不删这一条，只在计划里列为手动步骤并说明原因。
+- **配置目录（2026-12-11 补充）**：设置了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 下的所有条目和保护路径都改为以它作为根目录；`--config-dir <dir>` 可以覆盖环境变量，参数优先。`plan` 第一行写明实际要清理的目录和它的来源（默认 / 环境变量 / 参数）。数据文件里仍然写 `~/.claude/...` 这种模板路径，由适配器按根目录展开，条目里同时保留展开后的绝对路径供执行使用。`~/.claude.json` 同样跟着换根：官方文档写明设了 `CLAUDE_CONFIG_DIR` 后 `.claude.json` 也在这个目录里，所以换根后清理的是该目录下的 `.claude.json`，默认根时仍然是用户主目录下的那个文件；数据文件里这一条写成 `~/.claude.json`，展开规则同上。macOS 上换了非默认目录时，钥匙串条目的服务名文档没有写清楚（可能带目录后缀），程序不删这一条，只在计划里列为手动步骤并说明原因。
 - **两个提示项（2026-12-11 补充）**：`plan` 报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置（设了以后新会话不再写到磁盘，`--resume` 和 `--continue` 不能用），以及 `settings.json` 里 `cleanupPeriodDays` 的当前值（只读这一个键）。两项都不自动修改。
 
 ### 2.3 三层内容
@@ -143,7 +143,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - suyuan2022/suyuan-skill `claude-cleanup/SKILL.md`（MIT，2026-12-04 更新）
 - geminiwen/cccleaner README、chyroc/claude-code-reset README、GarrickZ2/claude-code-cleaner README（2026-12-11 抓取）
 - YoraiLevi，《Claude Code 2.1.234 — every automatic file cleanup》gist
-- Claude Code 官方文档：Data usage（本地会话记录保存在 `~/.claude/projects/`，`cleanupPeriodDays` 默认 30 天）
+- Claude Code 官方文档：Data usage（本地会话记录保存在 `~/.claude/projects/`，`cleanupPeriodDays` 默认 30 天）；Explore the `.claude` directory（`https://code.claude.com/docs/en/claude-directory`）：设了 `CLAUDE_CONFIG_DIR` 后，个人设置、会话历史、插件和 `.claude.json` 都改用这个目录
 
 ## 7. 实测记录
 
@@ -171,3 +171,4 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 4. 把备份时间改到 8 天前：`restore` 报错并说明超过保留期，随后任意子命令先删掉这个批次。
 5. 模拟 Claude 正在运行（一个名为 `claude` 的进程）：`apply` 被拒绝。
 6. 非终端、不带 `--yes`：`apply` 被拒绝，且没有创建备份批次。
+7. 另造一个配置目录（`--config-dir` 和 `CLAUDE_CONFIG_DIR` 各跑一次）：只清理这个目录，默认 `~/.claude` 和默认 `~/.claude.json` 逐字节不变；`plan --level high` 指向这个目录时，`.claude.json` 的目标是该目录下的 `.claude.json`；`restore` 后这个目录逐文件复原。

@@ -356,8 +356,10 @@ printf '{"type":"user"}\n' > "$alt_dir/projects/alt/session.jsonl"
 printf '# alt memory\n' > "$alt_dir/projects/alt/memory/MEMORY.md"
 printf '# alt skill\n' > "$alt_dir/skills/demo/SKILL.md"
 printf 'alt transcript\n' > "$alt_dir/transcripts/old.txt"
+printf '{"userID":"alt-user","machineID":"alt-machine"}\n' > "$alt_dir/.claude.json"
 snapshot "$alt_dir" "$tmp/alt-baseline.txt"
 snapshot "$fake_home" "$tmp/home-before-alt.txt"
+home_json_sha=$(sha_file "$fake_home/.claude.json")
 
 "$rk" claude-clean plan --level medium --config-dir "$(native "$alt_dir")" --json > "$tmp/plan-alt.json"
 
@@ -401,6 +403,29 @@ if ! diff -u "$tmp/home-before-alt.txt" "$tmp/home-after-alt.txt"; then
   fail "cleaning the alternate config dir changed the default ~/.claude"
 fi
 ok "--config-dir left the default ~/.claude byte-for-byte unchanged"
+
+[ "$(sha_file "$fake_home/.claude.json")" = "$home_json_sha" ] || fail "cleaning the alternate config dir changed the default ~/.claude.json"
+ok "--config-dir left the default ~/.claude.json unchanged"
+
+"$rk" claude-clean plan --level high --config-dir "$(native "$alt_dir")" --json > "$tmp/plan-alt-high.json"
+node - "$(native "$tmp/plan-alt-high.json")" "$(native "$alt_dir")" "$(native "$fake_home")" <<'JS'
+const path = require("path");
+const fs = require("fs");
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const norm = (p) => path.resolve(p).toLowerCase();
+const plan = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).plan;
+const altTarget = norm(path.join(process.argv[3], ".claude.json"));
+const homeTarget = norm(path.join(process.argv[4], ".claude.json"));
+const jsonSteps = plan.steps.filter((s) => /(^|[\\/])\.claude\.json$/.test(s.resolved));
+if (jsonSteps.length === 0) fail("the high-layer plan does not target .claude.json at all");
+for (const s of jsonSteps) {
+  if (norm(s.resolved) === homeTarget) fail("the plan still targets the default " + homeTarget);
+  if (norm(s.resolved) !== altTarget) fail("the plan targets " + s.resolved + ", want " + altTarget);
+}
+if (norm(plan.root.path) !== norm(process.argv[3])) fail("plan.root.path is " + plan.root.path);
+ok("with an alternate config dir, .claude.json means the one inside that dir");
+JS
 
 batch_alt=$(json_field "$tmp/apply-alt.json" batch_dir)
 "$rk" claude-clean restore --backup "$(native "$batch_alt")"

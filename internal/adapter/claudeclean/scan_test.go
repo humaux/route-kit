@@ -354,6 +354,71 @@ func TestScanDefaultRootKeepsTemplates(t *testing.T) {
 	}
 }
 
+func TestScanMovesClaudeJSONWithConfigDir(t *testing.T) {
+	home := t.TempDir()
+	altDir := filepath.Join(home, ".claude-alt")
+	writeFile(t, filepath.Join(home, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"default-user"}`), 0o600); err != nil {
+		t.Fatalf("write home json: %v", err)
+	}
+	writeFile(t, filepath.Join(altDir, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(altDir, ".claude.json"), []byte(`{"userID":"alt-user"}`), 0o600); err != nil {
+		t.Fatalf("write alt json: %v", err)
+	}
+
+	scanner := &Scanner{
+		Home:       home,
+		ConfigDir:  altDir,
+		RootSource: claudeclean.RootFlag,
+		GOOS:       "linux",
+		Data: Data{Paths: []PathEntry{
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "userID"},
+		}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v, want the .claude.json inside the requested config dir", inv.Entries)
+	}
+	entry := inv.Entries[0]
+	if entry.Resolved != filepath.Join(altDir, ".claude.json") {
+		t.Fatalf("resolved = %q, want the file inside the config dir", entry.Resolved)
+	}
+	if entry.Path != "~/.claude-alt/.claude.json" {
+		t.Fatalf("path = %q", entry.Path)
+	}
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v, want none: .claude.json is a known entry", inv.Unrecognized)
+	}
+}
+
+func TestScanDefaultRootKeepsClaudeJSONInHome(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude.json"), 10)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"default-user"}`), 0o600); err != nil {
+		t.Fatalf("write json: %v", err)
+	}
+	scanner := &Scanner{
+		Home: home,
+		GOOS: "linux",
+		Data: Data{Paths: []PathEntry{
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "userID"},
+		}},
+	}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 {
+		t.Fatalf("entries = %v", inv.Entries)
+	}
+	if inv.Entries[0].Resolved != filepath.Join(home, ".claude.json") || inv.Entries[0].Path != "~/.claude.json" {
+		t.Fatalf("entry = %+v, want the home-level file with its template path", inv.Entries[0])
+	}
+}
+
 func TestScanWarnsAboutSettingsBackups(t *testing.T) {
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude", "settings.json"), 10)

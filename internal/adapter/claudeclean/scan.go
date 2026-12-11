@@ -22,7 +22,10 @@ type Scanner struct {
 	Credentials port.CredentialStore
 }
 
-const configTemplate = "~/.claude"
+const (
+	configTemplate = "~/.claude"
+	jsonTemplate   = "~/.claude.json"
+)
 
 func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 	inv := claudeclean.Inventory{
@@ -351,6 +354,12 @@ func (s *Scanner) expand(path string) string {
 	}
 	if strings.HasPrefix(path, configTemplate+"/") {
 		return filepath.Join(s.configDir(), path[len(configTemplate)+1:])
+	}
+	if path == jsonTemplate {
+		if s.alternateDir() {
+			return filepath.Join(s.configDir(), ".claude.json")
+		}
+		return filepath.Join(s.Home, ".claude.json")
 	}
 	if strings.HasPrefix(path, "~/") {
 		return filepath.Join(s.Home, path[2:])

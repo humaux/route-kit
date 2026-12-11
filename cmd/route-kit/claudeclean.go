@@ -424,9 +424,6 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
 	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
-	if plan.Root.Source != claudeclean.RootDefault {
-		fmt.Println("  ~/.claude.json stays in the home directory: the docs do not move it with CLAUDE_CONFIG_DIR")
-	}
 	for _, dir := range result.Purged {
 		fmt.Printf("purged expired backup: %s\n", dir)
 	}
