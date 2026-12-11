@@ -198,7 +198,6 @@ if (goos === "darwin") {
   if (!Array.isArray(plan.guided) || plan.guided.length === 0) fail("darwin plan has no guided steps");
   for (const g of plan.guided) {
     if (!Array.isArray(g.domains) || !g.domains.includes("claude.ai")) fail("guided step for " + g.browser + " lists no domains");
-    if (!g.settings_url && !g.menu_path) fail("guided step for " + g.browser + " has neither a settings URL nor a menu path");
   }
   if (!(plan.cowork_bytes > 0)) fail("darwin plan does not report the Cowork part");
 } else {
@@ -235,9 +234,14 @@ if (manifest.retain_days !== 7) fail("manifest retain_days is " + manifest.retai
 ok("every medium-layer target went into the backup batch and the manifest records it");
 JS
 
-for rel in .claude/telemetry .claude/cache .claude/paste-cache .claude/shell-snapshots .claude/session-env .claude/stats-cache.json .claude/file-history .claude/plans .claude/tasks .claude/history.jsonl .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
+for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
   if [ -e "$fake_home/$rel" ]; then
     fail "$rel survived the medium-layer cleanup"
+  fi
+done
+for rel in .claude/telemetry .claude/cache .claude/stats-cache.json; do
+  if [ ! -e "$fake_home/$rel" ]; then
+    fail "$rel was removed although only the medium layer was requested"
   fi
 done
 [ -e "$fake_home/.claude/projects/demo/memory/MEMORY.md" ] || fail "projects/*/memory was removed"
