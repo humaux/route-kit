@@ -142,3 +142,30 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 - geminiwen/cccleaner README、chyroc/claude-code-reset README、GarrickZ2/claude-code-cleaner README（2026-12-11 抓取）
 - YoraiLevi，《Claude Code 2.1.234 — every automatic file cleanup》gist
 - Claude Code 官方文档：Data usage（本地会话记录保存在 `~/.claude/projects/`，`cleanupPeriodDays` 默认 30 天）
+
+## 7. 实测记录
+
+### 7.1 Owner macOS 本机（2026-12-11，合并前在 R8-5c 的分支上跑）
+
+| 步骤 | 结果 |
+|---|---|
+| `plan --level all` | 239 条、567.7 MB；10 条保护路径一条都没进步骤（`skills/`、`plugins/`、4 个 `memory` 目录都在原位） |
+| low：`apply` → `restore` | 6/6 一致 |
+| medium：`plan` → `apply` → `restore` | 229 条、553.7 MB、225 个文件；apply 后目标归零、224 个 `.jsonl` 进备份；restore 229/229 全部回位 |
+| high：`plan` → `apply` → `restore` | 4 条；apply 后 `~/.claude.json` 从 74 个键减到 72 个，钥匙串条目删除；restore 拿回 3 条，`.claude.json` 的 SHA-256 与 apply 前一致 |
+
+- 第一版实现里 `remove-json-field` 的恢复会报 `file exists`（备份和目标同路径时 `O_EXCL` 覆盖写失败），已在 R8-5c 的后续提交里修掉：新增 `ClaudeJSONEditor.Restore`，用临时文件 + rename 覆盖，并补了 4 个测试。上表 high 层的 SHA-256 一致是修完以后重跑的结果。
+- 登录凭据按设计不备份，删了不能恢复，实测后需要重新登录 Claude Code；这一条只影响 Claude Code，不影响其他客户端。
+- 实测期间 `ps` 被系统拒绝（沙箱外仍然如此），当时用一次性临时补丁绕过进程检测跑完闭环；补丁没有提交（`git diff main...HEAD` 里没有它）。R8-5c 的补充提交实现了 `ps` → `lsof` 的回退，才是正式做法。
+- 23 个未识别条目（`~/.claude/transcripts`、`sessions`、`state`、`jobs`、`daemon` 等）按第八轮清单本轮不处理，`plan` 只把它们列出来。
+
+### 7.2 CI 端到端
+
+`.github/workflows/ci.yml` 的 `test` 任务在 Ubuntu、macOS、Windows 上各跑一次 `scripts/test-claude-clean-e2e.sh`。临时 `HOME`（Windows 上是 `USERPROFILE`）里造一套假的 `~/.claude`、`~/.claude.json`，macOS 上再加 Claude Desktop 数据和浏览器 profile 目录，依次验证：
+
+1. `plan --json` 列出全部三层、未识别条目和浏览器引导（浏览器数据只有 macOS 的路径，另外两个平台校验输出为空列表）。
+2. `apply --apply --yes` 后目标全部进了备份批次，manifest 记下 `process_check`，保护路径逐字节未变。
+3. `restore` 后整个目录树逐文件一致（SHA-256 比对）。
+4. 把备份时间改到 8 天前：`restore` 报错并说明超过保留期，随后任意子命令先删掉这个批次。
+5. 模拟 Claude 正在运行（一个名为 `claude` 的进程）：`apply` 被拒绝。
+6. 非终端、不带 `--yes`：`apply` 被拒绝，且没有创建备份批次。
