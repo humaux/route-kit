@@ -62,19 +62,6 @@ jobs:
             exit 1
           fi
           gh run watch "${run_id}" --exit-status
-          # The pull_request run on this commit must finish before the branch is deleted by the merge.
-          # Its conclusion is reported but does not gate: the dispatch run above is the gate.
-          for _ in $(seq 1 60); do
-            read -r total finished <<< "$(gh run list --workflow ci.yml --branch "${branch}" --event pull_request --limit 10 \
-              --json headSha,status --jq "[.[] | select(.headSha == \"${sha}\")] | [length, ([.[] | select(.status == \"completed\")] | length)] | @tsv")"
-            if [ "${total}" -ge 1 ] && [ "${total}" -eq "${finished}" ]; then break; fi
-            sleep 10
-          done
-          if [ "${total}" -lt 1 ] || [ "${total}" -ne "${finished}" ]; then
-            echo "::warning::pull_request CI run for ${sha} did not finish before merge"
-          fi
-          gh run list --workflow ci.yml --branch "${branch}" --event pull_request --limit 10 \
-            --json headSha,conclusion --jq ".[] | select(.headSha == \"${sha}\") | \"pull_request run conclusion: \" + (.conclusion // \"none\")"
           gh pr merge "${branch}" --squash --delete-branch --match-head-commit "${sha}"
           # Pushes made with GITHUB_TOKEN do not start workflows, so verify main explicitly.
           main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)"
