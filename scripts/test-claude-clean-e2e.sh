@@ -130,6 +130,7 @@ printf '{"identity":"old"}\n' > "$fake_home/.claude/backups/claude.json.backup.1
 printf 'old transcript\n' > "$fake_home/.claude/transcripts/old.txt"
 printf '{"env":{"DISABLE_TELEMETRY":"1"}}\n' > "$fake_home/.claude/settings.json"
 printf '{"env":{}}\n' > "$fake_home/.claude/settings.local.json"
+printf '{"apiKey":"fake"}\n' > "$fake_home/.claude/settings.json.bak.1"
 printf '# user instructions\n' > "$fake_home/.claude/CLAUDE.md"
 printf '# demo skill\n' > "$fake_home/.claude/skills/demo/SKILL.md"
 printf '{"name":"demo"}\n' > "$fake_home/.claude/plugins/demo/plugin.json"
@@ -196,6 +197,9 @@ if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is
 if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
 if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claude") {
   fail("plan.root is " + JSON.stringify(plan.root) + ", want the default ~/.claude");
+}
+if (!Array.isArray(plan.warnings) || !plan.warnings.some((w) => /settings backup/.test(w))) {
+  fail("the plan does not warn about the settings backup files");
 }
 if (typeof res.skip_prompt_history !== "boolean") fail("skip_prompt_history is not a boolean");
 if (!("cleanup_period_days" in res)) fail("cleanup_period_days is missing");

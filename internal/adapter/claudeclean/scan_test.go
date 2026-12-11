@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
@@ -350,5 +351,34 @@ func TestScanDefaultRootKeepsTemplates(t *testing.T) {
 	}
 	if len(inv.Warnings) != 0 {
 		t.Fatalf("warnings = %v, want none", inv.Warnings)
+	}
+}
+
+func TestScanWarnsAboutSettingsBackups(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "settings.json"), 10)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json.bak"), 10)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json.bak.2"), 10)
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: Data{Paths: []PathEntry{{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"}}}}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Warnings) != 1 {
+		t.Fatalf("warnings = %v, want one about the settings backups", inv.Warnings)
+	}
+	warning := inv.Warnings[0]
+	if !strings.Contains(warning, "2 settings backup file(s)") {
+		t.Fatalf("warning does not count the files: %q", warning)
+	}
+	for _, name := range []string{"settings.json.bak", "settings.json.bak.2"} {
+		if !strings.Contains(warning, name) {
+			t.Fatalf("warning does not name %s: %q", name, warning)
+		}
+	}
+	for _, path := range inv.Unrecognized {
+		if strings.HasPrefix(path, "~/.claude/settings.json.bak") {
+			t.Fatalf("a settings backup is listed as unrecognized: %s", path)
+		}
 	}
 }

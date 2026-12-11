@@ -88,6 +88,7 @@ Three layers, all cleaned by default (`--level low|medium|high|all`):
 - The high layer asks you to type `CONFIRM` in a terminal. Non-interactive runs need `--yes`, but `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires.
 - Browsers are manual. The program lists the installed profiles and, for each one, prints the steps plus a direct address (`chrome://settings/content/all`, `edge://settings/content/all`, `brave://settings/content/all`, `about:preferences#privacy`) or, for Safari, the menu path: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
 - `CLAUDE_CONFIG_DIR` or `--config-dir <dir>` changes which directory is cleaned: the `~/.claude` entries and the protected paths move with it, and the flag wins over the environment variable. `plan` starts with `config dir: <path> (<source>)`. `~/.claude.json` stays in the home directory, because the docs do not move it. On macOS with a non-default directory the keychain entry may be named differently, so the program lists it as a manual step instead of deleting it.
+- `settings.json` backups (`settings.json.bak*`) are only counted and named in the plan, never read or deleted: they can hold API keys.
 - `plan` also reports whether `CLAUDE_CODE_SKIP_PROMPT_HISTORY` is set (new sessions are then not written to disk, and `--resume` and `--continue` stop working) and the `cleanupPeriodDays` value from `settings.json`. It reads only that key and changes neither.
 - It never touches `settings.json`, `settings.local.json`, `CLAUDE.md`, `skills/`, `plugins/`, `agents/`, `hooks`, `commands/`, `projects/*/memory/`, any project directory, or the Claude Desktop application.
 - It does not change the timezone or the telemetry environment variables. Use `posture` for the timezone and the `env` block above for telemetry.
@@ -251,6 +252,7 @@ route-kit 提供四样东西：
 - high 层要在终端输入 `CONFIRM`。非交互运行要加 `--yes`，但 `--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`。
 - 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，每个都给出直达地址（`chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`、`about:preferences#privacy`），Safari 给菜单路径；步骤是先在 claude.ai 退出登录，再在站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
 - `CLAUDE_CONFIG_DIR` 或 `--config-dir <dir>` 可以换一个要清理的目录：`~/.claude` 下的条目和保护路径都跟着换根，参数优先于环境变量。`plan` 第一行是 `config dir: <路径>（来源）`。`~/.claude.json` 仍在用户主目录下，官方文档没有说它会跟着换。macOS 上换了非默认目录时，钥匙串条目名可能不同，程序只把它列为手动步骤，不删。
+- `settings.json` 的备份文件（`settings.json.bak*`）只在计划里统计数量、列出文件名，不读也不删：里面可能有 API key。
 - `plan` 还会提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否设了（设了以后新会话不写到磁盘，`--resume` 和 `--continue` 也用不了），以及 `settings.json` 里 `cleanupPeriodDays` 的值。只读这一个键，两项都不改。
 - 不改 `settings.json`、`settings.local.json`、`CLAUDE.md`、`skills/`、`plugins/`、`agents/`、`hooks`、`commands/`、`projects/*/memory/`、任何项目目录和 Claude Desktop 应用本身。
 - 不改时区和遥测环境变量：时区用 `posture`，遥测用上面那组 `env`。

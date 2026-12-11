@@ -93,7 +93,7 @@ route-kit claude-clean purge-backup [--backup <dir>] --apply
 4b. **high 层二次确认（O-18）**：计划里包含 high 层条目时，`--apply` 之外还要在终端输入 `CONFIRM`（区分大小写）才执行。输入不是终端（例如管道）时直接拒绝，除非带 `--yes`。不接受从参数或环境变量传入确认词。
 5. **空间检查**：备份目录和源目录不在同一个卷上时，“移走”实际上变成复制，需要先检查剩余空间，不够就拒绝执行。Cowork 虚拟机镜像体积大，这一条对它尤其重要。
 6. **出错就停**：任何一步失败都立即停止，报告哪些已经完成、哪些没有做、怎么用 `restore` 回退。不会笼统地说“清理成功”。
-7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置；另外提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置和 `cleanupPeriodDays` 的当前值（见 2.2）。这些都不改。
+7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置；另外提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置和 `cleanupPeriodDays` 的当前值（见 2.2），并统计 `settings.json.bak*` 的个数、列出文件名（不读内容；这些文件可能含 API key）。这些都不改。
 
 ### 2.5 架构
 

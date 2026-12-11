@@ -52,6 +52,7 @@ func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 	}
 
 	inv.Unrecognized = s.unrecognized(inv.Protected)
+	inv.Warnings = append(inv.Warnings, s.settingsBackupWarnings()...)
 	return inv, nil
 }
 
@@ -284,6 +285,9 @@ func (s *Scanner) unrecognized(protected []string) []string {
 	}
 	var out []string
 	for _, ent := range entries {
+		if strings.HasPrefix(ent.Name(), settingsBackupPrefix) {
+			continue
+		}
 		full := filepath.Join(dir, ent.Name())
 		if _, ok := known[full]; ok {
 			continue
@@ -302,6 +306,21 @@ func (s *Scanner) unrecognized(protected []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+const settingsBackupPrefix = "settings.json.bak"
+
+func (s *Scanner) settingsBackupWarnings() []string {
+	matches, err := filepath.Glob(filepath.Join(s.configDir(), settingsBackupPrefix+"*"))
+	if err != nil || len(matches) == 0 {
+		return nil
+	}
+	sort.Strings(matches)
+	names := make([]string, 0, len(matches))
+	for _, m := range matches {
+		names = append(names, filepath.Base(m))
+	}
+	return []string{fmt.Sprintf("found %d settings backup file(s), left alone: %s (check them yourself; they can hold API keys)", len(names), strings.Join(names, ", "))}
 }
 
 func (s *Scanner) configDir() string {
