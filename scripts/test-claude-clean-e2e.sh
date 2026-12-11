@@ -323,10 +323,16 @@ if [ "$goos" = "windows" ]; then
   "$tmp/claude.exe" -n 60 127.0.0.1 > /dev/null 2>&1 &
 else
   cp /bin/sleep "$tmp/claude"
-  "$tmp/claude" 60 > /dev/null 2>&1 &
+  "$tmp/claude" 60 < "$fake_home/.claude/telemetry/events.log" > /dev/null 2>&1 &
 fi
 fake_pid=$!
 sleep 2
+if [ "$goos" != "windows" ]; then
+  echo "process check inputs: ps says $(ps -axo comm= | grep -ci claude || true) claude-like process(es)"
+  if [ -r "/proc/$fake_pid/comm" ]; then
+    echo "process check inputs: /proc/$fake_pid/comm is $(cat "/proc/$fake_pid/comm")"
+  fi
+fi
 expect_fail "Claude is running" "apply refuses to run while Claude is running" "$rk" claude-clean apply --level low --apply --yes --backup-dir "$(native "$backup_root")"
 stop_fake
 
