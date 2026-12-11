@@ -219,7 +219,7 @@ Owner 相对原建议改了 5 处，都不放进清单：`migrationVersion`、`i
 
 ### 7.5 项目子键与键归类的重做（R8-5f）
 
-R8-5f 之前的 7.4 把 `projects` 当成一个普通键、整条删除，`--level medium` 和 `all` 会连带删掉每个项目单独加的 local scope MCP 服务器（`v2026.12.11` 已发布，README 在修好前挂了一条“不要跑 medium/all”的提醒）。Owner 2026-12-11 重新定了规则，见 R8-5f-REVIEW 的 §7，实现如下：
+R8-5f 之前的 7.4 把 `projects` 当成一个普通键、整条删除，`--level medium` 和 `all` 会连带删掉每个项目单独加的 local scope MCP 服务器（`v2026.12.11` 已发布，README 在修好前挂了一条“不要跑 medium/all”的提醒，本项随 `v2026.12.11.1` 发布后撤掉）。Owner 2026-12-11 重新定了规则，见 R8-5f-REVIEW 的 §7，实现如下：
 
 - 新增 `kind`：`json-subfield`（对一个 JSON 对象按子键处理，带 `keep_subfields` 和 `known_subfields`）、`json-keep`（声明“保留”的键，只参与“已知键”判定，不产生步骤）；新增 `action`：`prune-json-object`（复制原文件后按子键裁剪，可 `restore`）。
 - 判空只看结构：键不存在、`null`、`{}`、`[]`、空字符串算空。扫描时读值只做布尔判断，不打印、不写日志、不写 manifest；plan 只显示“保留 N 个项目、整条删 M 个”。
