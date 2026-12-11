@@ -14,3 +14,10 @@ func New() port.SystemAdapter {
 func NewLocationReader() port.LocationReader {
 	return windows.New()
 }
+func NewClaudeProcessChecker() port.ProcessChecker {
+	return windows.New()
+}
+
+func NewClaudeCredentialStore() port.CredentialStore {
+	return nil
+}

@@ -1,0 +1,272 @@
+package claudeclean
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/humaux/route-kit/internal/domain/claudeclean"
+)
+
+type fakeCredentials struct {
+	present map[string]bool
+	err     error
+}
+
+func (f fakeCredentials) Exists(ctx context.Context, service string) (bool, error) {
+	return f.present[service], f.err
+}
+
+func (f fakeCredentials) Delete(ctx context.Context, service string) error { return nil }
+
+func writeFile(t *testing.T, path string, size int) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScanCollectsLayers(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/cache/blob"), 10)
+	writeFile(t, filepath.Join(home, ".claude/history.jsonl"), 20)
+	writeFile(t, filepath.Join(home, ".claude/projects/p1/a.jsonl"), 30)
+	writeFile(t, filepath.Join(home, ".claude/projects/p1/memory/note.md"), 40)
+	writeFile(t, filepath.Join(home, ".claude/skills/s/SKILL.md"), 50)
+	writeFile(t, filepath.Join(home, ".claude.json"), 60)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"userID":"u","other":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"},
+			{Platform: "all", Layer: "medium", Kind: "file", Path: "~/.claude/history.jsonl"},
+			{Platform: "all", Layer: "medium", Kind: "file-glob", Path: "~/.claude/projects/*/*.jsonl"},
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "userID"},
+			{Platform: "all", Layer: "high", Kind: "json-field", Path: "~/.claude.json", Field: "machineID"},
+			{Platform: "all", Layer: "high", Kind: "credential", Path: "Claude Code-credentials"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}, {Platform: "all", Kind: "dir", Path: "~/.claude/projects/*/memory"}},
+		Domains:   []DomainEntry{{Value: "claude.ai"}},
+	}
+	scanner := &Scanner{
+		Home:        home,
+		GOOS:        "darwin",
+		Data:        data,
+		Credentials: fakeCredentials{present: map[string]bool{"Claude Code-credentials": true}},
+	}
+
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !reflect.DeepEqual(inv.Protected, []string{"~/.claude/skills", "~/.claude/projects/*/memory"}) {
+		t.Fatalf("protected = %v", inv.Protected)
+	}
+	if !reflect.DeepEqual(inv.Domains, []string{"claude.ai"}) {
+		t.Fatalf("domains = %v", inv.Domains)
+	}
+
+	want := map[string]int64{
+		"~/.claude/cache":               10,
+		"~/.claude/history.jsonl":       20,
+		"~/.claude/projects/p1/a.jsonl": 30,
+		"~/.claude.json":                0,
+		"Claude Code-credentials":       0,
+	}
+	got := make(map[string]int64, len(inv.Entries))
+	for _, e := range inv.Entries {
+		got[e.Path] = e.Bytes
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+	for _, e := range inv.Entries {
+		if e.Path == "~/.claude.json" && e.Field != "userID" {
+			t.Fatalf("absent json field must not be collected, got %q", e.Field)
+		}
+		if e.Path == "Claude Code-credentials" && e.Resolved != "Claude Code-credentials" {
+			t.Fatalf("credential resolved = %q", e.Resolved)
+		}
+	}
+
+	if len(inv.Unrecognized) != 0 {
+		t.Fatalf("unrecognized = %v, want none (memory and skills are protected)", inv.Unrecognized)
+	}
+
+	plan, err := claudeclean.NewPlan(inv, claudeclean.LevelAll)
+	if err != nil {
+		t.Fatalf("plan refused a protected-safe inventory: %v", err)
+	}
+	if plan.CoworkBytes != 0 {
+		t.Fatalf("cowork bytes = %d", plan.CoworkBytes)
+	}
+}
+
+func TestScanReportsUnrecognizedAndCowork(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/telemetry/x"), 5)
+	writeFile(t, filepath.Join(home, ".claude/unknown-thing/y"), 6)
+	desktop := filepath.Join(home, "Library/Application Support/Claude")
+	writeFile(t, filepath.Join(desktop, "logs/a.log"), 7)
+	writeFile(t, filepath.Join(desktop, "scratch-workspaces/s/vm.img"), 100)
+	writeFile(t, filepath.Join(desktop, "cowork-sessions/c/state"), 200)
+
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/telemetry"},
+			{Platform: "darwin", Layer: "high", Kind: "dir", Path: "~/Library/Application Support/Claude"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "darwin", Data: data}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !reflect.DeepEqual(inv.Unrecognized, []string{"~/.claude/unknown-thing"}) {
+		t.Fatalf("unrecognized = %v", inv.Unrecognized)
+	}
+	var desktopEntry claudeclean.Entry
+	for _, e := range inv.Entries {
+		if e.Path == "~/Library/Application Support/Claude" {
+			desktopEntry = e
+		}
+	}
+	if desktopEntry.Bytes != 307 {
+		t.Fatalf("desktop bytes = %d, want 307", desktopEntry.Bytes)
+	}
+	if !desktopEntry.Cowork {
+		t.Fatalf("cowork entries must be flagged")
+	}
+	plan, err := claudeclean.NewPlan(inv, claudeclean.LevelHigh)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if plan.CoworkBytes != 300 {
+		t.Fatalf("cowork bytes = %d, want 300", plan.CoworkBytes)
+	}
+}
+
+func TestScanBrowsers(t *testing.T) {
+	home := t.TempDir()
+	chrome := filepath.Join(home, "Library/Application Support/Google/Chrome")
+	for _, profile := range []string{"Default", "Profile 1"} {
+		if err := os.MkdirAll(filepath.Join(chrome, profile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edge := filepath.Join(home, "Library/Application Support/Microsoft Edge")
+	if err := os.MkdirAll(edge, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	firefox := filepath.Join(home, "Library/Application Support/Firefox")
+	if err := os.MkdirAll(filepath.Join(firefox, "Profiles", "abc.default-release"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	safari := filepath.Join(home, "Library/Safari")
+	if err := os.MkdirAll(safari, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "darwin", Layer: "browser", Kind: "browser-profile", Path: "~/Library/Application Support/Google/Chrome"},
+			{Platform: "darwin", Layer: "browser", Kind: "browser-profile", Path: "~/Library/Application Support/Microsoft Edge"},
+			{Platform: "darwin", Layer: "browser", Kind: "browser-profile", Path: "~/Library/Application Support/Firefox"},
+			{Platform: "darwin", Layer: "browser", Kind: "browser-profile", Path: "~/Library/Safari"},
+			{Platform: "all", Layer: "browser", Kind: "browser-profile", Path: "~/absent"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+		Domains:   []DomainEntry{{Value: "claude.ai"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "darwin", Data: data}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 0 {
+		t.Fatalf("browser entries must not become cleanup entries: %v", inv.Entries)
+	}
+	want := map[string][]string{
+		"Chrome":  {"Default", "Profile 1"},
+		"Edge":    nil,
+		"Firefox": {"abc.default-release"},
+		"Safari":  {"Safari"},
+	}
+	got := make(map[string][]string, len(inv.Browsers))
+	for _, b := range inv.Browsers {
+		got[b.Browser] = b.Profiles
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("browsers = %v, want %v", got, want)
+	}
+	plan, err := claudeclean.NewPlan(inv, claudeclean.LevelAll)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(plan.Steps) != 0 {
+		t.Fatalf("steps = %d, want 0", len(plan.Steps))
+	}
+	if len(plan.Guided) != 4 {
+		t.Fatalf("guided = %d, want 4 (Chrome 2 + Firefox 1 + Safari 1)", len(plan.Guided))
+	}
+}
+
+func TestScanPlatformFilter(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude/cache/a"), 1)
+	writeFile(t, filepath.Join(home, "Library/Logs/Claude/a"), 1)
+	data := Data{
+		Paths: []PathEntry{
+			{Platform: "all", Layer: "low", Kind: "dir", Path: "~/.claude/cache"},
+			{Platform: "darwin", Layer: "low", Kind: "dir", Path: "~/Library/Logs/Claude"},
+		},
+		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
+	}
+	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
+	inv, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(inv.Entries) != 1 || inv.Entries[0].Path != "~/.claude/cache" {
+		t.Fatalf("linux must only see the all-platform entries, got %v", inv.Entries)
+	}
+}
+
+func TestClaudeProcesses(t *testing.T) {
+	candidates := []string{
+		"/Applications/Claude.app/Contents/MacOS/Claude",
+		"/usr/local/bin/claude",
+		"Claude Helper (GPU)",
+		"/usr/bin/login",
+		"node",
+		"/Applications/Claude.app/Contents/MacOS/Claude",
+	}
+	got := ClaudeProcesses(candidates)
+	want := []string{
+		"/Applications/Claude.app/Contents/MacOS/Claude",
+		"/usr/local/bin/claude",
+		"Claude Helper (GPU)",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ClaudeProcesses = %v, want %v", got, want)
+	}
+	if len(ClaudeProcesses([]string{"node", "python3"})) != 0 {
+		t.Fatalf("unrelated processes must not match")
+	}
+}
+
+func TestTasklistCandidates(t *testing.T) {
+	out := "\"Claude.exe\",\"4242\",\"Console\",\"1\",\"120,000 K\"\r\n\"node.exe\",\"1\",\"Console\",\"1\",\"1 K\"\r\n"
+	got := ClaudeProcesses(TasklistCandidates(out))
+	if !reflect.DeepEqual(got, []string{"Claude.exe"}) {
+		t.Fatalf("tasklist match = %v", got)
+	}
+}

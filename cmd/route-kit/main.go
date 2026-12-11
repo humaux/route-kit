@@ -44,6 +44,8 @@ func main() {
 		runDoctor(os.Args[2:])
 	case "posture":
 		runPosture(os.Args[2:])
+	case "claude-clean":
+		runClaudeClean(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "route-kit: unknown command %q\n", os.Args[1])
 		usage()
@@ -52,11 +54,12 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture>")
+	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture|claude-clean>")
 	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
 	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
 	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
+	fmt.Fprintln(os.Stderr, "  claude-clean <plan|apply|restore|purge-backup> [--level low|medium|high|all] [--data <dir>] [--apply] [--yes] [--json]")
 }
 
 func mustParse(fs2 *flag.FlagSet, args []string) {
