@@ -78,6 +78,19 @@ jobs:
             exit 1
           fi
           gh run watch "${main_run}" --exit-status
+          gh workflow run release.yml --ref main -f auto_suffix=true
+          release_run=""
+          for _ in $(seq 1 60); do
+            release_run="$(gh run list --workflow release.yml --branch main --event workflow_dispatch --limit 10 \
+              --json databaseId,headSha --jq ".[] | select(.headSha == \"${main_sha}\") | .databaseId" | head -n 1)"
+            if [ -n "${release_run}" ]; then break; fi
+            sleep 10
+          done
+          if [ -z "${release_run}" ]; then
+            echo "::error::release run for ${main_sha} did not appear"
+            exit 1
+          fi
+          gh run watch "${release_run}" --exit-status
       - name: Fail the run if an upstream is stale
         if: steps.pin.outputs.stale == 'true'
         run: |
