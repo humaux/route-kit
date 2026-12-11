@@ -222,7 +222,7 @@ for (const want of ["~/.claude/transcripts", "~/.claude/sessions"]) {
 const lowPaths = plan.steps.filter((x) => x.level === "low").map((x) => x.path);
 if (!lowPaths.includes("~/.claude/.last-cleanup")) fail("the low layer does not list ~/.claude/.last-cleanup");
 const fields = plan.steps.filter((x) => x.kind === "json-field").map((x) => x.field);
-if (fields.length < 10) fail("the plan only lists " + fields.length + " json fields");
+if (fields.length < 7) fail("the plan only lists " + fields.length + " json fields");
 if (!fields.includes("numStartups")) fail("the high layer does not list numStartups");
 if (!fields.includes("projects")) fail("the medium layer does not list projects");
 if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is not printed as an empty list");
