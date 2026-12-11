@@ -122,6 +122,19 @@ rule-providers:
     interval: 86400
 ```
 
+### FlClash: downloads get slow when domestic and overseas traffic run together
+
+Domestic direct traffic and proxied traffic share one uplink. Overseas nodes have high latency, so when bandwidth is tight the proxied side usually degrades first. In TUN mode, direct traffic also passes through FlClash, so the phone's CPU can become the bottleneck.
+
+Suggested settings:
+
+- **Access control** → app access control, in blacklist mode: select the apps that are domestic-only (app stores, video, music). The app describes this mode as “Selected apps are excluded from the VPN”, so those apps never enter FlClash.
+- **Stack mode** (in the network config page): if it is currently `gvisor`, try `system` or `mixed`.
+
+To find the slow connection, open the connections page, pick the slow connection, and check which rule it matched and which outbound it used.
+
+Setting names were checked against `arb/intl_en.arb` and `arb/intl_zh.arb` in [concord-net/FlClash](https://github.com/concord-net/FlClash) on 2026-12-11, and `stackMode` is defined in `lib/views/config/network.dart`. Menu paths differ between releases; if a name does not match your build, follow the client UI.
+
 ### Surge
 
 Install `route-kit-surge.sgmodule` as a module. When enabling it, fill the `proxy` argument with a proxy group or policy name that already exists in your profile. Surge modules can only reference policies that the profile already defines.
@@ -190,6 +203,16 @@ route-kit 提供三样东西：
 3. **posture**：按出口 IP 的时区调整系统时区，关闭自动时区与定位服务；默认只出计划，`--apply` 才执行，执行前写 `0600` 备份，可 `restore` 恢复。
 
 使用方法：在客户端配置里固定某个 release tag 的地址（上文示例），并在 route-kit 规则之前放自己的规则。校验下载文件用 `SHA256SUMS`。同一天只能发布一次，下一版用下一个日期。上游数据每天自动检查，有变化会自动发版；用固定 tag 地址的用户需要换到新 tag 才能拿到新数据。
+
+### FlClash：国内外同时下载会变慢
+
+国内直连和代理流量共用一条宽带；海外节点延迟高，带宽不够时代理那一边通常先变慢。TUN 模式下直连流量也要经过 FlClash 处理，手机 CPU 可能成为瓶颈。
+
+- **访问控制 → 应用访问控制**：用黑名单模式选中纯国内的 App（应用商店、视频、音乐）。黑名单模式的界面说明是“选中应用将会被排除在VPN之外”，这些 App 完全不经过 FlClash。
+- **栈模式**（在网络配置页）：如果当前是 `gvisor`，可以试 `system` 或 `mixed`。
+- **判断哪条连接慢**：在连接页选一条连接，看它命中了哪条规则、走的是哪个出口。
+
+设置名称按 [concord-net/FlClash](https://github.com/concord-net/FlClash) 的 `arb/intl_zh.arb` 核对（2026-12-11），栈模式定义在 `lib/views/config/network.dart`。不同版本的菜单层级可能不同，名称对不上时以客户端界面为准。
 
 ## License
 
