@@ -99,6 +99,7 @@ const paths = readJson("data/claude-paths.json");
 if (!Array.isArray(paths) || paths.length === 0) {
   errors.push("data/claude-paths.json: must be a non-empty array");
 } else {
+  const seenFields = new Set();
   paths.forEach((entry, i) => {
     if (!PLATFORMS.has(entry.platform)) report("data/claude-paths.json", i, "unknown platform " + entry.platform);
     if (!LAYERS.has(entry.layer)) report("data/claude-paths.json", i, "unknown layer " + entry.layer);
@@ -120,6 +121,11 @@ if (!Array.isArray(paths) || paths.length === 0) {
     }
     if (entry.kind === "json-field" && (typeof entry.field !== "string" || entry.field === "")) {
       report("data/claude-paths.json", i, "json-field entry needs field");
+    }
+    if (entry.kind === "json-field" && typeof entry.field === "string" && entry.field !== "") {
+      const key = entry.path + "#" + entry.field;
+      if (seenFields.has(key)) report("data/claude-paths.json", i, "duplicate json-field " + key);
+      seenFields.add(key);
     }
     if (entry.kind === "credential" && !entry.path.startsWith("Claude Code-")) {
       report("data/claude-paths.json", i, "credential path must be a Claude keychain service name");

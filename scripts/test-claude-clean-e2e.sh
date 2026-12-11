@@ -106,6 +106,8 @@ mkdir -p "$fake_home/.claude/telemetry" \
   "$fake_home/.claude/tasks" \
   "$fake_home/.claude/backups" \
   "$fake_home/.claude/transcripts" \
+  "$fake_home/.claude/sessions" \
+  "$fake_home/.claude/state" \
   "$fake_home/.claude/projects/demo/memory" \
   "$fake_home/.claude/skills/demo" \
   "$fake_home/.claude/plugins/demo" \
@@ -128,6 +130,9 @@ printf '# plan\n' > "$fake_home/.claude/plans/first.md"
 printf '{"task":1}\n' > "$fake_home/.claude/tasks/task-1.json"
 printf '{"identity":"old"}\n' > "$fake_home/.claude/backups/claude.json.backup.1"
 printf 'old transcript\n' > "$fake_home/.claude/transcripts/old.txt"
+printf '{"session":"s1"}\n' > "$fake_home/.claude/sessions/s1.json"
+printf '{"state":"opaque"}\n' > "$fake_home/.claude/state/state.json"
+printf '2000000000\n' > "$fake_home/.claude/.last-cleanup"
 printf '{"env":{"DISABLE_TELEMETRY":"1"}}\n' > "$fake_home/.claude/settings.json"
 printf '{"env":{}}\n' > "$fake_home/.claude/settings.local.json"
 printf '{"apiKey":"fake"}\n' > "$fake_home/.claude/settings.json.bak.1"
@@ -139,7 +144,21 @@ cat > "$fake_home/.claude.json" <<'JSON'
 {
   "userID": "user-fake-0001",
   "machineID": "machine-fake-0001",
+  "numStartups": 42,
+  "firstStartTime": "2026-01-01T00:00:00Z",
   "projects": {},
+  "skillUsage": {
+    "demo": 3
+  },
+  "cachedGrowthBookFeatures": {
+    "flag": true
+  },
+  "theme": "dark",
+  "mcpServers": {
+    "demo": {
+      "command": "demo"
+    }
+  },
   "other": {
     "keep": true
   }
@@ -190,9 +209,22 @@ for (const s of plan.steps) {
   }
 }
 if (plan.requires_confirm !== true) fail("requires_confirm is not true although high-layer steps are planned");
-if (!Array.isArray(plan.unrecognized) || !plan.unrecognized.includes("~/.claude/transcripts")) {
-  fail("unrecognized does not list ~/.claude/transcripts");
+if (!Array.isArray(plan.unrecognized) || !plan.unrecognized.includes("~/.claude/state")) {
+  fail("unrecognized does not list ~/.claude/state");
 }
+for (const done of ["~/.claude/transcripts", "~/.claude/sessions"]) {
+  if (plan.unrecognized.includes(done)) fail("unrecognized still lists " + done + " although it is in the data file");
+}
+const mediumPaths = plan.steps.filter((x) => x.level === "medium").map((x) => x.path);
+for (const want of ["~/.claude/transcripts", "~/.claude/sessions"]) {
+  if (!mediumPaths.includes(want)) fail("the medium layer does not list " + want);
+}
+const lowPaths = plan.steps.filter((x) => x.level === "low").map((x) => x.path);
+if (!lowPaths.includes("~/.claude/.last-cleanup")) fail("the low layer does not list ~/.claude/.last-cleanup");
+const fields = plan.steps.filter((x) => x.kind === "json-field").map((x) => x.field);
+if (fields.length < 10) fail("the plan only lists " + fields.length + " json fields");
+if (!fields.includes("numStartups")) fail("the high layer does not list numStartups");
+if (!fields.includes("projects")) fail("the medium layer does not list projects");
 if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is not printed as an empty list");
 if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
 if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claude") {
@@ -266,7 +298,7 @@ if (manifest.retain_days !== 7) fail("manifest retain_days is " + manifest.retai
 ok("every medium-layer target went into the backup batch and the manifest records it");
 JS
 
-for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
+for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/transcripts .claude/sessions .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
   if [ -e "$fake_home/$rel" ]; then
     fail "$rel survived the medium-layer cleanup"
   fi
@@ -277,7 +309,8 @@ for rel in .claude/telemetry .claude/cache .claude/stats-cache.json; do
   fi
 done
 [ -e "$fake_home/.claude/projects/demo/memory/MEMORY.md" ] || fail "projects/*/memory was removed"
-[ -e "$fake_home/.claude/transcripts/old.txt" ] || fail "an unrecognized entry was removed"
+[ -e "$fake_home/.claude/state/state.json" ] || fail "an unrecognized entry was removed"
+[ -e "$fake_home/.claude/.last-cleanup" ] || fail "the low-layer .last-cleanup was removed by a medium-layer apply"
 ok "medium-layer targets are gone, project memory and unrecognized entries are untouched"
 
 for rel in .claude/settings.json .claude/settings.local.json .claude/CLAUDE.md .claude/skills/demo/SKILL.md .claude/plugins/demo/plugin.json .claude/projects/demo/memory/MEMORY.md; do
@@ -334,8 +367,21 @@ if (goos !== "darwin") {
 ok("high layer removed the identity fields");
 JS
 
-node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if ("userID" in d || "machineID" in d) process.exit(1); if (!d.other || d.other.keep !== true) process.exit(2);' "$(native "$fake_home/.claude.json")" || fail "after apply, .claude.json still holds identity fields or lost the untouched keys"
-ok "apply rewrote .claude.json and kept the keys it does not own"
+node - "$(native "$fake_home/.claude.json")" <<'JS'
+const fs = require("fs");
+const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+for (const gone of ["userID", "machineID", "numStartups", "firstStartTime"]) {
+  if (gone in d) fail("after apply, .claude.json still holds " + gone);
+}
+if (d.theme !== "dark") fail("apply dropped the theme preference");
+if (!d.mcpServers || !d.mcpServers.demo) fail("apply dropped the MCP server configuration");
+if (!d.other || d.other.keep !== true) fail("apply dropped an unknown key");
+if (!("skillUsage" in d)) fail("a high-layer apply also removed the medium-layer skillUsage");
+if (!("cachedGrowthBookFeatures" in d)) fail("a high-layer apply also removed the low-layer cache key");
+ok("apply removed the high-layer fields and kept the medium, low and user-owned keys");
+JS
 
 if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude/config.json" ]; then
   fail "the Claude Desktop data directory survived a high-layer apply"
@@ -352,7 +398,17 @@ snapshot "$fake_home" "$tmp/after-high-restore.txt"
 if ! diff -u "$tmp/baseline.txt" "$tmp/after-high-restore.txt"; then
   fail "the tree after the high-layer restore does not match the tree before apply"
 fi
-node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (d.userID !== "user-fake-0001" || d.machineID !== "machine-fake-0001") process.exit(1);' "$(native "$fake_home/.claude.json")" || fail "restore did not bring the identity fields back"
+node - "$(native "$fake_home/.claude.json")" <<'JS'
+const fs = require("fs");
+const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+if (d.userID !== "user-fake-0001" || d.machineID !== "machine-fake-0001") fail("restore did not bring the identity fields back");
+if (d.numStartups !== 42 || d.firstStartTime !== "2026-01-01T00:00:00Z") fail("restore did not bring the other high-layer fields back");
+ok("restore brought the classified fields back");
+JS
+[ "$(sha_file "$fake_home/.claude.json")" = "$(baseline_sha .claude.json)" ] || fail ".claude.json does not match its SHA-256 from before the cleanup"
+ok ".claude.json matches its original SHA-256 after restoring the classified fields"
 ok "restore brought the whole tree back, identity fields included"
 
 if [ "$goos" != "darwin" ]; then
