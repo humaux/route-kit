@@ -3,6 +3,7 @@ package claudeclean
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -358,6 +359,115 @@ func TestNewPlanUnrecognizedIsSorted(t *testing.T) {
 	}
 	if want := []string{"~/.claude/alpha", "~/.claude/zeta"}; !reflect.DeepEqual(plan.Unrecognized, want) {
 		t.Fatalf("unrecognized = %v, want %v", plan.Unrecognized, want)
+	}
+}
+
+func TestNewPlanPrunesAJSONObject(t *testing.T) {
+	plan, err := NewPlan(Inventory{
+		Entries: []Entry{{
+			Path:      "~/.claude.json",
+			Level:     LevelMedium,
+			Kind:      KindJSONSubfield,
+			Field:     "projects",
+			Subfields: []string{"mcpServers", "mcpContextUris"},
+		}},
+		JSONReports: []JSONReport{{
+			Path:    "~/.claude.json",
+			Field:   "projects",
+			Level:   LevelMedium,
+			Kept:    3,
+			Removed: 2,
+			NewKeys: []string{"zeta", "alpha"},
+		}},
+	}, LevelAll)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(plan.Steps) != 1 {
+		t.Fatalf("steps = %d, want 1", len(plan.Steps))
+	}
+	step := plan.Steps[0]
+	if step.Action != ActionPruneJSONObject {
+		t.Fatalf("action = %s, want %s", step.Action, ActionPruneJSONObject)
+	}
+	if !step.Restorable {
+		t.Fatalf("pruning a JSON object must stay restorable")
+	}
+	if step.Confirm {
+		t.Fatalf("a medium-layer step must not require CONFIRM")
+	}
+	if want := []string{"mcpServers", "mcpContextUris"}; !reflect.DeepEqual(step.Subfields, want) {
+		t.Fatalf("subfields = %v, want %v", step.Subfields, want)
+	}
+	if len(plan.JSONReports) != 1 {
+		t.Fatalf("reports = %v", plan.JSONReports)
+	}
+	report := plan.JSONReports[0]
+	if report.Kept != 3 || report.Removed != 2 {
+		t.Fatalf("report = %+v", report)
+	}
+	if want := []string{"alpha", "zeta"}; !reflect.DeepEqual(report.NewKeys, want) {
+		t.Fatalf("new keys = %v, want %v", report.NewKeys, want)
+	}
+}
+
+func TestNewPlanFiltersJSONReportsByLevel(t *testing.T) {
+	inv := Inventory{JSONReports: []JSONReport{{Path: "~/.claude.json", Field: "projects", Level: LevelMedium, Kept: 1, Removed: 1}}}
+	medium, err := NewPlan(inv, LevelMedium)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(medium.JSONReports) != 1 {
+		t.Fatalf("medium reports = %v", medium.JSONReports)
+	}
+	high, err := NewPlan(inv, LevelHigh)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(high.JSONReports) != 0 {
+		t.Fatalf("high reports = %v, want none", high.JSONReports)
+	}
+}
+
+func TestNewPlanNotesTheMemoryCleanup(t *testing.T) {
+	plan, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude/projects/demo/memory", Level: LevelMedium, Kind: KindDir},
+	}}, LevelMedium)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(plan.Notes) != 1 || !strings.Contains(plan.Notes[0], "forget") {
+		t.Fatalf("notes = %v", plan.Notes)
+	}
+	quiet, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude/cache", Level: LevelLow, Kind: KindDir},
+	}}, LevelAll)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(quiet.Notes) != 0 {
+		t.Fatalf("notes = %v, want none", quiet.Notes)
+	}
+	if quiet.Notes == nil {
+		t.Fatalf("notes must be an empty list, not nil")
+	}
+}
+
+func TestNewPlanRejectsJSONKeepAsAStep(t *testing.T) {
+	_, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude.json", Level: LevelMedium, Kind: KindJSONKeep, Field: "mcpServers"},
+	}}, LevelAll)
+	if !errors.Is(err, ErrInvalidEntry) {
+		t.Fatalf("err = %v, want %v", err, ErrInvalidEntry)
+	}
+}
+
+func TestNewPlanRejectsSubfieldWithoutKeepList(t *testing.T) {
+	_, err := NewPlan(Inventory{Entries: []Entry{
+		{Path: "~/.claude.json", Level: LevelMedium, Kind: KindJSONSubfield, Field: "projects"},
+	}}, LevelAll)
+	if !errors.Is(err, ErrInvalidEntry) {
+		t.Fatalf("err = %v, want %v", err, ErrInvalidEntry)
 	}
 }
 

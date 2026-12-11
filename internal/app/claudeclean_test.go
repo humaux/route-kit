@@ -55,6 +55,8 @@ func (f *fakeClaudeMover) Restore(ctx context.Context, src, dst string) error {
 type fakeClaudeJSON struct {
 	order  *[]string
 	fields []string
+	pruned []string
+	kept   []string
 }
 
 func (f *fakeClaudeJSON) Copy(path, dst string) error {
@@ -73,6 +75,15 @@ func (f *fakeClaudeJSON) Restore(src, dst string) error {
 
 func (f *fakeClaudeJSON) RemoveFields(path string, fields []string) error {
 	f.fields = append(f.fields, fields...)
+	return nil
+}
+
+func (f *fakeClaudeJSON) PruneObject(path, field string, keep []string) error {
+	if f.order != nil {
+		*f.order = append(*f.order, "prune:"+path)
+	}
+	f.pruned = append(f.pruned, field)
+	f.kept = append(f.kept, keep...)
 	return nil
 }
 
@@ -599,6 +610,62 @@ func TestClaudeRestoreSkipsCredentialFiles(t *testing.T) {
 		t.Fatalf("unexpected err: %v", err)
 	}
 	if len(result.Restored) != 0 || len(result.Skipped) != 1 {
+		t.Fatalf("restored = %d, skipped = %d", len(result.Restored), len(result.Skipped))
+	}
+}
+
+func TestClaudeApplyPrunesTheProjectObject(t *testing.T) {
+	editor := &fakeClaudeJSON{}
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path:      "~/.claude.json",
+			Resolved:  "/h/.claude.json",
+			Level:     claudeclean.LevelMedium,
+			Kind:      claudeclean.KindJSONSubfield,
+			Field:     "projects",
+			Subfields: []string{"mcpServers", "mcpContextUris"},
+		})},
+		Mover:     &fakeClaudeMover{},
+		JSON:      editor,
+		Processes: fakeClaudeProcesses{},
+		Backup:    &fakeClaudeBackup{},
+	}
+	result, err := ClaudeApply(context.Background(), ports, ClaudeOptions{BackupRoot: t.TempDir(), Level: claudeclean.LevelMedium})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !reflect.DeepEqual(editor.pruned, []string{"projects"}) {
+		t.Fatalf("pruned = %v", editor.pruned)
+	}
+	if !reflect.DeepEqual(editor.kept, []string{"mcpServers", "mcpContextUris"}) {
+		t.Fatalf("kept = %v", editor.kept)
+	}
+	if len(result.Done) != 1 || result.Done[0].Backup == "" {
+		t.Fatalf("done = %+v, want a restorable step with a backup", result.Done)
+	}
+	if result.Done[0].Action != claudeclean.ActionPruneJSONObject {
+		t.Fatalf("action = %s", result.Done[0].Action)
+	}
+}
+
+func TestClaudeRestoreRestoresAPrunedObject(t *testing.T) {
+	created := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	var order []string
+	backup := &fakeClaudeBackup{manifest: port.ClaudeBackupManifest{
+		CreatedAt:  created,
+		RetainDays: 7,
+		Items: []port.ClaudeBackupItem{
+			{Action: claudeclean.ActionPruneJSONObject, Path: "~/.claude.json", Resolved: "/h/.claude.json", Field: "projects", Backup: "/b/1-.claude.json"},
+		},
+	}}
+	result, err := ClaudeRestore(context.Background(), ClaudePorts{JSON: &fakeClaudeJSON{order: &order}, Backup: backup}, "/b", created.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !reflect.DeepEqual(order, []string{"restore:/h/.claude.json"}) {
+		t.Fatalf("order = %v", order)
+	}
+	if len(result.Restored) != 1 || len(result.Skipped) != 0 {
 		t.Fatalf("restored = %d, skipped = %d", len(result.Restored), len(result.Skipped))
 	}
 }

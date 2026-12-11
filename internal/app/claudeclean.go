@@ -214,6 +214,16 @@ func applyStep(ctx context.Context, ports ClaudePorts, batchDir string, index in
 		}
 		item.Backup = dst
 		return item, nil
+	case claudeclean.ActionPruneJSONObject:
+		dst := filepath.Join(batchDir, fmt.Sprintf("%04d-%s", index+1, filepath.Base(step.Resolved)))
+		if err := ports.JSON.Copy(step.Resolved, dst); err != nil {
+			return item, err
+		}
+		if err := ports.JSON.PruneObject(step.Resolved, step.Field, step.Subfields); err != nil {
+			return item, err
+		}
+		item.Backup = dst
+		return item, nil
 	case claudeclean.ActionDeleteCredential:
 		if step.Kind == claudeclean.KindCredentialFile {
 			if ports.CredentialFiles == nil {
@@ -261,7 +271,7 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 				return result, err
 			}
 			result.Restored = append(result.Restored, item)
-		case claudeclean.ActionRemoveJSONField:
+		case claudeclean.ActionRemoveJSONField, claudeclean.ActionPruneJSONObject:
 			if err := ports.JSON.Restore(item.Backup, item.Resolved); err != nil {
 				return result, err
 			}

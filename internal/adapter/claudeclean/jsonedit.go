@@ -1,6 +1,7 @@
 package claudeclean
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -37,6 +38,65 @@ func (JSONEditor) RemoveFields(path string, fields []string) error {
 	for _, f := range fields {
 		delete(obj, f)
 	}
+	return writeObject(path, obj)
+}
+
+func (JSONEditor) PruneObject(path, field string, keep []string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("claudeclean: %s: %w", path, err)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("claudeclean: %s: %w", path, err)
+	}
+	parent, ok := obj[field]
+	if !ok {
+		return nil
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(parent, &entries); err != nil {
+		return fmt.Errorf("claudeclean: %s: %s is not a JSON object: %w", path, field, err)
+	}
+	allowed := make(map[string]struct{}, len(keep))
+	for _, k := range keep {
+		allowed[k] = struct{}{}
+	}
+	pruned := make(map[string]json.RawMessage, len(entries))
+	for name, entry := range entries {
+		var sub map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &sub); err != nil {
+			continue
+		}
+		kept := make(map[string]json.RawMessage, len(allowed))
+		empty := true
+		for k, v := range sub {
+			if _, ok := allowed[k]; !ok {
+				continue
+			}
+			kept[k] = v
+			if !emptyJSONValue(v) {
+				empty = false
+			}
+		}
+		if empty {
+			continue
+		}
+		next, err := json.Marshal(kept)
+		if err != nil {
+			return fmt.Errorf("claudeclean: %s: %s: %w", path, name, err)
+		}
+		pruned[name] = next
+	}
+	out, err := json.Marshal(pruned)
+	if err != nil {
+		return fmt.Errorf("claudeclean: %s: %s: %w", path, field, err)
+	}
+	obj[field] = out
+	return writeObject(path, obj)
+}
+
+func writeObject(path string, obj map[string]json.RawMessage) error {
 	out, err := json.MarshalIndent(obj, "", "  ")
 	if err != nil {
 		return fmt.Errorf("claudeclean: %s: %w", path, err)
@@ -47,6 +107,18 @@ func (JSONEditor) RemoveFields(path string, fields []string) error {
 		return fmt.Errorf("claudeclean: %s: %w", path, err)
 	}
 	return writeAtomic(path, out, info.Mode().Perm())
+}
+
+func emptyJSONValue(raw json.RawMessage) bool {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return false
+	}
+	switch compact.String() {
+	case "null", "{}", "[]", `""`:
+		return true
+	}
+	return false
 }
 
 func writeAtomic(path string, data []byte, perm os.FileMode) error {

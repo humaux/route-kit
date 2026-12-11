@@ -182,6 +182,7 @@ type ClaudeJSONEditor interface {
 	Copy(path, dst string) error
 	Restore(src, dst string) error
 	RemoveFields(path string, fields []string) error
+	PruneObject(path, field string, keep []string) error
 }
 
 type CredentialStore interface {

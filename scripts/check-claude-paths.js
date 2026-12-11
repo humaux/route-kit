@@ -18,23 +18,28 @@ function report(rel, index, message) {
 }
 
 const PLATFORMS = new Set(["all", "darwin", "linux", "windows"]);
-const LAYERS = new Set(["low", "medium", "high", "browser"]);
-const KINDS = new Set(["dir", "file", "file-glob", "json-field", "credential", "credential-file", "browser-profile"]);
+const LAYERS = new Set(["low", "medium", "high", "browser", "keep"]);
+const KINDS = new Set(["dir", "file", "file-glob", "json-field", "json-subfield", "json-keep", "credential", "credential-file", "browser-profile"]);
 const REQUIRED_PROTECTED = [
   "~/.claude/settings.json",
   "~/.claude/settings.local.json",
   "~/.claude/CLAUDE.md",
+  "~/.claude/keybindings.json",
   "~/.claude/skills",
   "~/.claude/plugins",
   "~/.claude/agents",
   "~/.claude/hooks",
   "~/.claude/commands",
-  "~/.claude/projects/*/memory",
+  "~/.claude/rules",
+  "~/.claude/output-styles",
+  "~/.claude/workflows",
+  "~/.claude/themes",
   "/Applications/Claude.app"
 ];
 const KIND_LAYER = {
   "credential": "high",
   "credential-file": "high",
+  "json-keep": "keep",
   "browser-profile": "browser"
 };
 
@@ -122,9 +127,41 @@ if (!Array.isArray(paths) || paths.length === 0) {
     if (entry.kind === "json-field" && (typeof entry.field !== "string" || entry.field === "")) {
       report("data/claude-paths.json", i, "json-field entry needs field");
     }
+    if (entry.kind === "json-keep" && (typeof entry.field !== "string" || entry.field === "")) {
+      report("data/claude-paths.json", i, "json-keep entry needs field");
+    }
     if (entry.kind === "json-field" && typeof entry.field === "string" && entry.field !== "") {
       const key = entry.path + "#" + entry.field;
       if (seenFields.has(key)) report("data/claude-paths.json", i, "duplicate json-field " + key);
+      seenFields.add(key);
+    }
+    if (entry.kind === "json-keep" && typeof entry.field === "string" && entry.field !== "") {
+      const key = entry.path + "#" + entry.field;
+      if (seenFields.has(key)) report("data/claude-paths.json", i, "duplicate json-key " + key);
+      seenFields.add(key);
+    }
+    if (entry.kind === "json-subfield") {
+      if (typeof entry.field !== "string" || entry.field === "") {
+        report("data/claude-paths.json", i, "json-subfield entry needs the parent field");
+      }
+      if (!Array.isArray(entry.keep_subfields) || entry.keep_subfields.length === 0) {
+        report("data/claude-paths.json", i, "json-subfield entry needs keep_subfields");
+      }
+      if (!Array.isArray(entry.known_subfields) || entry.known_subfields.length === 0) {
+        report("data/claude-paths.json", i, "json-subfield entry needs known_subfields");
+      }
+      if (Array.isArray(entry.keep_subfields) && Array.isArray(entry.known_subfields)) {
+        if (new Set(entry.known_subfields).size !== entry.known_subfields.length) {
+          report("data/claude-paths.json", i, "known_subfields has a duplicate");
+        }
+        for (const k of entry.keep_subfields) {
+          if (!entry.known_subfields.includes(k)) {
+            report("data/claude-paths.json", i, "keep_subfields lists " + k + " but known_subfields does not");
+          }
+        }
+      }
+      const key = entry.path + "#" + entry.field;
+      if (seenFields.has(key)) report("data/claude-paths.json", i, "duplicate json-subfield " + key);
       seenFields.add(key);
     }
     if (entry.kind === "credential" && !entry.path.startsWith("Claude Code-")) {

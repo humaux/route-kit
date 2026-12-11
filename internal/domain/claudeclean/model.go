@@ -107,6 +107,8 @@ const (
 	KindFile
 	KindFileGlob
 	KindJSONField
+	KindJSONSubfield
+	KindJSONKeep
 	KindCredential
 	KindCredentialFile
 	KindBrowserProfile
@@ -122,6 +124,10 @@ func ParseKind(s string) (Kind, error) {
 		return KindFileGlob, nil
 	case "json-field":
 		return KindJSONField, nil
+	case "json-subfield":
+		return KindJSONSubfield, nil
+	case "json-keep":
+		return KindJSONKeep, nil
 	case "credential":
 		return KindCredential, nil
 	case "credential-file":
@@ -142,6 +148,10 @@ func (k Kind) String() string {
 		return "file-glob"
 	case KindJSONField:
 		return "json-field"
+	case KindJSONSubfield:
+		return "json-subfield"
+	case KindJSONKeep:
+		return "json-keep"
 	case KindCredential:
 		return "credential"
 	case KindCredentialFile:
@@ -167,9 +177,9 @@ func (k *Kind) UnmarshalText(text []byte) error {
 
 func (k Kind) Removable() bool {
 	switch k {
-	case KindDir, KindFile, KindFileGlob, KindJSONField, KindCredential, KindCredentialFile:
+	case KindDir, KindFile, KindFileGlob, KindJSONField, KindJSONSubfield, KindCredential, KindCredentialFile:
 		return true
-	case KindBrowserProfile:
+	case KindJSONKeep, KindBrowserProfile:
 		return false
 	}
 	return false
@@ -180,6 +190,7 @@ type Action int
 const (
 	ActionMove Action = iota + 1
 	ActionRemoveJSONField
+	ActionPruneJSONObject
 	ActionDeleteCredential
 )
 
@@ -189,6 +200,8 @@ func ParseAction(s string) (Action, error) {
 		return ActionMove, nil
 	case "remove-json-field":
 		return ActionRemoveJSONField, nil
+	case "prune-json-object":
+		return ActionPruneJSONObject, nil
 	case "delete-credential":
 		return ActionDeleteCredential, nil
 	}
@@ -201,6 +214,8 @@ func (a Action) String() string {
 		return "move"
 	case ActionRemoveJSONField:
 		return "remove-json-field"
+	case ActionPruneJSONObject:
+		return "prune-json-object"
 	case ActionDeleteCredential:
 		return "delete-credential"
 	}
@@ -222,7 +237,7 @@ func (a *Action) UnmarshalText(text []byte) error {
 
 func (a Action) Reversible() bool {
 	switch a {
-	case ActionMove, ActionRemoveJSONField:
+	case ActionMove, ActionRemoveJSONField, ActionPruneJSONObject:
 		return true
 	case ActionDeleteCredential:
 		return false

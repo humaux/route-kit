@@ -72,7 +72,7 @@ snapshot() {
 }
 
 baseline_sha() {
-  awk -v n="$1" 'substr($0, length($0) - length(n) + 1) == n { print $1 }' "$tmp/baseline.txt"
+  awk -v n="$1" '$2 == n { print $1 }' "$tmp/baseline.txt"
 }
 
 json_field() {
@@ -109,11 +109,16 @@ mkdir -p "$fake_home/.claude/telemetry" \
   "$fake_home/.claude/sessions" \
   "$fake_home/.claude/state" \
   "$fake_home/.claude/projects/demo/memory" \
+  "$fake_home/.claude/agent-memory" \
   "$fake_home/.claude/skills/demo" \
   "$fake_home/.claude/plugins/demo" \
   "$fake_home/.claude/hooks" \
   "$fake_home/.claude/agents" \
-  "$fake_home/.claude/commands"
+  "$fake_home/.claude/commands" \
+  "$fake_home/.claude/rules" \
+  "$fake_home/.claude/output-styles" \
+  "$fake_home/.claude/workflows" \
+  "$fake_home/.claude/themes"
 
 printf 'event\n' > "$fake_home/.claude/telemetry/events.log"
 printf 'cache\n' > "$fake_home/.claude/cache/blob.bin"
@@ -124,6 +129,7 @@ printf '{"count":1}\n' > "$fake_home/.claude/stats-cache.json"
 printf '{"type":"user"}\n' > "$fake_home/.claude/projects/demo/session-1.jsonl"
 printf '{"type":"assistant"}\n' > "$fake_home/.claude/projects/demo/session-2.jsonl"
 printf '# project memory\n' > "$fake_home/.claude/projects/demo/memory/MEMORY.md"
+printf '# agent memory\n' > "$fake_home/.claude/agent-memory/agent.md"
 printf 'a prompt\n' > "$fake_home/.claude/history.jsonl"
 printf 'edit\n' > "$fake_home/.claude/file-history/edit-0001"
 printf '# plan\n' > "$fake_home/.claude/plans/first.md"
@@ -139,6 +145,14 @@ printf '{"apiKey":"fake"}\n' > "$fake_home/.claude/settings.json.bak.1"
 printf '# user instructions\n' > "$fake_home/.claude/CLAUDE.md"
 printf '# demo skill\n' > "$fake_home/.claude/skills/demo/SKILL.md"
 printf '{"name":"demo"}\n' > "$fake_home/.claude/plugins/demo/plugin.json"
+printf '{"hooks":{}}\n' > "$fake_home/.claude/hooks/hooks.json"
+printf '# user agent\n' > "$fake_home/.claude/agents/user.md"
+printf '# user command\n' > "$fake_home/.claude/commands/demo.md"
+printf '# user rule\n' > "$fake_home/.claude/rules/demo.md"
+printf '# user output style\n' > "$fake_home/.claude/output-styles/demo.md"
+printf '# user workflow\n' > "$fake_home/.claude/workflows/demo.md"
+printf '{"theme":"dark"}\n' > "$fake_home/.claude/themes/demo.json"
+printf '{"bindings":{}}\n' > "$fake_home/.claude/keybindings.json"
 
 cat > "$fake_home/.claude.json" <<'JSON'
 {
@@ -146,22 +160,52 @@ cat > "$fake_home/.claude.json" <<'JSON'
   "machineID": "machine-fake-0001",
   "numStartups": 42,
   "firstStartTime": "2026-01-01T00:00:00Z",
-  "projects": {},
+  "firstStartVersion": "1.0.0",
+  "oauthAccount": {
+    "accountUuid": "00000000-0000-4000-8000-000000000000"
+  },
+  "migrationVersion": 13,
+  "mcpServers": {
+    "global": {
+      "command": "global"
+    }
+  },
+  "theme": "dark",
   "skillUsage": {
     "demo": 3
   },
   "cachedGrowthBookFeatures": {
     "flag": true
   },
-  "theme": "dark",
-  "mcpServers": {
-    "demo": {
-      "command": "demo"
+  "projects": {
+    "/work/with-mcp": {
+      "mcpServers": {
+        "demo": {
+          "command": "demo"
+        }
+      },
+      "allowedTools": ["Bash"],
+      "hasTrustDialogAccepted": true,
+      "lastCost": 1.5,
+      "lastSessionId": "s-1"
+    },
+    "/work/usage-only": {
+      "lastCost": 0.25,
+      "lastSessionId": "s-2"
     }
   },
   "other": {
     "keep": true
   }
+}
+JSON
+
+cat > "$fake_home/.claude/.claude.json" <<'JSON'
+{
+  "userID": "legacy-user",
+  "migrationVersion": 13,
+  "opusProMigrationComplete": true,
+  "theme": "dark"
 }
 JSON
 
@@ -215,6 +259,9 @@ if (!Array.isArray(plan.unrecognized) || !plan.unrecognized.includes("~/.claude/
 for (const done of ["~/.claude/transcripts", "~/.claude/sessions"]) {
   if (plan.unrecognized.includes(done)) fail("unrecognized still lists " + done + " although it is in the data file");
 }
+if (plan.unrecognized.includes("~/.claude/.claude.json")) {
+  fail("unrecognized lists the legacy config file, which is a known json target");
+}
 const mediumPaths = plan.steps.filter((x) => x.level === "medium").map((x) => x.path);
 for (const want of ["~/.claude/transcripts", "~/.claude/sessions"]) {
   if (!mediumPaths.includes(want)) fail("the medium layer does not list " + want);
@@ -224,7 +271,21 @@ if (!lowPaths.includes("~/.claude/.last-cleanup")) fail("the low layer does not 
 const fields = plan.steps.filter((x) => x.kind === "json-field").map((x) => x.field);
 if (fields.length < 7) fail("the plan only lists " + fields.length + " json fields");
 if (!fields.includes("numStartups")) fail("the high layer does not list numStartups");
-if (!fields.includes("projects")) fail("the medium layer does not list projects");
+if (!fields.includes("oauthAccount")) fail("the high layer does not list oauthAccount");
+const subfields = plan.steps.filter((x) => x.kind === "json-subfield");
+if (subfields.length !== 1) fail("the plan lists " + subfields.length + " json-subfield step(s), want 1 (projects)");
+const projects = subfields[0];
+if (projects.field !== "projects" || projects.level !== "medium") fail("the projects step is " + JSON.stringify(projects));
+if (!Array.isArray(projects.subfields) || !projects.subfields.includes("mcpServers")) fail("the projects step does not list the MCP subkeys to keep");
+if (!Array.isArray(plan.json_reports)) fail("json_reports is missing");
+const projectReport = plan.json_reports.find((r) => r.field === "projects");
+if (!projectReport) fail("the plan has no report for the projects object");
+if (projectReport.kept !== 1 || projectReport.removed !== 1) {
+  fail("the projects report says kept=" + projectReport.kept + " removed=" + projectReport.removed + ", want 1 and 1");
+}
+const newKeyReport = plan.json_reports.find((r) => !r.field && Array.isArray(r.new_keys) && r.new_keys.includes("other"));
+if (!newKeyReport) fail("the plan does not report the unknown top-level key");
+if (!Array.isArray(plan.notes) || !plan.notes.some((n) => /forget/.test(n))) fail("the plan does not say that Claude forgets the project notes");
 if (!Array.isArray(res.purged) || !/"purged":\s*\[\]/.test(raw)) fail("purged is not printed as an empty list");
 if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
 if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claude") {
@@ -288,7 +349,7 @@ if (done.length !== steps.length) fail("apply moved " + done.length + " of " + s
 if (!res.process_check || res.process_check === "skipped") fail("apply did not record the process check");
 if (!fs.existsSync(res.batch_dir)) fail("batch directory " + res.batch_dir + " does not exist");
 for (const item of done) {
-  if (item.action !== "move" && item.action !== "remove-json-field") fail("medium layer produced the action " + item.action);
+  if (item.action !== "move" && item.action !== "remove-json-field" && item.action !== "prune-json-object") fail("medium layer produced the action " + item.action);
   if (!item.backup || !fs.existsSync(item.backup)) fail("no backup file for " + item.path);
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(res.batch_dir, "manifest.json"), "utf8"));
@@ -298,7 +359,7 @@ if (manifest.retain_days !== 7) fail("manifest retain_days is " + manifest.retai
 ok("every medium-layer target went into the backup batch and the manifest records it");
 JS
 
-for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/transcripts .claude/sessions .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl; do
+for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/transcripts .claude/sessions .claude/projects/demo/session-1.jsonl .claude/projects/demo/session-2.jsonl .claude/projects/demo/memory .claude/agent-memory; do
   if [ -e "$fake_home/$rel" ]; then
     fail "$rel survived the medium-layer cleanup"
   fi
@@ -308,18 +369,53 @@ for rel in .claude/telemetry .claude/cache .claude/stats-cache.json; do
     fail "$rel was removed although only the medium layer was requested"
   fi
 done
-[ -e "$fake_home/.claude/projects/demo/memory/MEMORY.md" ] || fail "projects/*/memory was removed"
 [ -e "$fake_home/.claude/state/state.json" ] || fail "an unrecognized entry was removed"
 [ -e "$fake_home/.claude/.last-cleanup" ] || fail "the low-layer .last-cleanup was removed by a medium-layer apply"
-ok "medium-layer targets are gone, project memory and unrecognized entries are untouched"
+ok "medium-layer targets are gone, the memory directories moved, and unrecognized entries are untouched"
 
-for rel in .claude/settings.json .claude/settings.local.json .claude/CLAUDE.md .claude/skills/demo/SKILL.md .claude/plugins/demo/plugin.json .claude/projects/demo/memory/MEMORY.md; do
+node - "$(native "$fake_home/.claude.json")" "$(native "$fake_home/.claude/.claude.json")" <<'JS'
+const fs = require("fs");
+const [path, legacy] = process.argv.slice(2);
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+const d = JSON.parse(fs.readFileSync(path, "utf8"));
+for (const gone of ["theme", "skillUsage", "other"]) {
+  if (gone in d) fail("the medium layer left " + gone + " in .claude.json");
+}
+if (!("cachedGrowthBookFeatures" in d)) fail("a medium-layer apply removed the low-layer cache key");
+if (!d.mcpServers || !d.mcpServers.global) fail("the medium layer dropped the global MCP servers");
+if (!("migrationVersion" in d)) fail("the medium layer dropped the migration marker");
+if (!d.projects) fail("the medium layer dropped the whole projects object");
+if (Object.keys(d.projects).length !== 1) {
+  fail("projects = " + JSON.stringify(Object.keys(d.projects)) + ", want only the project that keeps MCP");
+}
+const kept = d.projects["/work/with-mcp"];
+if (!kept) fail("the project with mcpServers was removed");
+if (!kept.mcpServers || !kept.mcpServers.demo) fail("the project lost its MCP server");
+for (const gone of ["allowedTools", "hasTrustDialogAccepted", "lastCost", "lastSessionId"]) {
+  if (gone in kept) fail("the project kept " + gone);
+}
+if ("/work/usage-only" in d.projects) fail("a project with only usage traces survived");
+if (Object.keys(kept).length !== 1) fail("the kept project still has extra subkeys: " + JSON.stringify(Object.keys(kept)));
+ok("projects keep only the MCP subkeys, and a project without MCP is gone entirely");
+
+const old = JSON.parse(fs.readFileSync(legacy, "utf8"));
+if ("theme" in old) fail("the legacy .claude.json kept theme");
+if (!("userID" in old)) fail("the medium layer also removed the high-layer userID from the legacy file");
+for (const stay of ["migrationVersion", "opusProMigrationComplete"]) {
+  if (!(stay in old)) fail("the legacy .claude.json lost the migration marker " + stay);
+}
+if (Object.keys(old).length !== 3) fail("the legacy .claude.json has " + JSON.stringify(Object.keys(old)));
+ok("the legacy .claude/.claude.json loses its medium keys and keeps the migration markers");
+JS
+
+for rel in .claude/settings.json .claude/settings.local.json .claude/CLAUDE.md .claude/keybindings.json .claude/skills/demo/SKILL.md .claude/plugins/demo/plugin.json .claude/hooks/hooks.json .claude/agents/user.md .claude/commands/demo.md .claude/rules/demo.md .claude/output-styles/demo.md .claude/workflows/demo.md .claude/themes/demo.json; do
   [ -e "$fake_home/$rel" ] || fail "protected path $rel is missing after apply"
   now=$(sha_file "$fake_home/$rel")
   was=$(baseline_sha "$rel")
   [ "$now" = "$was" ] || fail "protected path $rel changed after apply"
 done
-ok "every protected path is byte-for-byte unchanged after apply"
+ok "every one of the 13 protected paths is byte-for-byte unchanged after apply"
 
 batch_medium=$(json_field "$tmp/apply-medium.json" batch_dir)
 "$rk" claude-clean restore --backup "$(native "$batch_medium")"
@@ -372,15 +468,31 @@ const fs = require("fs");
 const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 function fail(m) { console.error("::error::" + m); process.exit(1); }
 function ok(m) { console.log("ok: " + m); }
-for (const gone of ["userID", "machineID", "numStartups", "firstStartTime"]) {
+for (const gone of ["userID", "machineID", "numStartups", "firstStartTime", "firstStartVersion", "oauthAccount"]) {
   if (gone in d) fail("after apply, .claude.json still holds " + gone);
 }
 if (d.theme !== "dark") fail("apply dropped the theme preference");
-if (!d.mcpServers || !d.mcpServers.demo) fail("apply dropped the MCP server configuration");
+if (!d.mcpServers || !d.mcpServers.global) fail("apply dropped the global MCP servers");
 if (!d.other || d.other.keep !== true) fail("apply dropped an unknown key");
 if (!("skillUsage" in d)) fail("a high-layer apply also removed the medium-layer skillUsage");
 if (!("cachedGrowthBookFeatures" in d)) fail("a high-layer apply also removed the low-layer cache key");
+const project = d.projects && d.projects["/work/with-mcp"];
+if (!project) fail("a high-layer apply dropped the projects object");
+if (!project.allowedTools || !project.hasTrustDialogAccepted) fail("a high-layer apply touched the medium-layer project state");
 ok("apply removed the high-layer fields and kept the medium, low and user-owned keys");
+JS
+
+node - "$(native "$fake_home/.claude/.claude.json")" <<'JS'
+const fs = require("fs");
+const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(m) { console.error("::error::" + m); process.exit(1); }
+function ok(m) { console.log("ok: " + m); }
+if ("userID" in d) fail("the high layer left userID in the legacy .claude.json");
+const keys = Object.keys(d).sort();
+if (keys.join(",") !== "migrationVersion,opusProMigrationComplete,theme") {
+  fail("the legacy .claude.json is " + JSON.stringify(keys) + ", want the two migration markers and the medium-layer theme");
+}
+ok("the high layer removed userID from the legacy .claude.json and left the medium keys alone");
 JS
 
 if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude/config.json" ]; then
@@ -479,7 +591,7 @@ JS
 
 [ ! -e "$alt_dir/projects/alt/session.jsonl" ] || fail "the alternate transcript survived"
 [ -e "$alt_dir/cache/blob.bin" ] || fail "a medium-layer apply removed the low-layer alt cache"
-[ -e "$alt_dir/projects/alt/memory/MEMORY.md" ] || fail "the alternate project memory was removed"
+[ ! -e "$alt_dir/projects/alt/memory" ] || fail "the alternate project memory was not cleaned"
 [ -e "$alt_dir/skills/demo/SKILL.md" ] || fail "the alternate skills directory was removed"
 [ -e "$alt_dir/state/state.json" ] || fail "an unrecognized entry in the alternate dir was removed"
 
