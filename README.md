@@ -141,7 +141,11 @@ For a fixed version replace `latest/download` with `download/<tag>`. Refreshing 
 
 The script injects all 9 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, creates a `route-kit-ai` select group whose first member is `route-kit` (choose a fixed node inside `route-kit-ai` to send AI traffic to that node; other traffic follows `route-kit`), sets the 10-rule first-match order (9 `RULE-SET` rules in the order `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`, then `MATCH`), and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）. The script does not change the subscription's `dns` section; DNS configuration belongs to the subscription author. `enhanced-mode: fake-ip` is recommended so that AI domain queries are not sent to the subscription's DNS servers; see ADR-0004 for the analysis, which has not been verified on a real device in fake-ip mode.
 
-For automatic node selection, open `route-kit` and pick an existing `url-test` group from your subscription. Check whether the current selection already leads to one. A cold start can use the first node while latency checks run. Compare new connections after the checks finish. To pin a node, select it directly in `route-kit`. This only affects proxied traffic.
+**Slow first connection.** Check the matched rule and exit in the connection log. Switching proxy nodes cannot speed up a `DIRECT` connection. If a script URL times out, keep the working script. If the client can download through the active proxy, try the same URL with a working subscription connected.
+
+1. Note both current selections. At startup an existing `url-test` group can use its first node while checks run. Open a new connection to the same site at startup and again after the checks finish. Reusing an open connection can hide a change of exit.
+2. In `route-kit`, try another existing test group or pin a node that works well for your sites. Compare the first request again after restarting the profile. Check that the client kept your selection.
+3. If AI traffic gets slower, test a separate node in `route-kit-ai` against each AI service you use. The same node may improve one service and slow another. Select `route-kit` there to follow the main group again, or restore both original selections.
 
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
@@ -346,9 +350,11 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 ### 代理网页首次打开慢
 
-先在 `route-kit` 里查看当前选择。若它已经指向订阅的自动测速组（`url-test`），刚启动时可能暂用第一个节点。等测速结束后，用新连接再比较。不同测速组可选的节点和测速目标可能不同。
+先看连接详情里的命中规则和出口。切换代理节点不会加快 `DIRECT` 请求。如果是脚本链接超时，先保留可用的脚本。客户端支持通过当前代理下载时，可先连上能用的订阅，再刷新原链接。
 
-要自动选择，在 `route-kit` 中选订阅已有的测速组。要固定出口，直接选一个节点。`route-kit-ai` 选 `route-kit` 时跟随主组，也可单独指定节点。切换代理节点不会加快命中 `DIRECT` 的请求。
+1. 记下两个组的原选择。订阅的自动测速组（`url-test`）在启动时可能先用第一个节点。刚启动和测速结束后，分别向同一网站新建连接比较。复用旧连接可能看不出出口变化。
+2. 在 `route-kit` 中试另一个已有的测速组，或直接选访问常用网站较快的节点。重新启动配置，确认客户端保留了选择，再比较第一次请求。
+3. 如果 AI 访问变慢，在 `route-kit-ai` 里单独试一个节点，逐个测试常用的 AI 服务。同一节点可能让一个服务变快、另一个变慢。要恢复跟随主组，在这里选 `route-kit`。要撤销全部调整，把两个组都改回原选择。
 
 ### FlClash：国内外同时下载会变慢
 
