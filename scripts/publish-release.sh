@@ -24,15 +24,20 @@ next_tag() {
 
 is_tag_conflict() {
   local error="$1" candidate="$2"
-  if [[ ${error} == "HTTP 422: Validation Failed"*$'\n'* ]]; then
-    error="${error#*$'\n'}"
-  fi
-  case "${error#HTTP 422: }" in
+  case "${error}" in
+    "HTTP 422: Validation Failed"$'\n'*) error="${error#*$'\n'}" ;;
+    "HTTP 422: "*) error="${error#HTTP 422: }" ;;
+  esac
+  case "${error}" in
     "tag_name was used by an immutable release") return 0 ;;
     "tag_name already_exists"|"tag_name already exists"|"Release.tag_name already_exists"|"Release.tag_name already exists") return 0 ;;
     "a release with the same tag name already exists: ${candidate}") return 0 ;;
     *) return 1 ;;
   esac
+}
+
+tag_refs() {
+  gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/$1" --jq '.[].ref'
 }
 
 package_assets() (
@@ -68,15 +73,18 @@ candidate="${tag}"
 for ((attempt=1; attempt<=attempts; attempt++)); do
   echo "attempt ${attempt}/${attempts}: creating release ${candidate}"
   assets="${work}/assets"
-  package_assets "${candidate}" "${assets}"
-  sed "s/__TAG__/${candidate}/g" "${template}" > "${work}/notes"
-  if grep -qE '__TAG__|<tag>' "${work}/notes"; then
-    echo "::error::notes template still contains an unreplaced tag placeholder"
-    exit 1
-  fi
-
   # --target only applies when GitHub creates the tag. Skip existing refs, including bare tags.
-  refs="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${candidate}" --jq '.[].ref')"
+  refs="$(tag_refs "${candidate}")"
+  if ! grep -Fxq "refs/tags/${candidate}" <<< "${refs}"; then
+    package_assets "${candidate}" "${assets}"
+    sed "s/__TAG__/${candidate}/g" "${template}" > "${work}/notes"
+    if grep -qE '__TAG__|<tag>' "${work}/notes"; then
+      echo "::error::notes template still contains an unreplaced tag placeholder"
+      exit 1
+    fi
+    # Another publisher may have claimed the tag during the builds.
+    refs="$(tag_refs "${candidate}")"
+  fi
   if ! grep -Fxq "refs/tags/${candidate}" <<< "${refs}"; then
     if gh release create "${candidate}" "${assets}/"* --target "${target}" \
       --title "route-kit ${candidate}" --notes-file "${work}/notes" > "${work}/log" 2>&1; then
@@ -110,6 +118,6 @@ for ((attempt=1; attempt<=attempts; attempt++)); do
     exit 1
   fi
   echo "tag ${candidate} is taken or retired; retrying with the next suffix"
-  rm -r "${assets}"
+  if [[ -d ${assets} ]]; then rm -r "${assets}"; fi
   candidate="$(next_tag "${candidate}")"
 done

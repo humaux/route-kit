@@ -15,6 +15,7 @@ for tag in "$@"; do
   fi
   case "${tag}" in
     "${base}".*)
+      seen=1
       suffix="${tag#"${base}".}"
       case "${suffix}" in
         ''|*[!0-9]*) continue ;;
@@ -23,7 +24,6 @@ for tag in "$@"; do
       if [ "${value}" -gt "${highest}" ]; then
         highest="${value}"
       fi
-      seen=1
       ;;
   esac
 done
