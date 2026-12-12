@@ -77,10 +77,6 @@ type ClaudeRestoreResult struct {
 }
 
 func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudePlanResult, error) {
-	purged, err := purgeExpired(ctx, ports, opts)
-	if err != nil {
-		return ClaudePlanResult{}, err
-	}
 	inv, err := ports.Inventory.Scan(ctx)
 	if err != nil {
 		return ClaudePlanResult{}, err
@@ -89,12 +85,9 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
-	if purged == nil {
-		purged = []string{}
-	}
 	return ClaudePlanResult{
 		Plan:              plan,
-		Purged:            purged,
+		Purged:            []string{},
 		Telemetry:         telemetryState(),
 		SkipPromptHistory: os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
 		CleanupPeriodDays: settingsCleanupDays(opts.ConfigDir),
@@ -133,7 +126,6 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 		return result, err
 	}
 	result.Plan = planned.Plan
-	result.Purged = planned.Purged
 	if planned.Plan.Empty() {
 		return result, nil
 	}
@@ -146,6 +138,10 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 		}
 	}
 
+	result.Purged, err = ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now)
+	if err != nil {
+		return result, err
+	}
 	batch, err := ports.Backup.Create(opts.BackupRoot)
 	if err != nil {
 		return result, err
@@ -288,7 +284,7 @@ func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now 
 	if err != nil {
 		return nil, err
 	}
-	var removed []string
+	removed := []string{}
 	for _, batch := range batches {
 		manifest, err := ports.Backup.Load(batch.Dir)
 		if err != nil {
@@ -310,13 +306,6 @@ func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now 
 		removed = append(removed, batch.Dir)
 	}
 	return removed, nil
-}
-
-func purgeExpired(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) ([]string, error) {
-	if opts.BackupRoot == "" {
-		return nil, nil
-	}
-	return ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now)
 }
 
 func retainDays(opts ClaudeOptions) int {

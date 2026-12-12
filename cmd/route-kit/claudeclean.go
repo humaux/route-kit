@@ -155,6 +155,9 @@ func runClaudeApply(args []string) {
 
 	result, err := app.ClaudeApply(ctx, ports, opts)
 	if err != nil {
+		for _, dir := range result.Purged {
+			fmt.Fprintf(os.Stderr, "purged expired backup: %s\n", dir)
+		}
 		if result.BatchDir != "" {
 			fmt.Fprintf(os.Stderr, "claude-clean apply: stopped after %d step(s); restore with:\n  route-kit claude-clean restore --backup %s\n",
 				len(result.Done), result.BatchDir)
@@ -425,9 +428,6 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
 	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
-	for _, dir := range result.Purged {
-		fmt.Printf("purged expired backup: %s\n", dir)
-	}
 	if len(plan.Steps) == 0 {
 		fmt.Println("nothing to clean in this layer")
 	} else {
@@ -577,6 +577,9 @@ func stepNote(step claudeclean.Step) string {
 }
 
 func printClaudeApply(result app.ClaudeApplyResult) {
+	for _, dir := range result.Purged {
+		fmt.Printf("purged expired backup: %s\n", dir)
+	}
 	if result.ProcessCheck != "" {
 		fmt.Printf("process check: %s\n", result.ProcessCheck)
 	}
