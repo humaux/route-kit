@@ -6,9 +6,6 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
-# Capture the legacy CLI's field validation in CI without any account or token.
-gh --version | head -1
-GH_CONFIG_DIR="${tmp}/empty" GH_REPO=fixture/route-kit bash "${here}/published-tag.sh" 45a6560aabbccddeeff00112233445566778899a || echo "legacy lookup failed"
 export PATH="${tmp}/bin:${PATH}"
 mkdir -p "${tmp}/bin" "${tmp}/fixed"
 for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
