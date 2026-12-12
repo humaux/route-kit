@@ -11,6 +11,10 @@ mkdir -p "${tmp}/bin" "${tmp}/fixed"
 for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
   printf 'fixture %s\n' "${asset}" > "${tmp}/fixed/surge-${asset}"
 done
+# CI's native job supplies the compiled sets and verified ./mihomo.
+for file in dist/mihomo/*.mrs dist/mihomo/webrtc-guard.list; do
+  cp "${file}" "${tmp}/fixed/mihomo-${file##*/}"
+done
 notes_template="${here}/../.github/release-notes.md"
 sha="45a6560aabbccddeeff00112233445566778899a"
 
@@ -19,10 +23,28 @@ REAL_GO="$(command -v go)"
 cat > "${tmp}/bin/go" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+[[ -z ${GH_TOKEN:-} && -z ${GITHUB_TOKEN:-} ]] || { echo 'build inherited release environment' >&2; exit 1; }
 if [[ $1 == build ]]; then echo build >> "${FAKE_TRACE}"; fi
 exec "${REAL_GO}" "$@"
 FAKE
 chmod +x "${tmp}/bin/go"
+
+# Corrupt only the second candidate's disposable configuration. The real kernel must reject it.
+export MIHOMO_BIN="${tmp}/bin/mihomo"
+cat > "${MIHOMO_BIN}" <<'CHECK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${1} == -t && ${2} == -d && ${4} == -f && -z ${GH_TOKEN:-} && -z ${GITHUB_TOKEN:-} ]]
+if [[ ${FAKE_GH_MODE} == invalid-retry && -s ${FAKE_GH_COUNT} ]]; then
+  printf 'rules: [\n' > "$5"
+fi
+if ! ./mihomo "$@"; then
+  echo rejected >> "${FAKE_GH_LOG}.checks"
+  exit 1
+fi
+echo validated >> "${FAKE_GH_LOG}.checks"
+CHECK
+chmod +x "${MIHOMO_BIN}"
 
 cat > "${tmp}/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
@@ -115,7 +137,7 @@ case "${FAKE_GH_MODE}" in
     printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases/123/assets)\nRelease.tag_name already exists\n' >&2
     exit 1
     ;;
-  conflict-once)
+  conflict-once|invalid-retry)
     if [ "${count}" -eq 1 ]; then
       printf 'tag_name was used by an immutable release\n' >&2
       exit 1
@@ -197,7 +219,7 @@ run() {
   : > "${case_dir}/summary"
   : > "${case_dir}/notes"
   set +e
-  GITHUB_REPOSITORY=fixture/route-kit \
+  GH_TOKEN=fixture GITHUB_TOKEN=fixture GITHUB_REPOSITORY=fixture/route-kit \
     FAKE_SHA="${sha}" FAKE_FIXED="${tmp}/fixed" FAKE_SCRIPTS="${here}" FAKE_TEMPLATE="${notes_template}" \
     FAKE_TRACE="${case_dir}/trace" \
     FAKE_GH_MODE="${mode}" \
@@ -235,6 +257,11 @@ run conflict-once "v2026.12.11"
 [[ ${last_summary} == "Published release \`v2026.12.11.1\` for \`${sha}\` on attempt 2." ]] || fail "wrong retry receipt: ${last_summary}"
 grep -q "attempt 2/5: creating release v2026.12.11.1" "${tmp}/conflict-once-v2026.12.11/run.log" || fail "the retry does not log the tag it tries"
 echo "ok: a tag retired by an immutable release retries with the next suffix"
+
+run invalid-retry "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "invalid retry reached upload or wrote a receipt"
+[[ $(cat "${case_dir}/calls.checks") == $'validated\nrejected' ]] || fail "expected mihomo to reject the rebuilt candidate"
+echo "ok: mihomo rejected the invalid retry before upload"
 
 run conflict-once "v2026.12.11.1"
 [ "${last_status}" -eq 0 ] || fail "a suffixed tag did not recover"
@@ -300,5 +327,17 @@ run wrong-target "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "wrong target SHA retried or wrote a receipt"
 grep -Fq 'published tag v2026.12.11 points to wrong-commit' "${case_dir}/run.log" || fail "missing mismatched SHA readback"
 echo "ok: a mismatched tag readback stops without a second create call"
+
+: > "${tmp}/fixed/mihomo-ai-block.mrs"
+run ok "v2026.12.12.1"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "empty ai-block reached upload or wrote a receipt"
+grep -Fq 'mihomo-ai-block.mrs' "${case_dir}/run.log" || fail "empty local provider was not identified"
+echo "ok: empty ai-block stopped before upload"
+
+rm "${tmp}/fixed/mihomo-ai-block.mrs"
+run ok "v2026.12.12"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "missing ai-block reached upload or wrote a receipt"
+grep -Fq 'mihomo-ai-block.mrs' "${case_dir}/run.log" || fail "missing local provider was not identified"
+echo "ok: missing ai-block stopped before upload"
 
 echo "publish-release retry tests passed"
