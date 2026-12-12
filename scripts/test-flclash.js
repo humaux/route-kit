@@ -18,6 +18,7 @@ function run(path) {
 
 const actual = run(file);
 const reference = run(standard);
+const json = output && JSON.stringify(actual);
 for (const name of expectedProviders) {
   const provider = actual["rule-providers"][name];
   const original = reference["rule-providers"][name];
@@ -31,5 +32,5 @@ for (const name of expectedProviders) {
   delete reference["rule-providers"][name];
 }
 assert.deepEqual(actual, reference, "only route-kit providers may differ");
-if (output) fs.writeFileSync(output, JSON.stringify(run(file)));
+if (output) fs.writeFileSync(output, json);
 console.log("FlClash: all nine inline sets match the original lists");

@@ -275,6 +275,12 @@ run ok "v2026.12.12.2"
 grep -Fq 'surge-ai.txt' "${case_dir}/run.log" || fail "empty Surge asset was not identified"
 cp dist/surge/ai.txt "${tmp}/fixed/surge-ai.txt"
 
+: > "${tmp}/fixed/mihomo-reject.list"
+run ok "v2026.12.12.3"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "empty FlClash list reached upload or wrote a receipt"
+grep -Fq 'mihomo-reject.list' "${case_dir}/run.log" || fail "empty FlClash list was not identified"
+cp dist/mihomo/reject.list "${tmp}/fixed/mihomo-reject.list"
+
 run conflict-once "v2026.12.11"
 [ "${last_status}" -eq 0 ] || fail "a retired tag did not recover: $(cat "${tmp}/conflict-once-v2026.12.11/run.log")"
 [ "${last_calls}" = "2" ] || fail "the retired-tag retry called gh ${last_calls} time(s), want 2"
@@ -286,7 +292,7 @@ echo "ok: a tag retired by an immutable release retries with the next suffix"
 
 run invalid-retry "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "invalid retry reached upload or wrote a receipt"
-[[ $(cat "${case_dir}/calls.checks") == $'validated\nrejected' ]] || fail "expected mihomo to reject the rebuilt candidate"
+[[ $(cat "${case_dir}/calls.checks") == $'validated\nvalidated\nrejected' ]] || fail "expected mihomo to reject the rebuilt candidate"
 echo "ok: mihomo rejected the invalid retry before upload"
 
 run conflict-once "v2026.12.11.1"
