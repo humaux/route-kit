@@ -20,7 +20,8 @@ function useLocalProviders(config, prefix, tag) {
     const path = prefix + file;
     const url = "https://github.com/humaux/route-kit/releases/download/" + tag + "/mihomo-" + file;
     assert.ok(provider && provider.url === url, "unexpected release URL for " + name);
-    assert.ok(fs.statSync(path).isFile(), "expected a local rule file at " + path);
+    const stat = fs.statSync(path);
+    assert.ok(stat.isFile() && stat.size > 0, "expected a nonempty local rule file at " + path);
     provider.type = "file";
     provider.path = path;
     delete provider.url;
