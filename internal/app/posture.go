@@ -47,9 +47,11 @@ func PosturePlan(ctx context.Context, ports PosturePorts) (posture.Plan, port.Sy
 }
 
 func PostureApply(ctx context.Context, backupPath string, force bool, ports PosturePorts) (posture.Plan, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	plan, state, err := PosturePlan(ctx, ports)
+	// Bound external work without charging the user's confirmation time to either phase.
+	const phaseTimeout = 30 * time.Second
+	planCtx, cancelPlan := context.WithTimeout(ctx, phaseTimeout)
+	plan, state, err := PosturePlan(planCtx, ports)
+	cancelPlan()
 	if err != nil {
 		return posture.Plan{}, err
 	}
@@ -68,10 +70,15 @@ func PostureApply(ctx context.Context, backupPath string, force bool, ports Post
 	if err := ctx.Err(); err != nil {
 		return plan, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, phaseTimeout)
+	defer cancel()
 	// A prompt can stay open while someone changes the settings we would back up.
 	current, err := ports.System.Observe(ctx)
 	if err != nil {
 		return plan, fmt.Errorf("posture: recheck settings: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return plan, err
 	}
 	if current != state {
 		return plan, errors.New("posture: settings changed during confirmation, review a new plan")
