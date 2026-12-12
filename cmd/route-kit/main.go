@@ -61,7 +61,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture|claude-clean>")
 	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
 	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
-	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
+	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--dns-host <host>] [--stun <hosts>] [--lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 	fmt.Fprintln(os.Stderr, "  claude-clean <plan|apply> [--level low|medium|high|all] [--data <dir>] [--apply] [--yes] [--old-backups <dir>] [--json] [--verbose]")
 }
