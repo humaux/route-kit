@@ -76,6 +76,8 @@ def find(label=None):
                     return node
             elif label in (node.get("text"), node.get("content-desc")):
                 return node
+    labels = [n.get("content-desc") or n.get("text") for n in ET.fromstring(xml).iter("node") if n.get("package")=="com.v2ray.ang"]
+    print("Visible controls:", [v for v in labels if v and len(v)<48 and re.fullmatch("[A-Za-z -]+",v)][:24])
     raise SystemExit(f"missing v2rayNG control: {label or 'focused local filter'}")
 
 
