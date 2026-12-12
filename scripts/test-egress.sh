@@ -15,7 +15,11 @@ export -f curl
 for scenario in timeout empty invalid nonpublic redirect; do
   status=0
   output=$(SCENARIO="$scenario" bash scripts/check-egress.sh 2>&1) || status=$?
-  if [[ $status != 1 || $output != '::error::proxy egress check failed (request failed or invalid address)' ]]; then
+  expected='::error::proxy egress check failed (request failed or invalid address)'
+  if [[ $scenario == redirect ]]; then
+    expected='::error::proxy egress check failed (unexpected HTTP status)'
+  fi
+  if [[ $status != 1 || $output != "$expected" ]]; then
     echo "::error::unexpected egress result for $scenario"
     exit 1
   fi
