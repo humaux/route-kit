@@ -141,6 +141,8 @@ For a fixed version replace `latest/download` with `download/<tag>`. Refreshing 
 
 The script injects all 9 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, creates a `route-kit-ai` select group whose first member is `route-kit` (choose a fixed node inside `route-kit-ai` to send AI traffic to that node; other traffic follows `route-kit`), sets the 10-rule first-match order (9 `RULE-SET` rules in the order `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`, then `MATCH`), and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）. The script does not change the subscription's `dns` section; DNS configuration belongs to the subscription author. `enhanced-mode: fake-ip` is recommended so that AI domain queries are not sent to the subscription's DNS servers; see ADR-0004 for the analysis, which has not been verified on a real device in fake-ip mode.
 
+For automatic node selection, open `route-kit` and pick an existing `url-test` group from your subscription. Check whether the current selection already leads to one. A cold start can use the first node while latency checks run. Compare new connections after the checks finish. To pin a node, select it directly in `route-kit`. This only affects proxied traffic.
+
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
 Manual rule-provider config (if not using the script):
@@ -341,6 +343,12 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 在连接详情里查看卡顿请求命中的规则和出口。如果 `www.toutiao.com` 等国内域名命中 `MATCH`、走了 `route-kit` 代理，请先检查规则集的下载状态。刷新加载失败的集合，等 9 个集合加载完成后再新建连接复查。`rk-reject` 为空时，本应拦截的请求也可能走默认代理。
 
 在线版给 `rk-direct` 提供了 13 个启动时可用的精确域名。Windows 版 FlClash 0.9.5 内核显示仅 13 条时，完整列表仍未加载。其他内核可能忽略这份初始列表。[Windows 实测范围](docs/adr/0002-client-distribution.md#4-客户端实测表)
+
+### 代理网页首次打开慢
+
+先在 `route-kit` 里查看当前选择。若它已经指向订阅的自动测速组（`url-test`），刚启动时可能暂用第一个节点。等测速结束后，用新连接再比较。不同测速组可选的节点和测速目标可能不同。
+
+要自动选择，在 `route-kit` 中选订阅已有的测速组。要固定出口，直接选一个节点。`route-kit-ai` 选 `route-kit` 时跟随主组，也可单独指定节点。切换代理节点不会加快命中 `DIRECT` 的请求。
 
 ### FlClash：国内外同时下载会变慢
 

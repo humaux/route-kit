@@ -3,17 +3,23 @@
 // Embedded in the override. QuickJS has no zlib or browser decompression APIs.
 // Decode only the packer's ASCII JSON, never data supplied by a subscription.
 module.exports = function unpackList(encoded, size) {
-  var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  var digits = new Uint8Array(128);
-  for (var i = 0; i < alphabet.length; i++) digits[alphabet.charCodeAt(i)] = i;
+  // Keep two padding bytes for peek() even on runtimes with native Base64.
   var input = new Uint8Array(encoded.length / 4 * 3 + 2);
-  var count = 0, bits = 0, value = 0;
-  for (i = 0; i < encoded.length && encoded[i] !== "="; i++) {
-    value = (value << 6) | digits[encoded.charCodeAt(i)];
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      input[count++] = value >>> bits;
+  var count = 0, i;
+  if (typeof input.setFromBase64 === "function") {
+    count = input.setFromBase64(encoded).written;
+  } else {
+    var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var digits = new Uint8Array(128);
+    for (i = 0; i < alphabet.length; i++) digits[alphabet.charCodeAt(i)] = i;
+    var bits = 0, value = 0;
+    for (i = 0; i < encoded.length && encoded[i] !== "="; i++) {
+      value = (value << 6) | digits[encoded.charCodeAt(i)];
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        input[count++] = value >>> bits;
+      }
     }
   }
 
