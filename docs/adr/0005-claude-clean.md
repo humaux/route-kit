@@ -22,8 +22,8 @@ Owner 决定（2026-12-11）：
 - route-kit 自己实现；
 - 不带参数时默认清理**全部三层**；
 - **包括 Claude Desktop** 的登录状态和数据（不删除应用本身），**Cowork 会话和虚拟机镜像也一起清**（O-16）；
-- 备份**自动删除**（O-17）；
-- 清理 high 层前**再输入一次 `CONFIRM`**（O-18）；
+- 最初的备份自动删除方案（O-17）已作废，现行清理直接删除（见 §7.6）；
+- O-18 已由全层确认规则取代，终端执行任一层都要输入 `CONFIRM`（见 §7.6）；
 - **浏览器里 Claude 的缓存和登录状态也要清**，采用**引导清理**（O-19）：程序给出每个浏览器的清理步骤，由用户在浏览器里手动清，程序不改浏览器文件。
 
 ## 2. 决策
@@ -43,10 +43,10 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 ```
 
 - `--level` 不写时为 `all`。
-- `apply` 不带 `--apply` 时只打印计划，和 `posture apply` 的行为一致。
-- 每次 `apply` 前都会先完整打印计划：每一项写明路径、大小、所属层。删除不可恢复，所以每一项都标“不可恢复”，汇总第一行写“本次删除不可恢复”。
+- `apply` 不带 `--apply` 时只打印计划。带 `--json` 时，标准输出和同参数 `plan --json` 一致。`plan` 拒绝 `--apply`、`--yes` 和 `--skip-process-check`。
+- 执行前将扫描警告写入标准错误。终端确认前列出每一项的路径、大小、所属层和待手动处理的浏览器步骤。删除不可恢复，所以每一项都标“不可恢复”，汇总第一行写“本次删除不可恢复”。
 - **配置目录（2026-12-11 补充）**：设置了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 下的所有条目和保护路径都改为以它作为根目录；`--config-dir <dir>` 可以覆盖环境变量，参数优先。`plan` 第一行写明实际要清理的目录和它的来源（默认 / 环境变量 / 参数）。数据文件里仍然写 `~/.claude/...` 这种模板路径，由适配器按根目录展开，条目里同时保留展开后的绝对路径供执行使用。`~/.claude.json` 同样跟着换根：官方文档写明设了 `CLAUDE_CONFIG_DIR` 后 `.claude.json` 也在这个目录里，所以换根后清理的是该目录下的 `.claude.json`，默认根时仍然是用户主目录下的那个文件；数据文件里这一条写成 `~/.claude.json`，展开规则同上。macOS 上换了非默认目录时，钥匙串条目的服务名文档没有写清楚（可能带目录后缀），程序不删这一条，只在计划里列为手动步骤并说明原因。
-- **两个提示项（2026-12-11 补充）**：`plan` 报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置（设了以后新会话不再写到磁盘，`--resume` 和 `--continue` 不能用），以及 `settings.json` 里 `cleanupPeriodDays` 的当前值（只读这一个键）。两项都不自动修改。
+- `plan` 只读报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置，以及 `settings.json` 中的 `cleanupPeriodDays` 和 `desktopSessionCleanupPeriodDays`。文件缺失时说明默认行为。文件不可读或解析失败时保留其余计划，两项期限均为未知，`plan.warnings` 给出固定提示，不含路径和文件原文。
 
 ### 2.3 三层内容
 
@@ -64,8 +64,8 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 判据是 §2.1 的“谁写的”。逐键的表在 `data/claude-paths.json`，PR 里附完整表格。
 
 - **保留 9 个**：用户的全局 `mcpServers`，以及迁移和更新标记（`migrationVersion`、`opusProMigrationComplete`、`sonnet1m45MigrationComplete`、`fable5ToFableAliasMigrationTimestamp`、`installMethod`、`autoUpdatesProtectedForNative`、`officialMarketplaceAutoInstalled`、`officialMarketplaceAutoInstallAttempted`）。这些在数据文件里是 `kind` 为 `json-keep` 的声明，只用于“已知键”判定，不产生步骤。
-- **其余全部清理**：high 19 个（身份、账号、资格，以及 `customApiKeyResponses`、`penguinModeOrgEnabled`），medium 44 个（偏好、使用记录、提示曝光，包括原来的 `theme`、`autoUpdates`、`appleTerminal*`、`unpin*`），low 8 个（缓存）。
-- **`projects` 按子键处理**（`kind` 为 `json-subfield`）：每个项目只留 6 个 MCP 子键（`mcpServers`、`enabledMcpServers`、`disabledMcpServers`、`enabledMcpjsonServers`、`disabledMcpjsonServers`、`mcpContextUris`），`allowedTools`、信任记录、全部 `last*`、`exampleFiles*` 都删。一个项目删完以后 6 个子键都不存在或都是空值（空对象、空数组），就把这个项目条目整条删掉。判空只在运行时读值、只做空/非空的布尔判断，**不打印、不写日志、不写进 manifest**；plan 只显示“保留几个、整条删几个”。
+- **按整键删除**：high 19 个（身份、账号、资格，以及 `customApiKeyResponses`、`penguinModeOrgEnabled`），medium 44 个（偏好、使用记录、提示曝光，包括原来的 `theme`、`autoUpdates`、`appleTerminal*`、`unpin*`），low 8 个（缓存）。
+- **medium 另有 1 项 `projects` 子键规则**（`kind` 为 `json-subfield`）：每个项目只留 6 个 MCP 子键（`mcpServers`、`enabledMcpServers`、`disabledMcpServers`、`enabledMcpjsonServers`、`disabledMcpjsonServers`、`mcpContextUris`），`allowedTools`、信任记录、全部 `last*`、`exampleFiles*` 都删。一个项目删完以后 6 个子键都不存在或都是空值（空对象、空数组），就把这个项目条目整条删掉。判空只在运行时读值、只做空/非空的布尔判断，**不打印、不写日志、不写进 manifest**；plan 只显示“保留几个、整条删几个”。
 - **不在清单里的键**：顶层键和 `projects` 子键都按“Claude 写的”处理，删除，plan 里单独列出键名。
 - `~/.claude/.claude.json` 是同一套规则的第二个目标：数据文件不重复写一份，扫描器把它和 `~/.claude.json` 一起展开；被 `CLAUDE_CONFIG_DIR` 指到同一个文件时按路径去重，只清理一次。
 - 账号 UUID、组织 UUID 由服务端分配，本地清掉的只是本机副本和登录状态；这一条写进 README。
@@ -82,12 +82,12 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
   2. 打开浏览器的站点数据设置（Chromium 类给直达地址，如 `chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`；Firefox 给 `about:preferences#privacy`，Safari 只有菜单路径，实际值以 `data/claude-paths.json` 为准），逐个搜索上面的 Claude 域名并删除。
   3. 如果装了 Claude in Chrome 扩展，到扩展管理页移除它（扩展会随之删除自己的数据）。
   4. 每个浏览器的直达地址和菜单路径，实施时都要按该浏览器官方帮助文档核实，并在数据文件里注明来源和核对日期。
-- **什么时候显示**：`plan` 里单独作为一节“浏览器（需手动）”；`apply` 结束时再打印一次，标注为“未完成，需手动”。程序**不会**在这一部分显示“已清理”。
+- **什么时候显示**：`high` 和 `all` 的计划、终端确认和执行结果都列出待手动处理的步骤。只剩手动步骤时，确认执行成功后 `deleted` 为空数组，`plan.guided` 保留引导。程序**不会**在这一部分显示“已清理”。
 - **不做**：不读写浏览器的任何文件；不结束浏览器进程；不调用 `sqlite3`；不清浏览器的整体缓存或历史记录。
 
 **永远不动**：`settings.json`（含 hooks、env、权限规则）、`settings.local.json`、`CLAUDE.md`、`keybindings.json`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`rules/`、`output-styles/`、`workflows/`、`themes/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
 
-`~/.claude.json` 只**删除**清单里列出的字段，其他内容保持原样，用结构化方式读写，不靠文本替换。键的归类见 2.3b：**保留 9** 个，high **19** 个、medium **44** 个、low **8** 个，`projects` 作为 `json-subfield` 按 6 个 MCP 子键保留、其余子键删除。逐键的理由和依据见 R8-5f 的确认稿。
+`~/.claude.json` 按 §2.3b 结构化读写，未知键按 medium 规则处理。键的归类见 2.3b：**保留 9** 个，high **19** 个、medium **44** 个、low **8** 个，`projects` 作为 `json-subfield` 按 6 个 MCP 子键保留、其余子键删除。逐键的理由和依据见 R8-5f 的确认稿。
 
 自动记忆（`agent-memory/`）归 medium，Owner 2026-12-11 决定清理：它们是 Claude 自己写的笔记。整个 `~/.claude/projects` 目录归 medium（R8-8），覆盖了 `projects/*/memory/` 以及 `subagents/`、`tool-results/` 这些按文件模式漏掉的内容。项目目录里的 `.claude/agent-memory/` 属于项目目录，照旧不动。
 
@@ -157,6 +157,8 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 - Claude Code 官方文档：Data usage（本地会话记录保存在 `~/.claude/projects/`，`cleanupPeriodDays` 默认 30 天）；Explore the `.claude` directory（`https://code.claude.com/docs/en/claude-directory`）：设了 `CLAUDE_CONFIG_DIR` 后，个人设置、会话历史、插件和 `.claude.json` 都改用这个目录
 
 ## 7. 实测记录
+
+§7.1 至 §7.5 中的备份与 `restore` 记录属于历史实现。现行 `claude-clean` 的直接删除规则见 §7.6，`posture restore` 仍按原规则恢复系统设置。
 
 ### 7.1 Owner macOS 本机（2026-12-11，合并前在 R8-5c 的分支上跑）
 
@@ -231,9 +233,9 @@ R8-5f 之前的 7.4 把 `projects` 当成一个普通键、整条删除，`--lev
 
 Owner 推翻了 §2.4 第 2、3、4、4a 条的备份设计，O-17 作废。原因：备份里存的正是要清掉的身份字段、会话记录、项目笔记和 Desktop 数据；备份留在磁盘上，Claude（Glob/Grep、Cowork、Desktop 文件访问）、Spotlight、Time Machine、iCloud 都可能再读到或复制它，清理就没有真正生效。
 
-- `apply` 直接删除，不备份、不放废纸篓；删掉 `restore`、`purge-backup` 子命令和 `--retain-days`、`--backup-dir` 参数，以及备份批次、manifest、过期清理的代码和 port（`ClaudeBackupStore` 等）。CLI 收到已删除的子命令时报错“v2026.12.11.3 起不再备份，已删除 restore”。
+- `apply --apply` 直接删除，不备份、不放废纸篓。移除 `restore`、`purge-backup` 子命令和 `--retain-days`、`--backup-dir` 参数，以及创建备份和过期清理的代码与端口。旧子命令会提示改用 `plan --level high` 查看历史批次。
 - 因为删了不能恢复，low、medium、high 三层都要在终端输入 `CONFIRM`（取代 O-18 的“只有 high 层”）；非终端没有 `--yes` 就拒绝。`--skip-process-check` 仍然不能和 `--yes` 一起用。
-- 旧的 route-kit 备份批次（`route-kit-backups/` 或 `os.UserConfigDir()/route-kit/claude-clean/`）作为 high 层条目列出并删除，可用 `--old-backups <dir>` 追加位置。
+- 旧的 route-kit 备份批次（`route-kit-backups/` 或 `os.UserConfigDir()/route-kit/claude-clean/`）作为 high 层条目列出并删除，可用 `--old-backups <dir>` 追加位置。仅处理通过 §2.4 核验的批次。
 - 整个 `~/.claude/projects` 归 medium（一条 `dir` 规则），覆盖官方文档列出的 `<session>/subagents/`、`<session>/tool-results/`、`*.jsonl.superseded-*`、`*.orphaned-*.jsonl`，取代原来 `projects/*/*.jsonl` 和 `projects/*/memory` 两条。
 - 删除不等于安全擦除，README 建议开启 FileVault（macOS）或 BitLocker（Windows）。
 

@@ -48,19 +48,21 @@ type claudeFlags struct {
 	verbose    *bool
 }
 
-func newClaudeFlags(name string, args []string) claudeFlags {
-	fs2 := flag.NewFlagSet(name, flag.ExitOnError)
+func newClaudeFlags(subcommand string, args []string) claudeFlags {
+	fs2 := flag.NewFlagSet("claude-clean "+subcommand, flag.ExitOnError)
 	oldBackup := &stringList{}
 	f := claudeFlags{
 		level:      fs2.String("level", "all", "cleanup layer: low, medium, high or all"),
 		dataSource: data.ClaudeClean,
 		configDir:  fs2.String("config-dir", "", "Claude config directory (default: $CLAUDE_CONFIG_DIR, then ~/.claude)"),
 		json:       fs2.Bool("json", false, "print the result as JSON"),
-		apply:      fs2.Bool("apply", false, "execute the plan"),
-		yes:        fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)"),
 		oldBackup:  oldBackup,
-		skipCheck:  fs2.Bool("skip-process-check", false, "skip the process check when neither ps nor lsof can list processes (requires CONFIRM, cannot be combined with --yes)"),
 		verbose:    fs2.Bool("verbose", false, "print every step instead of the summary"),
+	}
+	if subcommand == "apply" {
+		f.apply = fs2.Bool("apply", false, "execute the plan")
+		f.yes = fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)")
+		f.skipCheck = fs2.Bool("skip-process-check", false, "skip the process check when neither ps nor lsof can list processes (requires CONFIRM, cannot be combined with --yes)")
 	}
 	fs2.Var(oldBackup, "old-backups", "extra directory that may hold route-kit backup batches from older versions (repeatable)")
 	fs2.Func("data", "override the bundled cleanup manifests with files from this directory", func(dir string) error {
@@ -71,6 +73,10 @@ func newClaudeFlags(name string, args []string) claudeFlags {
 		return nil
 	})
 	mustParse(fs2, args)
+	if subcommand == "plan" && fs2.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, fs2.Name()+": unexpected positional argument")
+		os.Exit(2)
+	}
 	return f
 }
 
@@ -85,7 +91,7 @@ func runClaudeClean(args []string) {
 	case "apply":
 		runClaudeApply(args[1:])
 	case "restore", "purge-backup":
-		fmt.Fprintf(os.Stderr, "claude-clean: v2026.12.11.3 and later delete instead of keeping a backup, so %s was removed\n", args[0])
+		fmt.Fprintf(os.Stderr, "claude-clean: %s was removed. Cleanup now deletes directly without a backup. Review historical backup batches with claude-clean plan --level high.\n", args[0])
 		os.Exit(2)
 	default:
 		fmt.Fprintf(os.Stderr, "claude-clean: unknown subcommand %q\n", args[0])
@@ -94,7 +100,7 @@ func runClaudeClean(args []string) {
 }
 
 func runClaudePlan(args []string) {
-	f := newClaudeFlags("claude-clean plan", args)
+	f := newClaudeFlags("plan", args)
 	level, err := claudeclean.ParseLevel(*f.level)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
@@ -125,7 +131,7 @@ func runClaudePlan(args []string) {
 }
 
 func runClaudeApply(args []string) {
-	f := newClaudeFlags("claude-clean apply", args)
+	f := newClaudeFlags("apply", args)
 	if err := validateClaudeFlags(f); err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
@@ -159,9 +165,13 @@ func runClaudeApply(args []string) {
 			fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 			os.Exit(1)
 		}
+		if *f.json {
+			writeJSON(os.Stdout, result)
+			return
+		}
 		printClaudePlan(result, *f.verbose)
 		if *f.skipCheck {
-			fmt.Println("process check: skipped (pass --skip-process-check only after quitting Claude Code and Claude Desktop)")
+			fmt.Println("dry run: --skip-process-check only takes effect with --apply")
 		}
 		if !result.Plan.Empty() {
 			fmt.Println()
@@ -194,6 +204,9 @@ func reportClaudeApply(stdout, stderr io.Writer, jsonOutput bool, result app.Cla
 	if jsonOutput {
 		writeJSON(stdout, result)
 	} else {
+		if result.Plan.Empty() {
+			_ = printClaudeWarnings(stderr, result.Plan.Warnings)
+		}
 		printClaudeApply(stdout, result)
 	}
 	return 0
@@ -302,6 +315,9 @@ func claudeConfirm(yes, skip bool) func(claudeclean.Plan) error {
 }
 
 func confirmClaude(plan claudeclean.Plan, stdin io.Reader, stderr io.Writer, terminal, yes, skip bool) error {
+	if err := printClaudeWarnings(stderr, plan.Warnings); err != nil {
+		return fmt.Errorf("%w: could not display scan warnings", app.ErrConfirmRequired)
+	}
 	if !terminal {
 		if yes && !skip {
 			return nil
@@ -343,6 +359,15 @@ func writeJSON(w io.Writer, v any) {
 	_ = enc.Encode(v)
 }
 
+func printClaudeWarnings(w io.Writer, warnings []string) error {
+	for _, warning := range warnings {
+		if _, err := fmt.Fprintf(w, "warning: %s\n", printableClaudeText(warning)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
@@ -353,7 +378,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 		printClaudeSummary(os.Stdout, plan)
 	}
 	if n := countLegacyBackups(plan); n > 0 {
-		fmt.Printf("old route-kit backup batches deleted with this run: %d, %s\n", n, humanBytes(plan.LegacyBytes))
+		fmt.Printf("old route-kit backup batches selected for deletion: %d, %s\n", n, humanBytes(plan.LegacyBytes))
 		if verbose {
 			for _, step := range plan.Steps {
 				if step.LegacyBackup {
@@ -375,7 +400,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	for _, note := range plan.Notes {
 		fmt.Println(note)
 	}
-	if len(plan.Browsers) > 0 {
+	if len(plan.Browsers) > 0 && (plan.Level == claudeclean.LevelAll || plan.Level == claudeclean.LevelHigh) {
 		fmt.Println("browsers (manual, the program never touches browser files):")
 		for _, b := range plan.Browsers {
 			fmt.Printf("  %s: %d profile(s) under %s\n", b.Browser, len(b.Profiles), b.DataPath)
@@ -390,12 +415,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 		}
 		fmt.Println("  do not clear google.com or apple.com: that would sign you out of every Google or Apple service")
 	}
-	if len(plan.Warnings) > 0 {
-		fmt.Println("manual, the program does not touch these:")
-		for _, warning := range plan.Warnings {
-			fmt.Printf("  %s\n", warning)
-		}
-	}
+	_ = printClaudeWarnings(os.Stdout, plan.Warnings)
 	if n := len(plan.Unrecognized); n > 0 {
 		fmt.Printf("not in the data file, so not processed: %d item(s)\n", n)
 		if verbose {
@@ -454,6 +474,9 @@ func printPromptHistoryHint(result app.ClaudePlanResult) {
 		fmt.Println("CLAUDE_CODE_SKIP_PROMPT_HISTORY is set: new sessions are not written to disk, and --resume and --continue will not work")
 	} else {
 		fmt.Println("CLAUDE_CODE_SKIP_PROMPT_HISTORY is not set: sessions are written to disk")
+	}
+	if result.SettingsUnavailable {
+		return
 	}
 	if result.CleanupPeriodDays != nil {
 		fmt.Printf("cleanupPeriodDays: %d (the client deletes transcripts older than this)\n", *result.CleanupPeriodDays)
@@ -514,10 +537,14 @@ func claudeStepLine(step claudeclean.Step) string {
 	if len(step.Subfields) > 0 {
 		target += " (keep subkeys: " + strings.Join(step.Subfields, ", ") + ")"
 	}
-	if strings.IndexFunc(target, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
-		target = fmt.Sprintf("%q", target)
+	return fmt.Sprintf("%-6s %-18s %10s  %s", step.Level, step.Action, humanBytes(step.Bytes), printableClaudeText(target))
+}
+
+func printableClaudeText(text string) string {
+	if strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return fmt.Sprintf("%q", text)
 	}
-	return fmt.Sprintf("%-6s %-18s %10s  %s", step.Level, step.Action, humanBytes(step.Bytes), target)
+	return text
 }
 
 func stepTarget(step claudeclean.Step) string {
