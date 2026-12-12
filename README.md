@@ -159,9 +159,13 @@ rule-providers:
 
 ### FlClash on Windows — slow first page after launch or an update
 
+If downloads time out, choose `route-kit-flclash.js` from a release that offers it. Download the file once, check it against `SHA256SUMS`, and import it from a local file in the script manager. Select it as the profile's only override. Keep the old script for rollback. This larger file includes all nine sets, so the core can use them on the first request. They do not appear as external downloads. Check the matched rule and action on a new connection. For new rules, replace the whole script with a newer release.
+
+If you keep the smaller `route-kit-mihomo.js` with external providers, follow these checks.
+
 Open the connection details for the slow page. If a domestic host such as `www.toutiao.com` uses `MATCH` and the `route-kit` proxy, check the rule-provider downloads. Refresh failed sets and try a new connection after all nine have loaded. An empty `rk-reject` can also send requests that should be blocked to the default proxy.
 
-The updated script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this initial list. [Windows test details](docs/adr/0002-client-distribution.md#4-客户端实测表)
+The online script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this initial list. [Windows test details](docs/adr/0002-client-distribution.md#4-客户端实测表)
 
 ### FlClash: downloads get slow when domestic and overseas traffic run together
 
@@ -284,9 +288,13 @@ route-kit 提供四样东西：
 
 ### FlClash 在 Windows 启动或更新后打开国内网页慢
 
+如果经常下载超时，优先从提供内置版的发布中下载 **`route-kit-flclash.js`**。用同版 `SHA256SUMS` 核对文件，保留旧脚本方便回退。在脚本管理中从文件导入，给目标订阅只启用内置版。文件较大，9 个规则集随脚本一次载入，首个请求就能使用。内置集不会列在外部下载列表中，请在新连接里查看命中的规则和出口。更新规则时换用新版本的整个脚本。
+
+如果继续使用较小的在线版 `route-kit-mihomo.js`，可按下面的方法检查。
+
 在连接详情里查看卡顿请求命中的规则和出口。如果 `www.toutiao.com` 等国内域名命中 `MATCH`、走了 `route-kit` 代理，请先检查规则集的下载状态。刷新加载失败的集合，等 9 个集合加载完成后再新建连接复查。`rk-reject` 为空时，本应拦截的请求也可能走默认代理。
 
-新版脚本给 `rk-direct` 提供了 13 个启动时可用的精确域名。Windows 版 FlClash 0.9.5 内核显示仅 13 条时，完整列表仍未加载。其他内核可能忽略这份初始列表。[Windows 实测范围](docs/adr/0002-client-distribution.md#4-客户端实测表)
+在线版给 `rk-direct` 提供了 13 个启动时可用的精确域名。Windows 版 FlClash 0.9.5 内核显示仅 13 条时，完整列表仍未加载。其他内核可能忽略这份初始列表。[Windows 实测范围](docs/adr/0002-client-distribution.md#4-客户端实测表)
 
 ### FlClash：国内外同时下载会变慢
 
