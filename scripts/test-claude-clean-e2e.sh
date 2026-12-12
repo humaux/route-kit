@@ -777,6 +777,22 @@ snapshot "$fake_home/route-kit-backups" "$tmp/batches-after-high.txt"
 cmp "$tmp/batches-expected.txt" "$tmp/batches-after-high.txt" || fail "high did not preserve exactly the unrelated and corrupt batch fixtures"
 ok "only the valid legacy batches are gone"
 
+if [ "$goos" = "darwin" ]; then
+  # With high-layer files gone, the browser instructions still require manual work.
+  snapshot "$fake_home" "$tmp/before-guided.txt"
+  "$rk" claude-clean plan --level high --json > "$tmp/guided-plan.json"
+  [ "$(json_field "$tmp/guided-plan.json" plan.steps.length)" = 0 ] || fail "expected no further automatic steps"
+  [ "$(json_field "$tmp/guided-plan.json" plan.guided.length)" -gt 0 ] || fail "missing browser guidance"
+  "$rk" claude-clean apply --level high --apply --yes < <(printf '') > "$tmp/guided-apply.txt"
+  grep -q "still to do by hand" "$tmp/guided-apply.txt" || fail "apply hid pending browser steps"
+  grep -q "chrome://settings/content/all" "$tmp/guided-apply.txt" || fail "missing Chrome address"
+  grep -q "Safari > Settings" "$tmp/guided-apply.txt" || fail "missing Safari menu"
+  if grep -q "nothing to clean" "$tmp/guided-apply.txt"; then fail "manual work was reported as empty"; fi
+  snapshot "$fake_home" "$tmp/after-guided.txt"
+  cmp "$tmp/before-guided.txt" "$tmp/after-guided.txt" || fail "browser-only apply modified HOME"
+  ok "browser-only apply left files unchanged and printed the pending manual steps"
+fi
+
 alt_dir="$tmp/alt-config"
 mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/state"
 printf 'alt cache\n' > "$alt_dir/cache/blob.bin"

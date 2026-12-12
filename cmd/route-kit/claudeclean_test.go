@@ -104,6 +104,32 @@ func TestClaudeConfirmTerminalPolicy(t *testing.T) {
 	}
 }
 
+func TestClaudeApplyGuidedOnly(t *testing.T) {
+	plan := claudeclean.Plan{Guided: []claudeclean.GuidedStep{
+		{Browser: "Chrome", Profile: "Default", SettingsURL: "chrome://settings/content/all", Domains: []string{"claude.ai"}},
+		{Browser: "Safari", Profile: "Work", MenuPath: "Safari > Settings", Domains: []string{"claude.ai"}},
+	}}
+	var prompt, output bytes.Buffer
+	if err := confirmClaude(plan, strings.NewReader("CONFIRM\n"), &prompt, true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	before, _, found := strings.Cut(prompt.String(), "type CONFIRM")
+	if !found {
+		t.Fatal("missing terminal confirmation")
+	}
+	printClaudeApply(&output, app.ClaudeApplyResult{Plan: plan, ProcessCheck: "ps"})
+	for name, text := range map[string]string{"before confirmation": before, "after apply": output.String()} {
+		for _, want := range []string{"still to do by hand", "Chrome Default", "chrome://settings/content/all", "Safari Work", "Safari > Settings", "sign out at claude.ai"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+		if strings.Contains(text, "nothing to clean") || strings.Contains(text, "deleted ") || strings.Contains(text, "no restore") {
+			t.Errorf("%s: misleading deletion summary: %s", name, text)
+		}
+	}
+}
+
 func TestReportClaudeApplyFailure(t *testing.T) {
 	steps := []claudeclean.Step{
 		{Path: "fixture-cache", Level: claudeclean.LevelLow, Action: claudeclean.ActionDelete, Bytes: 12},
