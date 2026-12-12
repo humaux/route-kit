@@ -429,6 +429,27 @@ for (const e of isolated.filter(e => e.platform === "all" || e.platform === goos
 }
 JS
 
+# Only the throwaway directory changes owner. Run the CLI as the ordinary runner.
+if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+  foreign="$tmp/foreign/${scratch_dir##*/}"
+  mkdir -p "$foreign"
+  if [ "$goos" = windows ]; then
+    MSYS2_ARG_CONV_EXCL='*' icacls.exe "$(native "$foreign")" /setowner '*S-1-5-32-544' >/dev/null
+  else
+    sudo -n chown 0 "$foreign"
+  fi
+  CLAUDE_CODE_TMPDIR="$(native "$tmp/foreign")" "$rk" claude-clean plan --level medium --json > "$tmp/foreign.json"
+  node - "$(native "$tmp/foreign.json")" "$(native "$foreign")" <<'JS'
+const {plan} = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+const dir = process.argv[3];
+if (plan.steps.some(s => s.resolved === dir) ||
+    !plan.warnings.some(w => w.includes(dir) && w.includes("verified current-user owner"))) {
+  throw new Error("plan did not exclude the foreign-owned scratch directory with a warning");
+}
+JS
+  ok "plan excluded the foreign-owned scratch fixture"
+fi
+
 snapshot "$fake_home" "$tmp/baseline.txt"
 snapshot "$tmp/scratch" "$tmp/scratch-baseline.txt"
 snapshot "$fake_home/route-kit-backups" "$tmp/batches-baseline.txt"
