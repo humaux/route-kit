@@ -1,6 +1,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
+const { expectedProviders, useLocalProviders } = require("./mihomo-test-providers");
 
 const scriptPath = process.argv[2];
 const outJsonPath = process.argv[3];
@@ -27,20 +28,7 @@ const sample = {
 };
 
 const result = JSON.parse(JSON.stringify(sandbox.main(sample, "test-profile")));
-const expectedProviders = [
-  "rk-private",
-  "rk-webrtc-guard",
-  "rk-ai-block",
-  "rk-ai",
-  "rk-ai-ip",
-  "rk-reject",
-  "rk-proxy",
-  "rk-direct",
-  "rk-cn-ip"
-];
-for (const name of expectedProviders) {
-  assert.ok(result["rule-providers"][name], "missing provider " + name);
-}
+assert.deepStrictEqual(Object.keys(result["rule-providers"]).sort(), [...expectedProviders].sort());
 assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].behavior, "classical");
 assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].format, "text");
 assert.strictEqual(result["rule-providers"]["rk-cn-ip"].behavior, "ipcidr");
@@ -138,6 +126,7 @@ for (const dnsCase of dnsCases) {
 }
 
 if (outJsonPath) {
+  if (process.argv[4]) useLocalProviders(result, process.argv[4], process.argv[5]);
   fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));
 }
 console.log("route-kit-mihomo.js unit tests passed");

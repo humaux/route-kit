@@ -253,38 +253,14 @@ jobs:
           echo "${QJS_SHA256}  qjs" | sha256sum -c
           chmod +x qjs
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > route-kit-mihomo.js
-          node scripts/test-mihomo-override.js route-kit-mihomo.js override-out.json
+          node scripts/test-mihomo-override.js route-kit-mihomo.js override-test.yaml dist/mihomo/ v2026.12.09
           ./qjs scripts/test-mihomo-override-qjs.js route-kit-mihomo.js
-          python3 - <<'PY'
-          import json, yaml
-          with open("override-out.json", "r", encoding="utf-8") as f:
-              cfg = json.load(f)
-          local_map = {
-              "rk-private": "./dist/mihomo/private.mrs",
-              "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
-              "rk-ai-block": "./dist/mihomo/ai-block.mrs",
-              "rk-ai": "./dist/mihomo/ai.mrs",
-              "rk-ai-ip": "./dist/mihomo/ai-ip.mrs",
-              "rk-reject": "./dist/mihomo/reject.mrs",
-              "rk-proxy": "./dist/mihomo/proxy.mrs",
-              "rk-direct": "./dist/mihomo/direct.mrs",
-              "rk-cn-ip": "./dist/mihomo/cn-ip.mrs",
-          }
-          for name, path in local_map.items():
-              p = cfg["rule-providers"][name]
-              p["type"] = "file"
-              p.pop("url", None)
-              p.pop("interval", None)
-              p["path"] = path
-          with open("override-test.yaml", "w", encoding="utf-8") as f:
-              yaml.safe_dump(cfg, f, sort_keys=False)
-          PY
           ./mihomo -t -d . -f override-test.yaml > /dev/null
           echo "mihomo -t validated override script output"
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-shadowrocket.conf.tmpl > route-kit-shadowrocket.conf
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-surge.sgmodule.tmpl > route-kit-surge.sgmodule
           node scripts/test-single-file-configs.js route-kit-shadowrocket.conf route-kit-surge.sgmodule dist
-          rm -f route-kit-mihomo.js override-out.json override-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
+          rm -f route-kit-mihomo.js override-test.yaml route-kit-shadowrocket.conf route-kit-surge.sgmodule
       - name: Verify v2rayN dat files and routing with pinned Xray-core
         run: |
           set -euo pipefail
@@ -399,6 +375,7 @@ jobs:
           vm.runInContext(fs.readFileSync("route-kit-mihomo.js", "utf8"), sandbox);
           const sub = JSON.parse(fs.readFileSync("sub.json", "utf8"));
           const out = sandbox.main(sub, "ci-live");
+          require("./scripts/mihomo-test-providers").useLocalProviders(out, "dist/mihomo/", "v2026.12.09");
           fs.writeFileSync("merged.json", JSON.stringify(out));
           JS
           python3 - <<'PY'
@@ -410,23 +387,6 @@ jobs:
           cfg["mode"] = "rule"
           cfg["log-level"] = "silent"
           cfg["external-controller"] = "127.0.0.1:19090"
-          local_map = {
-              "rk-private": "./dist/mihomo/private.mrs",
-              "rk-webrtc-guard": "./dist/mihomo/webrtc-guard.list",
-              "rk-ai-block": "./dist/mihomo/ai-block.mrs",
-              "rk-ai": "./dist/mihomo/ai.mrs",
-              "rk-ai-ip": "./dist/mihomo/ai-ip.mrs",
-              "rk-reject": "./dist/mihomo/reject.mrs",
-              "rk-proxy": "./dist/mihomo/proxy.mrs",
-              "rk-direct": "./dist/mihomo/direct.mrs",
-              "rk-cn-ip": "./dist/mihomo/cn-ip.mrs",
-          }
-          for name, path in local_map.items():
-              p = cfg["rule-providers"][name]
-              p["type"] = "file"
-              p.pop("url", None)
-              p.pop("interval", None)
-              p["path"] = path
           with open("config.yaml", "w", encoding="utf-8") as f:
               yaml.safe_dump(cfg, f, sort_keys=False)
           PY
