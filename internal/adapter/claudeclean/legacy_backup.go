@@ -69,7 +69,7 @@ func isLegacyBackup(dir string, stamp time.Time) bool {
 
 	// b72dfcd recorded each completed step. Any unrecorded payload makes the
 	// batch ambiguous, including an interrupted write before a manifest save.
-	payloads := make(map[string]bool)
+	payloads := make(map[string]legacyBackupItem)
 	for i, item := range items {
 		if item.Path == "" || item.Resolved == "" || item.Backup == nil || item.Bytes == nil || *item.Bytes < 0 {
 			return false
@@ -95,7 +95,7 @@ func isLegacyBackup(dir string, stamp time.Time) bool {
 		if !ok {
 			return false
 		}
-		payloads[payload] = item.Action == "move"
+		payloads[payload] = item
 	}
 	entries, err := fs.ReadDir(batch.FS(), ".")
 	if err != nil || len(entries) != len(payloads)+1 {
@@ -105,14 +105,37 @@ func isLegacyBackup(dir string, stamp time.Time) bool {
 		if ent.Name() == legacyManifestName {
 			continue
 		}
-		allowDir, ok := payloads[ent.Name()]
-		validType := ent.Type().IsRegular() || allowDir && ent.Type() == os.ModeDir
-		if !ok || !validType {
+		item, ok := payloads[ent.Name()]
+		if !ok || !validLegacyPayload(batch, ent, item) {
 			return false
 		}
 	}
 	currentDir, err := parent.Lstat(name)
 	return err == nil && currentDir.Mode().Type() == os.ModeDir && os.SameFile(openedDir, currentDir)
+}
+
+func validLegacyPayload(batch *os.Root, ent fs.DirEntry, item legacyBackupItem) bool {
+	// Only move recorded a comparable size. JSON steps copied the entire file.
+	if ent.Type().IsRegular() {
+		info, err := batch.Lstat(ent.Name())
+		return err == nil && info.Mode().IsRegular() && (item.Action != "move" || info.Size() == *item.Bytes)
+	}
+	if ent.Type() != os.ModeDir || item.Action != "move" {
+		return false
+	}
+	remaining := *item.Bytes
+	err := fs.WalkDir(batch.FS(), ent.Name(), func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining {
+			return fs.ErrInvalid
+		}
+		remaining -= info.Size()
+		return nil
+	})
+	return err == nil && remaining == 0
 }
 
 func legacyManifestItems(batch *os.Root, stamp time.Time) ([]legacyBackupItem, bool) {
