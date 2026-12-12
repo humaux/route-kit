@@ -84,6 +84,8 @@ jobs:
           bash -n scripts/publish-release.sh
           bash -n scripts/test-publish-release.sh
           bash -n scripts/test-claude-clean-e2e.sh
+      - name: Prove the live egress check fails closed
+        run: bash scripts/test-egress.sh
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail
@@ -404,9 +406,4 @@ jobs:
             sleep 0.5
           done
           curl -fsS http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
-          egress_ip="$(curl -fsS --max-time 20 -x http://127.0.0.1:17890 https://api.ipify.org 2>/dev/null || true)"
-          if [ -n "${egress_ip}" ]; then
-            echo "egress reachable through proxy: yes"
-          else
-            echo "egress reachable through proxy: no"
-          fi
+          bash scripts/check-egress.sh
