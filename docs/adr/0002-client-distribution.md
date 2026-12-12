@@ -74,16 +74,21 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | 客户端 | 版本 | 平台 | 入口文件 | 实测方式 | 结果 |
 |---|---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
-| Clash Verge Rev | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| Clash Verge Rev | 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.26 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
-| Clash Party | | | `route-kit-mihomo.js` | 待定 | 未实测 |
-| Clash Nyanpasu | | | `route-kit-mihomo.js` | 待定 | 未实测 |
+| Clash Party | 2.0.5 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.34 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
+| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
 | Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
-| v2rayN | | Windows | dat × 2 + 路由 JSON | CI 用固定版 Xray-core 校验；Windows 实机待定 | 未实测 |
+| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 命令行加载 9 个本地规则集，按 §2.3 配置路由 | AI 跟随代理和单独选路两种配置下，42 条样本均命中预期规则。远程更新未实测 |
+| v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 42 条样本均命中预期出站标签（`block` 13 条、`proxy` 20 条、`direct` 9 条）。AI 共用 `proxy`。GUI 导入未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
 
-上表中 2026-12-09 `v2026.12.09.3` 的记录是当时的实测事实（8 条规则、7 个规则集），保留不改。2026-12-10 起的发布为 9 个规则集、10 条规则，新版本的实测结果待 Owner 补充。
+2026-12-09 的手动记录仅适用于 `v2026.12.09.3`（7 个规则集、8 条规则）。2026-12-12 的 Windows 实测使用 [`v2026.12.11.2`](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.2) 的 9 个规则集与 10 条规则，按 `SHA256SUMS` 核对文件。
+
+- 在 Node.js 中执行覆写脚本，保留测试订阅的节点和原有组。校验规则集地址后改用同版的本地文件。表中的三套 Mihomo 内核及 v2rayN 另附的 Mihomo v1.19.29 均能解析配置。再用隔离配置逐条核对选路日志，四套内核的 `cn-ip` 样本均命中 `DIRECT`，连接超时。
+- 用本机两个测试出口核对 20 条代理样本。发送 HTTP 请求时，默认全部走主出口。切换 `route-kit-ai` 后仅 12 条 AI 样本改道。只建隧道、不发请求时，v1.19.26 和 v1.19.29 的部分 IP 样本未能逐条确认。
+- sing-box 和 Xray 使用仓内 41 条样本加 1 条私有域名样本。sing-box 用本机出口核对分组，Xray 记录出站标签后丢弃流量。以上结果不涵盖桌面导入、实际代理节点连通性或浏览器防泄漏测试。
 
 改实测表时，同步更新 `.github/release-notes.md` 的客户端对照表，两处状态必须一致。
 
