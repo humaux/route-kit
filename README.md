@@ -73,6 +73,8 @@ Known side effects:
 
 `route-kit claude-clean` clears the data Claude Code and Claude Desktop wrote on this machine and keeps what you wrote or installed, which leaves them close to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only moves or deletes local data, and the official client generates new identifiers on its own.
 
+The executable includes its version's cleanup paths, protected paths and browser domains. You can run `route-kit claude-clean plan` from any directory. To override all three lists, pass `--data <dir>` to the subcommand. The directory must contain `claude-paths.json`, `claude-protected.json` and `claude-browser-domains.json`. An error loading any file stops the command.
+
 Three layers, all cleaned by default (`--level low|medium|high|all`):
 
 | Layer | Contents | Restorable |
@@ -240,6 +242,8 @@ route-kit 提供四样东西：
 ### 清理 Claude 本机环境（claude-clean）
 
 `route-kit claude-clean` 清掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置，效果接近刚安装。它是隐私清理，不是用来规避封禁的：只移走或删除本地数据，新的标识由官方客户端自己生成。
+
+可执行文件内置同版本的清理路径、保护路径和浏览器域名清单，可在任意目录运行 `route-kit claude-clean plan`。要替换三份清单，可给子命令传 `--data <目录>`。该目录须同时提供 `claude-paths.json`、`claude-protected.json` 和 `claude-browser-domains.json`，任一文件加载出错，命令就会终止。
 
 三层，默认全部清理（`--level low|medium|high|all`）：
 
