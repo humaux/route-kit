@@ -84,7 +84,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 公网曾缺集，本地与内置对照各 55/55。GUI 导入未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
 | Surge | | macOS / iOS | `route-kit-surge.sgmodule` | 核对模块和九个目标链接 | 客户端未实测 |
-| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 规则集下载用 HTTP/1，3 次各 55/55。定时更新未实测 |
+| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 公网 HTTP/1 有 3/7 次载入成功，成功时各 55/55。定时更新未实测 |
 | v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 55 条样本均命中预期出站标签。AI 共用 `proxy`。GUI 导入未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 核对资源 URL 和剪贴板导入源码 | 客户端未实测 |
 
@@ -102,8 +102,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 **[v2026.12.12](https://github.com/humaux/route-kit/releases/tag/v2026.12.12) 对照。** Mac 和 Windows 都取得了所测的 43 项发布资源并核对摘要，含重试。Windows 的脚本由 Node.js 执行，随附内核加载输出配置。通过本机回环接收端或出站日志核对 54 条仓内样本和 1 条私有域名样本。未测图形界面、实际代理网速或移动端导入。
 
 - 小脚本 4,474 字节，内置脚本 7,382,471 字节。按 20 秒时限交替用 curl 请求，三次中分别有三次和一次下载完整。这只是同机链路测量。FlClashCore 内置版首请求命中拦截，两种 AI 模式各 55/55。在线版一轮从监听时零集到约 1.94 秒时九集齐全。
-- Verge Rev、Party、Nyanpasu 各做两轮空缓存公网加载，均记录初始下载 EOF。约 33 秒后每轮各 16/55，部分本应拦截的样本落入兜底。三端改读同版已校验的本地规则或内置脚本输出后，六次各 55/55。不能据此确认各自脚本编辑器能直接运行大文件。
-- sing-box 默认传输四次均在拉取时遇到 EOF，改用 HTTP/1 后三次均加载成功，各 55/55。本地同版文件亦为 55/55。网络波动和传输差异仍难分离。Xray 用同版双 dat 及十条路由核对出站标签，55/55。
+- Verge Rev、Party、Nyanpasu 各做两轮等待约 33 秒的空缓存公网加载，均记录初始下载 EOF。约 33 秒后每轮各 16/55，部分本应拦截的样本落入兜底。三端改读同版已校验的本地规则或内置脚本输出后，六次各 55/55。不能据此确认各自脚本编辑器能直接运行大文件。
+- sing-box 默认传输四次均在拉取时遇到 EOF，仅将规则下载改为 HTTP/1 时，固定版先后三次成功、一次失败，latest 三次均失败。成功时各 55/55。将 README 示例的下载主机换成本机 HTTP 服务，九个请求各取回一个同版文件，55/55。直接加载本地文件亦为 55/55。HTTP/1 只作排查选项，无法保证公网可达。Xray 用同版双 dat 及十条路由核对出站标签，55/55。
 
 ### 历史记录
 

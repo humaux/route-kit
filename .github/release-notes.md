@@ -11,7 +11,7 @@
 | Clash Verge Rev 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 从链接复制脚本正文到编辑器 | 内置对照和本地规则各 55/55，公网下载曾失败，GUI 未实测 |
 | 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | 配置页从链接添加 | 手动实测于 `v2026.12.09.3` |
 | Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 已核对模块链接及九项资源，客户端未实测 |
-| sing-box | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 1.14.9 仅规则下载用 HTTP/1，3 轮各 55/55，定时刷新未实测 |
+| sing-box | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 1.14.9 公网 HTTP/1 有 3/7 次加载成功，成功时各 55/55，定时刷新未实测 |
 | v2rayN（Xray 内核） | Windows | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 路由 JSON 用链接，dat 手动放入资源目录 | 7.25.6 随附 Xray v26.10.10 出站标签 55/55，GUI 导入未实测 |
 | v2rayNG（Xray 内核） | Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | dat 用资源 URL，路由用剪贴板导入 JSON 正文 | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
 
@@ -57,7 +57,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 
 ## sing-box 1.14+
 
-把下面的路由片段合入已有配置，保留需要优先匹配的本地规则。先定义 `direct`、`proxy` 出站和默认成员为 `proxy` 的 `ai` 选择器。保留 URL 里的 `{tag}`，由 sing-box 展开九个集合名。示例仅对规则下载指定 HTTP/1，解决测试机默认下载报 EOF 的问题。刷新固定链接仍是本版。
+把下面的路由片段合入已有配置，保留需要优先匹配的本地规则。先定义 `direct`、`proxy` 出站和默认成员为 `proxy` 的 `ai` 选择器。保留 URL 里的 `{tag}`，由 sing-box 展开九个集合名。默认下载报 EOF 时，可像示例一样只对规则集指定 HTTP/1。测试机仍有超时，无法保证公网加载成功。若默认下载正常，省略 `http_client` 即可。刷新固定链接仍是本版。
 
 ```json
 {

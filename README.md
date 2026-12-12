@@ -208,7 +208,7 @@ FINAL,<your-proxy-group>
 
 ### sing-box 1.14+
 
-Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. The example uses HTTP/1 for rule downloads after the default transport failed on the Windows test machine. It does not change browsing traffic.
+Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
 
 ```json
 {
