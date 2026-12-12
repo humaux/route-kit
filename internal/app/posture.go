@@ -14,9 +14,10 @@ import (
 var ErrBackupExists = errors.New("posture: backup already exists")
 
 type PosturePorts struct {
-	GeoIP  port.GeoIPClient
-	System port.SystemAdapter
-	Backup port.BackupStore
+	GeoIP    port.GeoIPClient
+	System   port.SystemAdapter
+	Backup   port.BackupStore
+	Progress port.PostureProgress
 }
 
 func PosturePlan(ctx context.Context, ports PosturePorts) (posture.Plan, port.SystemState, error) {

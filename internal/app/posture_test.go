@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/adapter/fs"
@@ -13,9 +14,10 @@ import (
 )
 
 type fakeSystem struct {
-	state    port.SystemState
-	applied  []posture.Step
-	restored *port.SystemState
+	state      port.SystemState
+	applied    []posture.Step
+	restored   *port.SystemState
+	failSecond error
 }
 
 func (f *fakeSystem) Observe(_ context.Context) (port.SystemState, error) {
@@ -24,6 +26,9 @@ func (f *fakeSystem) Observe(_ context.Context) (port.SystemState, error) {
 
 func (f *fakeSystem) ApplyStep(_ context.Context, step posture.Step) error {
 	f.applied = append(f.applied, step)
+	if len(f.applied) == 2 {
+		return f.failSecond
+	}
 	return nil
 }
 
@@ -50,6 +55,54 @@ func (f *fakeBackup) SaveBackup(path string, state port.SystemState, force bool)
 
 func (f *fakeBackup) LoadBackup(path string) (port.SystemState, error) {
 	return f.saved[path], nil
+}
+
+type fakeProgress struct {
+	cancel    error
+	confirmed *posture.Plan
+	steps     []posture.Step
+	outcomes  []error
+	logErr    error
+}
+
+func (p *fakeProgress) Confirm(plan posture.Plan) error {
+	p.confirmed = &plan
+	return p.cancel
+}
+
+func (p *fakeProgress) ReportStep(s posture.Step, err error) error {
+	p.steps = append(p.steps, s)
+	p.outcomes = append(p.outcomes, err)
+	return p.logErr
+}
+
+func TestPostureApplyConfirmationBeforeForcedBackup(t *testing.T) {
+	const path = "fixture"
+	original := port.SystemState{Timezone: "Europe/Berlin"}
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai", AutoTimezone: true}}
+	bak := &fakeBackup{saved: map[string]port.SystemState{path: original}}
+	ui := &fakeProgress{cancel: errors.New("declined")}
+	ports := PosturePorts{GeoIP: fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}}, System: sys, Backup: bak, Progress: ui}
+	plan, err := PostureApply(t.Context(), path, true, ports)
+	if !errors.Is(err, ui.cancel) || ui.confirmed == nil || !slices.Equal(ui.confirmed.Steps, plan.Steps) || len(plan.Steps) != 2 || len(sys.applied) != 0 || bak.saved[path] != original || len(ui.steps) != 0 {
+		t.Fatalf("cancel must preserve backup and system: err=%v confirmed=%v backup=%+v applied=%v", err, ui.confirmed, bak.saved[path], sys.applied)
+	}
+	ports.Progress = nil
+	if _, err = PostureApply(t.Context(), path, true, ports); err == nil || bak.saved[path] != original || len(sys.applied) != 0 {
+		t.Fatalf("missing confirmation allowed apply: err=%v applied=%v", err, sys.applied)
+	}
+}
+
+func TestPostureApplyReportsThroughFailure(t *testing.T) {
+	stepErr := errors.New("fixture step failed")
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai", AutoTimezone: true, LocationServices: true, LocationKnown: true}, failSecond: stepErr}
+	bak := &fakeBackup{}
+	ui := &fakeProgress{}
+	ports := PosturePorts{GeoIP: fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}}, System: sys, Backup: bak, Progress: ui}
+	plan, err := PostureApply(t.Context(), "fixture", false, ports)
+	if !errors.Is(err, stepErr) || len(plan.Steps) != 3 || len(sys.applied) != 2 || !slices.Equal(sys.applied, ui.steps) || len(ui.outcomes) != 2 || ui.outcomes[0] != nil || !errors.Is(ui.outcomes[1], stepErr) || bak.saved["fixture"] != sys.state {
+		t.Fatalf("expected one success and one failed step: err=%v attempted=%v logged=%v outcomes=%v", err, sys.applied, ui.steps, ui.outcomes)
+	}
 }
 
 func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
