@@ -120,7 +120,7 @@ for input in "${FAKE_FIXED}"/*; do
   cmp "${input}" "$(basename "${input}")"
 done
 [[ -s route-kit-flclash.js ]] || { echo "missing inline FlClash override for ${tag}" >&2; exit 65; }
-node "${FAKE_SCRIPTS}/test-flclash.js" route-kit-flclash.js route-kit-mihomo.js mihomo-
+node "${FAKE_SCRIPTS}/test-flclash.js" route-kit-flclash.js route-kit-mihomo.js mihomo- > /dev/null
 sha256sum --check --strict SHA256SUMS > /dev/null
 diff -u <(printf '%s\n' * | grep -vx SHA256SUMS | sort) <(cut -c67- SHA256SUMS | sort)
 [[ $(ls route-kit-*-{darwin,linux,windows}-* | wc -l) -eq 6 ]]
