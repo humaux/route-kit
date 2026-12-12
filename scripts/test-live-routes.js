@@ -65,6 +65,10 @@ if (process.argv[2] === "--self-test") {
   assert.equal(check(line.replace("rk-proxy", "rk-ai")), "wrong-route");
   assert.equal(check(line.replace("github.com", "other.invalid")), "unobserved");
   assert.equal(observation('msg="test --> news.qq.com:443 match RuleSet(rk-direct) using DIRECT"', "news.qq.com", "direct", "DIRECT"), "matched");
+  assert.equal(observation(line + "\n" + line, "github.com", "proxy", "route-kit", 1),
+    "incomplete", "two route hits cannot prove a single new connection");
+  assert.equal(check(line + "\n" + line.replace(/match .+$/, "using DIRECT")), "wrong-route");
+  assert.ok(checks.some(([path, set]) => path === "news.qq.com/" && set === "direct"));
   console.log("Verified policy, first match, host and direct fallback checks");
 } else {
   assert.equal(process.argv.length, 3);
