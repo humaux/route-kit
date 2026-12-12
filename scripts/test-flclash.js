@@ -1,0 +1,36 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const { expectedProviders } = require("./mihomo-test-providers");
+const [file, standard, prefix, output] = process.argv.slice(2);
+
+function run(path) {
+  const sandbox = {};
+  vm.runInNewContext(fs.readFileSync(path, "utf8"), sandbox);
+  const result = sandbox.main({
+    proxies: [{ name: "local", type: "direct" }],
+    "rule-providers": { custom: { type: "inline", behavior: "domain", payload: ["custom.example"] } }
+  }, "test");
+  return JSON.parse(JSON.stringify(result));
+}
+
+const actual = run(file);
+const reference = run(standard);
+const json = output && JSON.stringify(actual);
+for (const name of expectedProviders) {
+  const provider = actual["rule-providers"][name];
+  const original = reference["rule-providers"][name];
+  assert.equal(provider.type, "inline", name + " must not depend on a startup download");
+  assert.equal(provider.behavior, original.behavior);
+  assert.deepEqual(Object.keys(provider).sort(), ["behavior", "payload", "type"]);
+  assert.ok(Array.isArray(provider.payload) && provider.payload.length > 0);
+  const list = fs.readFileSync(prefix + name.slice(3) + ".list", "utf8");
+  assert.ok(provider.payload.join("\n") + "\n" === list, name + " payload differs from release");
+  delete actual["rule-providers"][name];
+  delete reference["rule-providers"][name];
+}
+assert.deepEqual(actual, reference, "only route-kit providers may differ");
+if (output) fs.writeFileSync(output, json);
+console.log("FlClash: all nine inline sets match the original lists");

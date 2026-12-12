@@ -2,7 +2,6 @@ function main(config, profileName) {
   if (!config || !Array.isArray(config.proxies) || config.proxies.length === 0) {
     throw new Error("订阅没有节点");
   }
-  var base = "https://github.com/humaux/route-kit/releases/download/__TAG__";
   var providers = {};
   var existingProviders = config["rule-providers"];
   if (existingProviders && typeof existingProviders === "object") {
@@ -12,6 +11,8 @@ function main(config, profileName) {
       }
     }
   }
+  // BEGIN HTTP providers
+  var base = "https://github.com/humaux/route-kit/releases/download/__TAG__";
   providers["rk-private"] = {
     type: "http",
     behavior: "domain",
@@ -91,6 +92,7 @@ function main(config, profileName) {
     url: base + "/mihomo-cn-ip.mrs",
     interval: 86400
   };
+  // END HTTP providers
 
   var existingGroups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
   var members = [];

@@ -72,6 +72,9 @@ package_assets() (
   done
   node scripts/test-mihomo-override.js "${dir}/route-kit-mihomo.js" "${work}/override-test.yaml" "${dir}/mihomo-" "${candidate}"
   "${MIHOMO_BIN:-./mihomo}" -t -d "${work}" -f "${work}/override-test.yaml" > /dev/null
+  node scripts/pack-flclash.js "${dir}/route-kit-mihomo.js" "${dir}/mihomo-" "${dir}/route-kit-flclash.js"
+  node scripts/test-flclash.js "${dir}/route-kit-flclash.js" "${dir}/route-kit-mihomo.js" "${dir}/mihomo-" "${work}/flclash.yaml"
+  "${MIHOMO_BIN:-./mihomo}" -t -d "${work}" -f "${work}/flclash.yaml" > /dev/null
   node scripts/test-single-file-configs.js "${dir}/route-kit-shadowrocket.conf" "${dir}/route-kit-surge.sgmodule" "${dir}"
   cd "${dir}"
   sha256sum -- * > SHA256SUMS

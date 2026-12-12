@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | ProjectClash | macOS | `route-kit-mihomo.js` | **链接导入**（覆写库 → 从链接添加 → 覆写脚本），也可文件导入 | 手动实测于 `v2026.12.09.3` |
 | FlClash | Android | `route-kit-mihomo.js` | **链接导入**（脚本 URL 导入 + 覆写启用） | 手动实测于 `v2026.12.09.3` |
-| FlClash 0.9.5 | Windows 10 x64 | `route-kit-mihomo.js` | 覆写脚本，GUI 导入未实测 | 随附内核在 `rk-direct` 下载期间可直连 13 个精确域名。9 集加载后选路和 AI 分组通过。空缓存启动仍可能缺集 |
+| FlClash 0.9.5 | Windows 10 x64 | `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 覆写脚本，二选一。GUI 导入未实测 | 随附内核使用内置版空缓存启动 3 轮，首请求均正确拦截，两种 AI 模式各 55/55。在线版冷启动仍可能缺集 |
 | Clash Verge Rev 2.4.9、Clash Party 2.0.5、Clash Nyanpasu 2.0.1（Mihomo 内核） | macOS / Windows / Linux | `route-kit-mihomo.js` | **文件导入**（下载文件后粘贴到扩展脚本编辑器）；导入方式待核实 | Windows 内核命中 10/10，AI 分组通过。GUI 导入未实测 |
 | 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | **链接导入**（可自动更新）或下载文件导入 | 手动实测于 `v2026.12.09.3` |
 | Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 未实测（Owner 手动） |
@@ -24,7 +24,9 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 
 ProjectClash（macOS）和 FlClash（Android）已实测链接导入。其余 Clash 系客户端，从本版本资产下载 **`route-kit-mihomo.js`** 文件，将内容粘贴或导入到客户端的扩展脚本（覆写脚本）编辑器中，保存后在对应订阅上启用。这些客户端的导入方式待核实。
 
-**FlClash 0.9.5（Windows）** 请更新覆写脚本。首次启动或切换版本时，脚本为抖音、小红书、今日头条和抖音小游戏开放平台的部分请求提供直连。若 `rk-direct` 只有 13 条，完整文件仍未加载。请检查全部 9 个规则集，刷新失败项后重新打开页面。在 `rk-reject` 加载前，本应拦截的请求可能走默认代理。
+**FlClash 0.9.5（Windows）** 如果空缓存启动时下载超时，下载 [内置版 route-kit-flclash.js](https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-flclash.js)，用同版 `SHA256SUMS` 核对，在脚本管理中从文件导入，给订阅只启用这一个覆写脚本。它一次载入 9 个规则集，更新时需更换整个文件。内置集不会显示在外部下载列表里，请查看新连接的实际命中。保留旧脚本可随时切回。
+
+在线版 `route-kit-mihomo.js` 的 `rk-direct` 只有 13 条时，完整直连列表仍未加载。在 `rk-reject` 加载前，本应拦截的请求可能走默认代理。
 
 - 扩展脚本不会自动更新，发新版本后重新下载文件替换即可。
 - 规则内容本身（`rule-providers` 里的 `.mrs`）会由内核按 `interval: 86400` 自动拉取。

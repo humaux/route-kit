@@ -27,6 +27,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | v2 系（v2rayN、v2rayNG、Xray） | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 已调研（R3-3a）；已实现并在 CI 用 Xray-core 校验（R3-3b，已合并 main，[PR #31](https://github.com/humaux/route-kit/pull/31)） |
 | sing-box | 暂不做单文件；保留 `sing-box-*.srs` | 下一轮再评估 |
 
+2026-12-12 增补。FlClash 0.9.5 Windows 可改用 `route-kit-flclash.js`。它把同一版的 9 份 Mihomo 文本清单写入 [inline 规则集](https://wiki.metacubex.one/config/rule-providers/)，复用在线版的订阅合并、分组与规则顺序。只替换提供器定义。脚本体积和初次解析开销增加，换版要重新下载整个文件。两份脚本不叠加。
+
 ### 2.2 原始资源永久保留
 
 `mihomo-*`、`surge-*`、`sing-box-*` 单个规则集资源继续发布，文件名不改，给按地址单独订阅的人用。单文件入口是在它们之上的一层，不替代它们。
@@ -67,6 +69,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 ## 3. 验收要求
 
 - 每个入口生成后都要有机器可检查的校验（CI 内完成，见第三轮清单）。
+- 内置脚本在 QuickJS 中运行，CI 逐集还原文本、与同版 `.list` 逐行对照，检查 9 集之外的配置与在线版一致，并用 Mihomo 校验输出。每次发布候选都重新生成和校验。清单缺失或为空时不得上传。
 - 客户端实测结果写回本 ADR 的第 4 节表格；未实测的客户端标“未实测”，不写“已支持”。
 
 ## 4. 客户端实测表
@@ -76,7 +79,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
 | Clash Verge Rev | 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.26 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
-| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe` | 随附内核在 `rk-direct` 下载期间可直连 13 个精确域名。9 集加载后选路和 AI 分组通过。空缓存启动仍可能缺集。GUI 导入未实测 |
+| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe`，GUI 导入未实测 | 随附内核使用内置版空缓存启动 3 轮，首请求均正确拦截，两种 AI 模式各 55/55。在线版冷启动仍可能缺集 |
 | Clash Party | 2.0.5 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.34 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
@@ -94,6 +97,14 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 - 另做 3 次冷启动对照。直接启动内核后，`rk-reject` 尚为空时，第 10 条样本均命中 `MATCH`，规则就绪后原样重发均命中 `REJECT`。这项测试未经过桌面界面。另将规则下载指定为 `DIRECT`，用原始发布地址从空缓存启动，3 轮观察结束时分别有 6、8、6 个规则集加载成功。最后一轮刷新有 3 个连接错误，具体原因待查。
 
 ### Windows 上的 FlClash 冷启动（2026-12-12）
+
+**内置版对照。** 将 `2fee5a22` 的在线脚本固定到 `v2026.12.11.2` 规则文件，Windows 上从官方地址下载 `mihomo-reject.mrs` 用时 65.0 秒。2,047,544 字节与发布摘要一致。空缓存用在线脚本、指定规则下载直连时，另做的 3 轮在 35 秒均缺 `rk-reject`，内核记录 `context deadline exceeded`。每轮首个拦截样本均走了 `MATCH`。即使预放入同版缓存，监听启动到本地文件解析完成之间仍可能出现同一问题。未更改全局网络设置或替换下载源。
+
+内置版在解析配置时就建立规则集。[Mihomo 解析实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/rules/provider/provider.go#L305-L320)和 [FlClash 外部提供器列表](https://github.com/concord-net/FlClash/blob/v0.9.5/core/provider.go#L55-L98)于 2026-12-12 核对。内置集不出现在外部列表里，验收需要核对输入全文和请求命中的集合。
+
+- [CI 49000930673](https://github.com/humaux/route-kit/actions/runs/49000930673) 生成的 `route-kit-flclash.js` 为 7,374,538 字节，9 份清单与上述版本的 `.list` 原文一致，共 353,800 条。Windows 上由 Node.js 执行脚本，使用同一内核、相同 55 条样本和隔离的回环接收端。每轮新建空目录。内置版在提交配置后约 1.41–1.49 秒启动监听，包含配置校验及加载。监听后立即发送第 10 条样本，3 轮均命中 `rk-reject`。随后跟随与独立 AI 模式每轮均为 55/55，实际命中全部 9 集。在线版对照在 35 秒时每轮各为 50/55。未测桌面导入、真实节点时延或其他平台。
+
+**此前在线版对照。**
 
 - 在同一台测试机上用原版脚本从空缓存直连下载，另测 3 轮，35 秒时分别加载了 7、8、8 个集合。其中一轮缺少 `rk-direct`，其余两轮约 10 秒才加载它。3 轮都缺 `rk-reject`。这两项缺失分别可能让国内访问和本应拦截的请求走默认代理。
 - 隔离 Chrome 打开过抖音、小红书、今日头条和抖音小游戏开放平台。抖音停在验证码，小红书首次有内容、后续受限。未验证视频播放、登录或游戏启动。各测试出口共用本地网络，无法据此估算真实节点延迟。
@@ -114,6 +125,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 - Clash Meta for Android（CMFA）、OpenClash、老版 Clash for Windows：没有 JS 覆写脚本（待核实）。改用单个 `mihomo-*.mrs` 地址手动配置。
 
 ## 6. 被否决的方案
+
+第 2.1 节的可选版本保留了 9 个 `rule-provider`，使用 `inline` 类型并共用同一份 `main`。它只适用于愿意手动换版的用户。在线版仍按原定方式分发。
 
 | 方案 | 否决原因 |
 |---|---|
