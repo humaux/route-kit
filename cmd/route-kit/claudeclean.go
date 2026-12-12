@@ -319,6 +319,7 @@ func confirmClaude(plan claudeclean.Plan, stdin io.Reader, stderr io.Writer, ter
 			fmt.Fprintf(&preview, "  %s (%s)\n", claudeStepLine(step), stepNote(step))
 		}
 	}
+	printPendingBrowsers(&preview, plan.Guided)
 	if skip {
 		fmt.Fprintln(&preview, "process check: skipped. Claude Code or Claude Desktop may still be running; quit both before continuing.")
 	}
@@ -346,9 +347,9 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
 	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
-	if len(plan.Steps) == 0 {
+	if plan.Empty() {
 		fmt.Println("nothing to clean in this layer")
-	} else {
+	} else if len(plan.Steps) > 0 {
 		printClaudeSummary(os.Stdout, plan)
 	}
 	if n := countLegacyBackups(plan); n > 0 {
@@ -487,6 +488,17 @@ func printClaudeSummary(w io.Writer, plan claudeclean.Plan) {
 	_, _ = fmt.Fprintf(w, "  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
 }
 
+func printPendingBrowsers(w io.Writer, guided []claudeclean.GuidedStep) {
+	if len(guided) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "still to do by hand (the program did not touch any browser):")
+	for _, g := range guided {
+		printGuided(w, g)
+	}
+	_, _ = fmt.Fprintln(w, "  remove the Claude in Chrome extension if it is installed")
+}
+
 func printGuided(w io.Writer, g claudeclean.GuidedStep) {
 	_, _ = fmt.Fprintf(w, "  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
 	if g.SettingsURL != "" {
@@ -531,21 +543,16 @@ func printClaudeApply(w io.Writer, result app.ClaudeApplyResult) {
 	if result.ProcessCheck != "" {
 		_, _ = fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
 	}
-	if len(result.Deleted) == 0 {
-		_, _ = fmt.Fprintln(w, "claude-clean: nothing to clean in this layer")
-		return
-	}
-	_, _ = fmt.Fprintf(w, "claude-clean: deleted %d item(s), %s\n", len(result.Deleted), humanBytes(result.DeletedBytes))
-	for _, step := range result.Deleted {
-		_, _ = fmt.Fprintf(w, "  %s\n", stepTarget(step))
-	}
-	_, _ = fmt.Fprintln(w, "those items are gone; there is no restore")
-	if len(result.Plan.Guided) > 0 {
-		_, _ = fmt.Fprintln(w, "still to do by hand (the program did not touch any browser):")
-		for _, g := range result.Plan.Guided {
-			printGuided(w, g)
+	if len(result.Deleted) > 0 {
+		_, _ = fmt.Fprintf(w, "claude-clean: deleted %d item(s), %s\n", len(result.Deleted), humanBytes(result.DeletedBytes))
+		for _, step := range result.Deleted {
+			_, _ = fmt.Fprintf(w, "  %s\n", stepTarget(step))
 		}
+		_, _ = fmt.Fprintln(w, "those items are gone; there is no restore")
+	} else if len(result.Plan.Guided) == 0 {
+		_, _ = fmt.Fprintln(w, "claude-clean: nothing to clean in this layer")
 	}
+	printPendingBrowsers(w, result.Plan.Guided)
 	for _, step := range result.Deleted {
 		if step.Kind == claudeclean.KindCredential || step.Kind == claudeclean.KindCredentialFile {
 			_, _ = fmt.Fprintf(w, "  %s was deleted; sign in again\n", stepTarget(step))
@@ -564,6 +571,7 @@ func printClaudeApplyFailure(w io.Writer, result app.ClaudeApplyResult, failure 
 	for _, step := range failure.Unexecuted {
 		_, _ = fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
 	}
+	printPendingBrowsers(w, result.Plan.Guided)
 }
 
 func humanBytes(n int64) string {
