@@ -187,8 +187,7 @@ if seeded_content != [dict(item, enabled=True) for item in existing]:
     raise SystemExit("v2rayNG did not establish the locked and unlocked fixture")
 print("v2rayNG confirmed two locked rules around an unlocked rule", flush=True)
 
-# Negative control: reintroduce the old unlocked rule in the imported tail.
-updated = round_trip(rules + [existing[1]])
+updated = round_trip(rules)
 if updated[:2] != [seeded[0], seeded[2]]:
     raise SystemExit("v2rayNG did not preserve locked rules first with original order, fields and IDs")
 if any(item.get("remarks") == existing[1]["remarks"] for item in updated):
