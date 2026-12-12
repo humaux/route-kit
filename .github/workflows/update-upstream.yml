@@ -3,6 +3,7 @@ name: update-upstream
 on:
   schedule:
     - cron: "15 3 * * *"
+    - cron: "15 15 * * *"
   workflow_dispatch:
 
 permissions:
@@ -91,6 +92,12 @@ jobs:
             exit 1
           fi
           gh run watch "${release_run}" --exit-status
+          if ! published="$(bash scripts/published-tag.sh "${main_sha}")"; then
+            echo "::error::release run ${release_run} succeeded but no unique immutable release could be confirmed for ${main_sha}. Inspect before retrying."
+            exit 1
+          fi
+          echo "published ${published} for ${main_sha} (release run ${release_run})" >> "${GITHUB_STEP_SUMMARY}"
+          echo "published tag: ${published}"
       - name: Fail the run if an upstream is stale
         if: steps.pin.outputs.stale == 'true'
         run: |
