@@ -54,7 +54,9 @@ function checkFile(filePath, wantFinalCount) {
       if (assetDir) {
         const directPath = path.join(assetDir, asset);
         const surgeSubPath = path.join(assetDir, "surge", asset.replace(/^surge-/, ""));
-        assert.ok(fs.existsSync(directPath) || fs.existsSync(surgeSubPath), filePath + " references missing asset " + asset);
+        const stat = fs.lstatSync(directPath, { throwIfNoEntry: false })
+          ?? fs.lstatSync(surgeSubPath, { throwIfNoEntry: false });
+        assert.ok(stat && stat.isFile() && stat.size > 0, filePath + " requires a nonempty regular file for " + asset);
       }
     }
   }
