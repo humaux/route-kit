@@ -6,6 +6,9 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+# Capture the legacy CLI's field validation in CI without any account or token.
+gh --version | head -1
+GH_CONFIG_DIR="${tmp}/empty" GH_REPO=fixture/route-kit bash "${here}/published-tag.sh" 45a6560aabbccddeeff00112233445566778899a || echo "legacy lookup failed"
 export PATH="${tmp}/bin:${PATH}"
 mkdir -p "${tmp}/bin" "${tmp}/fixed"
 for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
@@ -17,6 +20,14 @@ sha="45a6560aabbccddeeff00112233445566778899a"
 cat > "${tmp}/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -n ${FAKE_RELEASES:-} ]]; then
+  [[ $1 == api && $2 == 'repos/fixture/route-kit/releases?per_page=100' && $3 == --paginate && $# == 3 ]] || {
+    echo "unexpected release lookup: $*" >&2
+    exit 1
+  }
+  cat "${FAKE_RELEASES}"
+  exit 0
+fi
 if [[ $1 == api ]]; then
   if [[ $2 == repos/fixture/route-kit/commits/tags/* ]]; then
     [[ $3 == --jq && $4 == '.sha' && $# == 4 ]]
@@ -122,6 +133,26 @@ fail() {
   echo "::error::$1"
   exit 1
 }
+
+receipt() {
+  GITHUB_REPOSITORY=fixture/route-kit FAKE_RELEASES="${tmp}/releases" \
+    bash "${here}/published-tag.sh" "${sha}"
+}
+
+cat > "${tmp}/releases" <<JSON
+[
+  {"tag_name":"v2026.12.12","target_commitish":"other","draft":false,"immutable":true},
+  {"tag_name":"v2026.12.11.3","target_commitish":"${sha}","draft":true,"immutable":false},
+  {"tag_name":"v2026.12.11.2","target_commitish":"${sha}","draft":false,"immutable":false}
+]
+JSON
+if receipt > "${tmp}/tag" 2>/dev/null || [[ -s ${tmp}/tag ]]; then fail "accepted a draft, mutable release or different commit"; fi
+printf '[{"tag_name":"v2026.12.11.1","target_commitish":"%s","draft":false,"immutable":true}]\n' "${sha}" >> "${tmp}/releases"
+tag="$(receipt)" || fail "update-upstream missed the published retry tag on the second page"
+[[ ${tag} == v2026.12.11.1 ]] || fail "update-upstream reported the wrong tag"
+printf '[{"tag_name":"v2026.12.11.4","target_commitish":"%s","draft":false,"immutable":true}]\n' "${sha}" >> "${tmp}/releases"
+if receipt > "${tmp}/tag" 2>/dev/null || [[ -s ${tmp}/tag ]]; then fail "accepted an ambiguous release receipt"; fi
+echo "ok: update-upstream accepts only one immutable published tag for the merged commit"
 
 run() {
   local mode="$1" base="$2"

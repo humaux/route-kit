@@ -92,8 +92,7 @@ jobs:
             exit 1
           fi
           gh run watch "${release_run}" --exit-status
-          published="$(gh release list --limit 20 --json tagName,targetCommitish \
-            --jq "[.[] | select(.targetCommitish == \"${main_sha}\") | .tagName] | first")"
+          published="$(bash scripts/published-tag.sh "${main_sha}")"
           if [ -z "${published}" ]; then
             echo "::error::no release points at ${main_sha} after release run ${release_run}"
             exit 1
