@@ -45,6 +45,82 @@ focused() {
   '
 }
 
+# Only v2rayNG's local server filter is used for clipboard transfer.
+check_routing() {
+  python3 - <<'PY'
+import json
+import re
+import shlex
+import subprocess
+import xml.etree.ElementTree as ET
+
+with open("dist/route-kit-v2rayn-routing.json") as f:
+    rules = json.load(f)
+if not rules or any("id" in rule for rule in rules):
+    raise SystemExit("expected route-kit rules without client-generated IDs")
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, timeout=90)
+
+
+def find(label=None):
+    for _ in range(3):
+        xml = adb("shell", "rm -f /data/local/tmp/rk.xml && "
+                  "uiautomator dump /data/local/tmp/rk.xml >/dev/null && cat /data/local/tmp/rk.xml")
+        for node in ET.fromstring(xml).iter("node"):
+            if node.get("package") != "com.v2ray.ang":
+                continue
+            if label is None:
+                if node.get("class") == "android.widget.EditText" and node.get("focused") == "true":
+                    return node
+            elif label in (node.get("text"), node.get("content-desc")):
+                return node
+    raise SystemExit(f"missing v2rayNG control: {label or 'focused local filter'}")
+
+
+def tap(label):
+    print(f"v2rayNG: {label}", flush=True)
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(label).get("bounds")))
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+
+def ctrl(key):
+    adb("emu", "event", "send", "EV_KEY:KEY_LEFTCTRL:1", f"EV_KEY:KEY_{key}:1", "EV_SYN:0:0",
+        f"EV_KEY:KEY_{key}:0", "EV_KEY:KEY_LEFTCTRL:0", "EV_SYN:0:0")
+
+
+tap("Search")
+find()
+payload = json.dumps(rules, separators=(",", ":"))
+adb("shell", "input text " + shlex.quote(payload))
+if find().get("text") != payload:
+    raise SystemExit("v2rayNG filter did not receive the exact routing JSON")
+ctrl("A")
+ctrl("C")
+tap("Back")
+tap("Open navigation menu")
+tap("Routing Settings")
+tap("More options")
+tap("Import ruleset from clipboard")
+find(rules[0]["remarks"])
+tap("More options")
+tap("Export ruleset to clipboard")
+tap("Back")
+tap("Search")
+find()
+ctrl("V")
+exported = json.loads(find().get("text"))
+# Client-assigned IDs distinguish the export from stale clipboard input.
+for item in exported:
+    if not item.pop("id", None) or not item.pop("enabled", False) or item.pop("locked", False):
+        raise SystemExit("missing client ID, disabled or locked rule")
+if exported != rules:
+    raise SystemExit("v2rayNG changed routing fields or rule order")
+print(f"v2rayNG imported and exported {len(rules)} rules in order")
+PY
+}
+
 check_client() {
   local component=$1 url=$2 sha=$3 package=${1%/*} apk="$tmp/${2##*/}"
   local launch pid windows events
@@ -65,6 +141,10 @@ check_client() {
   if focused "$package/.WrongActivity" <<<"$windows"; then
     echo 'foreground check accepted the wrong activity' >&2
     exit 1
+  fi
+  if [[ $package == com.v2ray.ang ]]; then
+    check_routing
+    [[ $(adb shell pidof "$package") == "$pid" ]]
   fi
   events=$(adb logcat -b events -d -s am_crash:I am_anr:I)
   [[ $events != *"$package"* ]]
