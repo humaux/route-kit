@@ -11,6 +11,7 @@ mkdir -p "${tmp}/bin" "${tmp}/fixed"
 for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
   printf 'fixture %s\n' "${asset}" > "${tmp}/fixed/surge-${asset}"
 done
+# CI's native job supplies the compiled sets and verified ./mihomo.
 for file in dist/mihomo/*.mrs dist/mihomo/webrtc-guard.list; do
   cp "${file}" "${tmp}/fixed/mihomo-${file##*/}"
 done
@@ -22,6 +23,7 @@ REAL_GO="$(command -v go)"
 cat > "${tmp}/bin/go" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+[[ -z ${GH_TOKEN:-} && -z ${GITHUB_TOKEN:-} ]] || { echo 'build inherited release environment' >&2; exit 1; }
 if [[ $1 == build ]]; then echo build >> "${FAKE_TRACE}"; fi
 exec "${REAL_GO}" "$@"
 FAKE
@@ -217,7 +219,7 @@ run() {
   : > "${case_dir}/summary"
   : > "${case_dir}/notes"
   set +e
-  GITHUB_REPOSITORY=fixture/route-kit \
+  GH_TOKEN=fixture GITHUB_TOKEN=fixture GITHUB_REPOSITORY=fixture/route-kit \
     FAKE_SHA="${sha}" FAKE_FIXED="${tmp}/fixed" FAKE_SCRIPTS="${here}" FAKE_TEMPLATE="${notes_template}" \
     FAKE_TRACE="${case_dir}/trace" \
     FAKE_GH_MODE="${mode}" \
@@ -325,6 +327,12 @@ run wrong-target "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "wrong target SHA retried or wrote a receipt"
 grep -Fq 'published tag v2026.12.11 points to wrong-commit' "${case_dir}/run.log" || fail "missing mismatched SHA readback"
 echo "ok: a mismatched tag readback stops without a second create call"
+
+: > "${tmp}/fixed/mihomo-ai-block.mrs"
+run ok "v2026.12.12.1"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "empty ai-block reached upload or wrote a receipt"
+grep -Fq 'mihomo-ai-block.mrs' "${case_dir}/run.log" || fail "empty local provider was not identified"
+echo "ok: empty ai-block stopped before upload"
 
 rm "${tmp}/fixed/mihomo-ai-block.mrs"
 run ok "v2026.12.12"
