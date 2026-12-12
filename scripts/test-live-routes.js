@@ -15,14 +15,17 @@ const checks = [
   ["www.baidu.com/robots.txt", "direct", "DIRECT"]
 ];
 
-function observation(log, host, set, policy) {
-  const line = log.split("\n").find(s => s.includes("--> " + host + ":443 match "));
-  if (!line) return "unobserved";
-  const route = line.split(" match ").pop().trim().replace(/"$/, "");
+function observation(log, host, set, policy, connections = 1) {
+  const prefix = "--> " + host + ":443 match ";
+  const routes = log.split("\n").filter(s => s.includes(prefix))
+    .map(s => s.split(prefix).pop().trim().replace(/"$/, ""));
+  if (!routes.length) return "unobserved";
   const expected = "RuleSet(rk-" + set + ") using " + policy;
-  if (policy === "DIRECT") return route === expected ? "matched" : "wrong-route";
-  if (!route.startsWith(expected + "[") || route.includes("[DIRECT]")) return "wrong-route";
-  return "matched";
+  for (const route of routes) {
+    if (policy === "DIRECT" ? route !== expected :
+        !route.startsWith(expected + "[") || route.includes("[DIRECT]")) return "wrong-route";
+  }
+  return routes.length >= connections ? "matched" : "incomplete";
 }
 
 function measure([path, set, policy], logFile) {
@@ -35,23 +38,29 @@ function measure([path, set, policy], logFile) {
     "-o", "/dev/null", url, "-o", "/dev/null", url
   ], { encoding: "utf8", timeout: 18000 });
   const log = fs.readFileSync(logFile).subarray(offset).toString().replace(/\x1b\[[0-9;]*m/g, "");
-  const route = observation(log, host, set, policy);
   const rows = (result.stdout || "").trim().split("\n").filter(Boolean).map(line => {
     const [http, connects, ...times] = line.split(" ").map(Number);
     return { http, connects, ms: times.map(t => Math.round(t * 1000)) };
   });
+  const route = observation(log, host, set, policy, rows.reduce((sum, row) => sum + row.connects, 0));
   const restricted = rows.some(r => [401, 403, 429, 461, 471].includes(r.http));
   const ok = result.status === 0 && rows.length === 2 && rows.every(r => r.http >= 200 && r.http < 300);
   const status = restricted ? "restricted" : ok ? "ok" : "unavailable";
   console.log(JSON.stringify({ host, set, policy, route, status, curl: result.status, rows }));
-  if (route === "wrong-route" || (ok && route !== "matched")) process.exitCode = 1;
+  if (route === "wrong-route" || (ok && route !== "matched")) {
+    console.error("::error::route evidence failed for " + host);
+    process.exitCode = 1;
+  }
   if (!ok) console.warn("::warning::" + host + " " + status + " (excluded from latency comparisons)");
+  return ok && route === "matched";
 }
 
 if (process.argv[2] === "--self-test") {
   const line = "[TCP] test --> github.com:443 match RuleSet(rk-proxy) using route-kit[example]";
   const check = log => observation(log, "github.com", "proxy", "route-kit");
   assert.equal(check(line), "matched");
+  assert.equal(check(line + "\n" + line.replace("example", "DIRECT")), "wrong-route");
+  assert.equal(observation(line, "github.com", "proxy", "route-kit", 2), "incomplete");
   assert.equal(check(line.replace("example", "DIRECT")), "wrong-route");
   assert.equal(check(line.replace("rk-proxy", "rk-ai")), "wrong-route");
   assert.equal(check(line.replace("github.com", "other.invalid")), "unobserved");
@@ -65,5 +74,14 @@ if (process.argv[2] === "--self-test") {
     process.exit(1);
   }
   console.log("New and repeat requests. Cumulative ms: local proxy connect, TLS, first byte, total. connects=0 indicates reuse on a successful request.");
-  for (const target of checks) measure(target, process.argv[2]);
+  const seen = new Set();
+  for (const target of checks) {
+    if (measure(target, process.argv[2])) seen.add(target[1]);
+  }
+  for (const set of ["proxy", "direct", "ai"]) {
+    if (!seen.has(set)) {
+      console.error("::error::no successful request pair for " + set);
+      process.exitCode = 1;
+    }
+  }
 }

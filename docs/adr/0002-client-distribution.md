@@ -78,7 +78,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
 |---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
-| FlClash | 未记录 | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面和内置脚本未测 |
+| FlClash | 0.9.5（模拟器） | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`。CI 验证冷启动，本版脚本导入和 VPN 未测 |
 | FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
 | Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | 从 URL 导入 `route-kit-mihomo.js`，选远程 JavaScript | Mihomo 1.19.33 公网曾缺集，本地及内置各 55/55。GUI 未测 |
@@ -87,7 +87,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
 | sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
 | v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
-| v2rayNG | 2.3.15（源码） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | 已核对源码与资源链接，客户端未测 |
+| v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条路由规则导入、导出及顺序，客户端内下载 dat 和 VPN 未测 |
 
 ### 链接入口与实测边界（2026-12-12）
 

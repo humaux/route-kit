@@ -10,7 +10,7 @@ const sites = [
 ];
 
 async function readPage(page) {
-  return page.evaluate(() => {
+  const metric = await page.evaluate(() => {
     const nav = performance.getEntriesByType("navigation")[0];
     const text = document.body?.innerText.trim() || "";
     const restricted = /验证码|安全验证|访问受限|请先登录|just a moment|verify you are human|captcha/i.test(document.title + " " + text.slice(0, 280));
@@ -21,6 +21,10 @@ async function readPage(page) {
       fcp: fcp ? Math.round(fcp) : null, lcp: window.observedPaint || null
     };
   });
+  // Page-owned values must never supply text to the workflow log.
+  const ms = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+  const status = ["observed", "restricted"].includes(metric.status) ? metric.status : "insufficient-content";
+  return { status, ttfb: ms(metric.ttfb), fcp: ms(metric.fcp), lcp: ms(metric.lcp) };
 }
 
 async function main() {
@@ -36,11 +40,14 @@ async function main() {
       await page.setContent("<title>安全验证</title>" + "fixture ".repeat(30));
       assert.equal((await readPage(page)).status, "restricted");
       await page.setContent("<p>" + "fixture ".repeat(30) + "</p>");
-      assert.equal((await readPage(page)).status, "observed");
+      await page.evaluate(() => { window.observedPaint = "untrusted"; });
+      const observation = await readPage(page);
+      assert.equal(observation.status, "observed");
+      assert.equal(observation.lcp, null);
       console.log("Chrome offline content and challenge checks passed");
       return;
     }
-    let observed = 0;
+    let pairs = 0;
     for (const url of sites) {
       const host = new URL(url).hostname;
       const page = await browser.newPage({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
@@ -63,8 +70,8 @@ async function main() {
           const metric = await readPage(page);
           console.log(JSON.stringify({ host, visit, http, ...metric }));
           if (metric.status !== "observed") break;
-          observed++;
           if (visit === "first") await page.goto("about:blank");
+          else pairs++;
         }
       } catch {
         console.log(JSON.stringify({ host, status: "navigation-failed" }));
@@ -72,13 +79,14 @@ async function main() {
         await page.context().close();
       }
     }
-    if (!observed) throw new Error();
+    if (!pairs) throw new Error();
+    console.log("Observed first and repeat page loads:", pairs);
   } finally {
     await browser.close();
   }
 }
 
 main().catch(() => {
-  console.error("::error::Chrome observation failed or no usable page");
+  console.error("::error::Chrome observation failed or no usable first/repeat pair");
   process.exitCode = 1;
 });

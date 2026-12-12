@@ -7,16 +7,15 @@ curl() {
     timeout) return 28 ;;
     empty) return 0 ;;
     invalid) echo '<html>no connection</html>' ;;
-    success) echo '192.0.2.5' ;;
+    nonpublic) echo '192.0.2.5' ;;
   esac
 }
 export -f curl
-for scenario in timeout empty invalid; do
+for scenario in timeout empty invalid nonpublic; do
   if SCENARIO="$scenario" bash scripts/check-egress.sh >/dev/null 2>&1; then
     echo "::error::egress gate accepted $scenario"
     exit 1
   fi
 done
-result=$(SCENARIO=success bash scripts/check-egress.sh 2>&1)
-[[ "$result" == 'egress reachable through proxy: yes' ]]
-echo "Verified simulated timeout, empty body, invalid body and successful egress"
+# The positive check uses the actual HTTPS service in the protected main job.
+echo "Verified simulated timeout, empty body, malformed and non-public egress"

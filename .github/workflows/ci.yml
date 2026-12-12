@@ -332,7 +332,6 @@ jobs:
           ./xray run -c xray-test/config.json > xray-test/run.log 2>&1 &
           xpid=$!
           trap 'kill "${xpid}" 2>/dev/null || true' EXIT
-
           for _ in $(seq 1 20); do
             if (exec 3<>/dev/tcp/127.0.0.1/10808) 2>/dev/null; then break; fi
             sleep 0.5
@@ -452,11 +451,14 @@ jobs:
           if not isinstance(sub, dict) or not isinstance(sub.get("proxies"), list) or len(sub["proxies"]) == 0:
               print("::error::subscription did not return a Clash/Mihomo YAML with proxies", file=sys.stderr)
               sys.exit(1)
-          with open("sub.json", "w", encoding="utf-8") as f:
-              json.dump(sub, f)
+          try:
+              with open("sub.json", "w", encoding="utf-8") as f:
+                  json.dump(sub, f, allow_nan=False)
+          except (TypeError, ValueError):
+              sys.exit("invalid subscription data")
           print("subscription parsed")
           PY
-          node - <<'JS'
+          node - 2>/dev/null <<'JS'
           const fs = require("fs");
           const vm = require("vm");
           const sandbox = {};
