@@ -1,6 +1,7 @@
 package claudeclean
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -171,6 +172,10 @@ func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudec
 	abs := s.expandEntry(e)
 	scratch := strings.Contains(e.Path, tokenScratch)
 	if scratch {
+		if abs == "" {
+			inv.Warnings = append(inv.Warnings, "scratch directory left alone: no absolute temporary directory")
+			return nil
+		}
 		abs = filepath.Clean(abs)
 	}
 	st, err := os.Lstat(abs)
@@ -690,7 +695,11 @@ func (s *Scanner) resolveTokens(path string) string {
 		return path
 	}
 	if strings.Contains(path, tokenScratch) {
-		path = strings.ReplaceAll(path, tokenScratch, s.scratchDir())
+		dir := s.scratchDir()
+		if !filepath.IsAbs(dir) {
+			return ""
+		}
+		path = strings.ReplaceAll(path, tokenScratch, dir)
 	}
 	if strings.Contains(path, tokenUID) {
 		path = strings.ReplaceAll(path, tokenUID, strconv.Itoa(currentUID()))
@@ -699,27 +708,23 @@ func (s *Scanner) resolveTokens(path string) string {
 }
 
 func (s *Scanner) scratchDir() string {
-	base := ""
-	if dir := os.Getenv("CLAUDE_CODE_TMPDIR"); dir != "" {
-		base = dir
-	} else if dir := os.Getenv("TMPDIR"); dir != "" {
-		base = dir
-	}
-	if base != "" {
-		switch s.GOOS {
-		case "windows":
-			return filepath.Join(base, "claude")
-		default:
-			return filepath.Join(base, "claude-"+strconv.Itoa(currentUID()))
-		}
-	}
+	base := os.Getenv("CLAUDE_CODE_TMPDIR")
 	switch s.GOOS {
 	case "darwin":
-		return filepath.Join("/private/tmp", "claude-"+strconv.Itoa(currentUID()))
+		base = cmp.Or(base, "/private/tmp")
 	case "linux":
-		return filepath.Join("/tmp", "claude-"+strconv.Itoa(currentUID()))
+		base = cmp.Or(base, os.Getenv("TMPDIR"), "/tmp")
+	case "windows":
+		// os.TempDir prefers TMP and can fall back to the user's home.
+		base = cmp.Or(base, os.Getenv("TEMP"), os.Getenv("TMP"))
+		if base == "" {
+			return ""
+		}
+		return filepath.Join(base, "claude")
+	default:
+		return ""
 	}
-	return filepath.Join(os.TempDir(), "claude")
+	return filepath.Join(base, "claude-"+strconv.Itoa(currentUID()))
 }
 
 func (s *Scanner) template(path string) string {

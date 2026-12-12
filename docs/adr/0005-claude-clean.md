@@ -243,7 +243,7 @@ Owner 推翻了 §2.4 第 2、3、4、4a 条的备份设计，O-17 作废。原�
 
 - **官方列出的 Claude 自己写的**：`image-cache`、`uploads`、`dev-mods`、`feedback`、`feedback-bundles`、`usage-data`（medium）；`child-logs`、`logs`、`seed-admin`、`usage.jsonl`、`usage.with-fix.jsonl`（low）；`remote-settings.json`、`remote-settings-consent.json`、`policy-limits.json`、`policy-limits.json.stamp.json`（high）。
 - **`child-logs` 换根特例**：设了 `CLAUDE_CONFIG_DIR` 时它仍留在 `~/.claude`，用数据文件的 `root: "home"` 标记，展开时强制走 home 而不是换根。
-- **scratchpad**：macOS `/private/tmp/claude-<uid>/`、Linux `/tmp/claude-<uid>/`、Windows `%TEMP%\claude\`；`CLAUDE_CODE_TMPDIR` 优先，`$TMPDIR` 次之，用 `{scratch}` token 展开，只删当前用户的目录。
+- **scratchpad** 由 `{scratch}` 展开。各平台优先使用 `CLAUDE_CODE_TMPDIR`。未设置时，macOS 使用 `/private/tmp/claude-<uid>/`，Linux 使用 `$TMPDIR/claude-<uid>/`（默认 `/tmp/claude-<uid>/`），Windows 使用 `%TEMP%\claude\`，缺少 `TEMP` 时才查 `TMP`。仅 Linux 读取 `TMPDIR`。找不到绝对临时根时跳过并警告，包括 Windows 未配置上述三个变量的情况。只删除能核实归属为当前用户的目录。依据为 [Claude Code 临时目录](https://code.claude.com/docs/en/env-vars) 和 [Windows 临时目录优先级](https://nodejs.org/api/os.html#ostmpdir)（2026-12-12）。
 - **社区工具提到、官方没写的**：`~/.claude/.device-keys.json` 和钥匙串 `Claude Code-device-keys`（Cowork 设备凭据，high，按凭据处理）。
 - **提示项**：plan 和 `cleanupPeriodDays` 一起提示 `desktopSessionCleanupPeriodDays`；README 提一句官方 `claude purge <项目路径>` 可以清单个项目。
 - **待 Owner 决定**（见对话）：`skills/.trash/`、`plugins/.trash/` 和 `plugins/installed_plugins.set-aside.*` 等在受保护目录里，本轮不动。
