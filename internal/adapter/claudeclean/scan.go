@@ -169,12 +169,24 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 
 func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudeclean.Kind, inv *claudeclean.Inventory) error {
 	abs := s.expandEntry(e)
+	scratch := strings.Contains(e.Path, tokenScratch)
+	if scratch {
+		abs = filepath.Clean(abs)
+	}
 	st, err := os.Lstat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
+		if scratch {
+			inv.Warnings = append(inv.Warnings, fmt.Sprintf("scratch directory %s left alone: could not inspect it or verify its owner", s.template(abs)))
+			return nil
+		}
 		return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
+	}
+	if scratch && (st.Mode().Type() != os.ModeDir || !scratchOwnedByCurrentUser(abs, st)) {
+		inv.Warnings = append(inv.Warnings, fmt.Sprintf("scratch directory %s left alone: it is not a real directory with a verified current-user owner", s.template(abs)))
+		return nil
 	}
 	total, cowork, err := sizeOf(abs, st)
 	if err != nil {
@@ -317,27 +329,32 @@ func (s *Scanner) collectUnknownKeys(target string, inv *claudeclean.Inventory) 
 	return nil
 }
 
-const legacyBatchLayout = "20060102T150405Z"
-
 func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
 	seen := make(map[string]struct{})
+	now := time.Now()
 	for _, root := range s.LegacyBackupRoots {
 		if root == "" {
 			continue
 		}
-		entries, err := os.ReadDir(root)
+		root = filepath.Clean(root)
+		st, err := os.Lstat(root)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			return fmt.Errorf("claudeclean: %s: %w", root, err)
 		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+		if st.Mode().Type() != os.ModeDir {
+			inv.Warnings = append(inv.Warnings, fmt.Sprintf("old backup root %s left alone: it is not a real directory", s.template(root)))
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return fmt.Errorf("claudeclean: %s: %w", root, err)
+		}
 		for _, ent := range entries {
-			if !ent.IsDir() {
-				continue
-			}
-			if _, err := time.Parse(legacyBatchLayout, ent.Name()); err != nil {
+			stamp, validName := legacyBatchTime(ent.Name(), now)
+			if !ent.IsDir() && ent.Type()&os.ModeSymlink == 0 && !validName {
 				continue
 			}
 			dir := filepath.Join(root, ent.Name())
@@ -345,6 +362,10 @@ func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
 				continue
 			}
 			seen[dir] = struct{}{}
+			if !validName || !ent.IsDir() || !isLegacyBackup(dir, stamp) {
+				inv.Warnings = append(inv.Warnings, fmt.Sprintf("old backup candidate %s left alone: its name, manifest or contents do not prove it is a route-kit batch", s.template(dir)))
+				continue
+			}
 			total, cowork, err := walkSize(dir)
 			if err != nil {
 				return fmt.Errorf("claudeclean: %s: %w", dir, err)

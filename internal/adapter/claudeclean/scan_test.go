@@ -729,6 +729,7 @@ func TestScanExpandsTheScratchToken(t *testing.T) {
 		scratch = filepath.Join(tmp, "claude")
 	}
 	writeFile(t, filepath.Join(scratch, "session", "image.png"), 10)
+	ensureScratchFixtureOwner(t, scratch)
 
 	inv, err := scanner.Scan(context.Background())
 	if err != nil {
@@ -938,6 +939,34 @@ func TestScanLeavesUnprovenLegacyBackupsAlone(t *testing.T) {
 			inv, err := scanner.Scan(context.Background())
 			if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) == 0 {
 				t.Fatalf("unproven batch should be skipped with a warning: %+v, %v", inv, err)
+			}
+		})
+	}
+}
+
+func TestScanDoesNotTrustPayloadPathsInLegacyManifest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		extra bool
+	}{
+		{name: "unlisted file", extra: true},
+		{name: "backup recorded in a different batch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			batch := filepath.Join(root, "20261211T194812Z")
+			manifest := legacyManifestFixture(t, batch)
+			writeFile(t, filepath.Join(batch, "0001-.claude.json"), 20)
+			if tc.extra {
+				writeFile(t, filepath.Join(batch, "unrelated.txt"), 10)
+			} else {
+				manifest = strings.ReplaceAll(manifest, "20261211T194812Z", "20261211T194812Z.1")
+			}
+			writeJSON(t, filepath.Join(batch, "manifest.json"), manifest)
+			scanner := &Scanner{Home: t.TempDir(), GOOS: runtime.GOOS, LegacyBackupRoots: []string{root}}
+			inv, err := scanner.Scan(context.Background())
+			if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) == 0 {
+				t.Fatalf("unproven payload should be skipped with a warning: %+v, %v", inv, err)
 			}
 		})
 	}
