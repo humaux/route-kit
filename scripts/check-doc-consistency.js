@@ -61,11 +61,36 @@ for (const command of ["build", "verify", "doctor"]) {
     continue;
   }
   const example = readmeLines[index].split("`")[1].replace(/[\[\]]/g, "").split(/\s+/);
-  for (const [, flag, value] of ciLine.matchAll(/(--[\w-]+)\s+(\S+)/g)) {
-    const position = example.indexOf(flag);
-    if (position < 0 || example[position + 1] !== value) {
-      report("README.md", index + 1, command + " example requires " + flag + " " + value + " from CI " + ciCommand);
+  const expected = new Map();
+  const args = ciLine.trimStart().slice(prefix.length).trim().split(/\s+/);
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i], value = args[i + 1];
+    if (!flag.startsWith("--") || !value || value.startsWith("--") || expected.has(flag)) {
+      report(".github/workflows/ci.yml", ciLines.indexOf(ciLine) + 1, "check " + ciCommand + " flag and value: " + flag);
     }
+    expected.set(flag, value);
+  }
+  const allowed = new Map(expected);
+  if (command === "doctor") {
+    for (const [name, value] of Object.entries({
+      mihomo: "<url>", secret: "<token>", proxy: "<url>", stun: "<hosts>", "dns-host": "<host>", raw: null, json: null
+    })) allowed.set("--" + name, value);
+  }
+  for (let i = 2; i < example.length; i++) {
+    const flag = example[i];
+    if (!allowed.has(flag)) {
+      report("README.md", index + 1, command + " has an unexpected or repeated argument: " + flag);
+      continue;
+    }
+    const value = allowed.get(flag);
+    if (value !== null && example[++i] !== value) {
+      report("README.md", index + 1, command + " example requires " + flag + " " + value);
+    }
+    allowed.delete(flag);
+    expected.delete(flag);
+  }
+  for (const [flag, value] of expected) {
+    report("README.md", index + 1, command + " example requires " + flag + " " + value + " from CI " + ciCommand);
   }
 }
 const countChecks = [

@@ -117,7 +117,10 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		if v.LockPath == "" || v.AIPath == "" || v.WebRTCPath == "" || v.SamplesPath == "" {
 			report.FirstMatchError = "first-match verification requires --lock, --ai, --webrtc and --samples"
 		} else if mismatches, err := Verify(*v, ports.Verify); err != nil {
-			report.FirstMatchError = "could not verify samples. Check the rule files, sample file and pinned upstreams"
+			report.FirstMatchError = "could not verify samples"
+			if failure, ok := err.(*ruleInputError); ok {
+				report.FirstMatchError = failure.hint
+			}
 		} else {
 			report.FirstMatchChecked = true
 			report.FirstMatchFails = len(mismatches)
