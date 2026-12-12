@@ -50,6 +50,24 @@ for (const file of orderFiles) {
 }
 
 const readmeLines = read("README.md").split("\n");
+const ciLines = read(".github/workflows/ci.yml").split("\n");
+for (const command of ["build", "verify", "doctor"]) {
+  const ciCommand = command === "doctor" ? "verify" : command;
+  const prefix = "run: go run ./cmd/route-kit " + ciCommand + " ";
+  const ciLine = ciLines.find((line) => line.trimStart().startsWith(prefix));
+  const index = readmeLines.findIndex((line) => line.startsWith("- `route-kit " + command + " "));
+  if (!ciLine || index < 0) {
+    report("README.md", index + 1, "cannot compare " + command + " example with CI " + ciCommand);
+    continue;
+  }
+  const example = readmeLines[index].split("`")[1].replace(/[\[\]]/g, "").split(/\s+/);
+  for (const [, flag, value] of ciLine.matchAll(/(--[\w-]+)\s+(\S+)/g)) {
+    const position = example.indexOf(flag);
+    if (position < 0 || example[position + 1] !== value) {
+      report("README.md", index + 1, command + " example requires " + flag + " " + value + " from CI " + ciCommand);
+    }
+  }
+}
 const countChecks = [
   { pattern: /(\d+) `rk-` rule-providers/, expected: setIDs.length, label: "rule-provider count" },
   { pattern: /sets the (\d+)-rule first-match order/, expected: setIDs.length + 1, label: "rule count" }
