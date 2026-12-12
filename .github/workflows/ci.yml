@@ -86,6 +86,19 @@ jobs:
           bash -n scripts/test-claude-clean-e2e.sh
       - name: Prove the live egress check fails closed
         run: bash scripts/test-egress.sh
+      - name: Check client download integrity with offline fixtures
+        run: |
+          set -euo pipefail
+          if node scripts/test-public-downloads.js --inject-corrupt > corrupt.log 2>&1; then
+            echo "::error::a corrupt client script passed validation"
+            exit 1
+          fi
+          grep -F 'latest route-kit-mihomo.js checksum mismatch' corrupt.log
+          node scripts/test-public-downloads.js --self-test
+      - name: Verify public release downloads
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        timeout-minutes: 4
+        run: node scripts/test-public-downloads.js
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail
@@ -330,6 +343,19 @@ jobs:
         with:
           name: dist-native
           path: dist/
+
+  android-clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cold-start verified Android clients on a disposable emulator
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          bash scripts/test-android-clients.sh
 
   subscription-wiring:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
