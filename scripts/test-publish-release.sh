@@ -5,30 +5,91 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
-mkdir -p "${tmp}/bin" "${tmp}/assets"
-printf 'asset\n' > "${tmp}/assets/asset.txt"
-printf 'route-kit __TAG__\n' > "${tmp}/notes.md"
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+export PATH="${tmp}/bin:${PATH}"
+mkdir -p "${tmp}/bin" "${tmp}/fixed"
+for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
+  printf 'fixture %s\n' "${asset}" > "${tmp}/fixed/surge-${asset}"
+done
+notes_template="${here}/../.github/release-notes.md"
 sha="45a6560aabbccddeeff00112233445566778899a"
 
 cat > "${tmp}/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -n ${FAKE_RELEASES:-} ]]; then
+  [[ $1 == api && $2 == 'repos/fixture/route-kit/releases?per_page=100' && $3 == --paginate && $# == 3 ]] || {
+    echo "unexpected release lookup: $*" >&2
+    exit 1
+  }
+  cat "${FAKE_RELEASES}"
+  exit 0
+fi
+if [[ $1 == api ]]; then
+  if [[ $2 == repos/fixture/route-kit/commits/tags/* ]]; then
+    [[ $3 == --jq && $4 == '.sha' && $# == 4 ]]
+    if [[ ${FAKE_GH_MODE} == wrong-target ]]; then echo wrong-commit; else echo "${FAKE_SHA}"; fi
+    exit 0
+  fi
+  [[ $2 == repos/fixture/route-kit/git/matching-refs/tags/* && $3 == --jq && $4 == '.[].ref' && $# == 4 ]]
+  ref="refs/tags/${2##*/}"
+  if [[ ${FAKE_GH_MODE} == lookup-failed ]]; then
+    echo "HTTP 503: could not check tag" >&2
+    exit 1
+  fi
+  if [[ ${FAKE_GH_MODE} == existing-ref && ${ref} == refs/tags/v2026.12.11 ]]; then echo "${ref}"; fi
+  echo "${ref}.another"
+  exit 0
+fi
 count=0
 if [ -f "${FAKE_GH_COUNT}" ]; then count="$(cat "${FAKE_GH_COUNT}")"; fi
 count=$((count + 1))
 printf '%s' "${count}" > "${FAKE_GH_COUNT}"
 printf 'gh call %s: %s\n' "${count}" "$*" >> "${FAKE_GH_LOG}"
 
-notes=""
-prev=""
-for arg in "$@"; do
-  if [ "${prev}" = "--notes-file" ]; then notes="${arg}"; fi
-  prev="${arg}"
+[[ $1 == release && $2 == create ]]
+tag="$3"
+shift 3
+received="${FAKE_GH_LOG}.${count}"
+mkdir "${received}"
+target=""
+title=""
+while (( $# )); do
+  case "$1" in
+    --target) target="$2"; shift 2 ;;
+    --title) title="$2"; shift 2 ;;
+    --notes-file)
+      cp "$2" "${FAKE_GH_NOTES}"
+      cmp "$2" <(sed "s/__TAG__/${tag}/g" "${FAKE_TEMPLATE}")
+      shift 2 ;;
+    --*) exit 64 ;;
+    *) ln -s "$(realpath "$1")" "${received}/$(basename "$1")"; shift ;;
+  esac
 done
-if [ -n "${notes}" ]; then cp "${notes}" "${FAKE_GH_NOTES}"; fi
+[[ ${target} == "${FAKE_SHA}" && ${title} == "route-kit ${tag}" ]]
+cd "${received}"
+for platform in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64.exe windows-arm64.exe; do
+  cli="route-kit-${tag}-${platform}"
+  if [[ ! -f ${cli} ]]; then
+    echo "missing CLI for attempted tag ${tag}: ${cli}; received $(ls route-kit-*-darwin-amd64)" >&2
+    exit 65
+  fi
+  LC_ALL=C grep -aFq -- "${tag}" "${cli}"
+done
+[[ $(./"route-kit-${tag}-linux-amd64" version) == "route-kit ${tag}" ]]
+for entry in route-kit-mihomo.js route-kit-shadowrocket.conf route-kit-surge.sgmodule; do
+  cmp "${entry}" <(sed "s/__TAG__/${tag}/g" "${FAKE_SCRIPTS}/${entry}.tmpl")
+  grep -Fq "/releases/download/${tag}" "${entry}"
+done
+for input in "${FAKE_FIXED}"/*; do
+  cmp "${input}" "$(basename "${input}")"
+done
+sha256sum --check --strict SHA256SUMS > /dev/null
+diff -u <(printf '%s\n' * | grep -vx SHA256SUMS | sort) <(cut -c67- SHA256SUMS | sort)
+[[ $(ls route-kit-*-{darwin,linux,windows}-* | wc -l) -eq 6 ]]
 
 case "${FAKE_GH_MODE}" in
-  ok) exit 0 ;;
+  ok|existing-ref|wrong-target) exit 0 ;;
   conflict-once)
     if [ "${count}" -eq 1 ]; then
       printf 'tag_name was used by an immutable release\n' >&2
@@ -38,6 +99,21 @@ case "${FAKE_GH_MODE}" in
     ;;
   conflict-always)
     printf 'HTTP 422: tag_name was used by an immutable release\n' >&2
+    exit 1
+    ;;
+  tag-taken)
+    if [[ ${count} == 1 ]]; then
+      echo "a release with the same tag name already exists: ${tag}" >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+  asset-conflict)
+    printf 'HTTP 422: Validation Failed\nReleaseAsset.name already_exists\n' >&2
+    exit 1
+    ;;
+  ambiguous)
+    printf 'HTTP 422: Validation Failed\ntag_name was used by an immutable release\ncleaning up draft failed: unexpected EOF\n' >&2
     exit 1
     ;;
   other)
@@ -55,6 +131,26 @@ fail() {
   exit 1
 }
 
+receipt() {
+  GITHUB_REPOSITORY=fixture/route-kit FAKE_RELEASES="${tmp}/releases" \
+    bash "${here}/published-tag.sh" "${sha}"
+}
+
+cat > "${tmp}/releases" <<JSON
+[
+  {"tag_name":"v2026.12.12","target_commitish":"other","draft":false,"immutable":true},
+  {"tag_name":"v2026.12.11.3","target_commitish":"${sha}","draft":true,"immutable":false},
+  {"tag_name":"v2026.12.11.2","target_commitish":"${sha}","draft":false,"immutable":false}
+]
+JSON
+if receipt > "${tmp}/tag" 2>/dev/null || [[ -s ${tmp}/tag ]]; then fail "accepted a draft, mutable release or different commit"; fi
+printf '[{"tag_name":"v2026.12.11.1","target_commitish":"%s","draft":false,"immutable":true}]\n' "${sha}" >> "${tmp}/releases"
+tag="$(receipt)" || fail "update-upstream missed the published retry tag on the second page"
+[[ ${tag} == v2026.12.11.1 ]] || fail "update-upstream reported the wrong tag"
+printf '[{"tag_name":"v2026.12.11.4","target_commitish":"%s","draft":false,"immutable":true}]\n' "${sha}" >> "${tmp}/releases"
+if receipt > "${tmp}/tag" 2>/dev/null || [[ -s ${tmp}/tag ]]; then fail "accepted an ambiguous release receipt"; fi
+echo "ok: update-upstream accepts only one immutable published tag for the merged commit"
+
 run() {
   local mode="$1" base="$2"
   case_dir="${tmp}/${mode}-${base}"
@@ -65,14 +161,15 @@ run() {
   : > "${case_dir}/summary"
   : > "${case_dir}/notes"
   set +e
-  PATH="${tmp}/bin:${PATH}" \
+  GITHUB_REPOSITORY=fixture/route-kit \
+    FAKE_SHA="${sha}" FAKE_FIXED="${tmp}/fixed" FAKE_SCRIPTS="${here}" FAKE_TEMPLATE="${notes_template}" \
     FAKE_GH_MODE="${mode}" \
     FAKE_GH_COUNT="${case_dir}/count" \
     FAKE_GH_LOG="${case_dir}/calls" \
     FAKE_GH_NOTES="${case_dir}/notes" \
     GITHUB_OUTPUT="${case_dir}/out" \
     GITHUB_STEP_SUMMARY="${case_dir}/summary" \
-    bash "${here}/publish-release.sh" "${base}" "${sha}" "${tmp}/notes.md" "${tmp}/assets/asset.txt" \
+    bash "${here}/publish-release.sh" "${base}" "${sha}" "${notes_template}" "${tmp}/fixed" \
     > "${case_dir}/run.log" 2>&1
   last_status=$?
   set -e
@@ -86,7 +183,7 @@ run ok "v2026.12.11"
 [ "${last_status}" -eq 0 ] || fail "a clean publish exited ${last_status}: $(cat "${tmp}/ok-v2026.12.11/run.log")"
 [ "${last_calls}" = "1" ] || fail "a clean publish called gh ${last_calls} time(s), want 1"
 [ "${last_out}" = "tag=v2026.12.11" ] || fail "a clean publish reported ${last_out}, want tag=v2026.12.11"
-[ "${last_notes}" = "route-kit v2026.12.11" ] || fail "notes were rendered as ${last_notes}"
+[[ ${last_notes} == "$(sed 's/__TAG__/v2026.12.11/g' "${notes_template}")" ]] || fail "wrong initial notes"
 case "${last_summary}" in
   *v2026.12.11*) ;;
   *) fail "the job summary does not name the published tag: ${last_summary}" ;;
@@ -97,7 +194,8 @@ run conflict-once "v2026.12.11"
 [ "${last_status}" -eq 0 ] || fail "a retired tag did not recover: $(cat "${tmp}/conflict-once-v2026.12.11/run.log")"
 [ "${last_calls}" = "2" ] || fail "the retired-tag retry called gh ${last_calls} time(s), want 2"
 [ "${last_out}" = "tag=v2026.12.11.1" ] || fail "the retry reported ${last_out}, want tag=v2026.12.11.1"
-[ "${last_notes}" = "route-kit v2026.12.11.1" ] || fail "the retried notes still say ${last_notes}"
+[[ ${last_notes} == "$(sed 's/__TAG__/v2026.12.11.1/g' "${notes_template}")" ]] || fail "wrong retry notes"
+[[ ${last_summary} == "Published release \`v2026.12.11.1\` for \`${sha}\` on attempt 2." ]] || fail "wrong retry receipt: ${last_summary}"
 grep -q "attempt 2/5: creating release v2026.12.11.1" "${tmp}/conflict-once-v2026.12.11/run.log" || fail "the retry does not log the tag it tries"
 echo "ok: a tag retired by an immutable release retries with the next suffix"
 
@@ -116,6 +214,33 @@ echo "ok: the suffix retry stops after 5 attempts and reports nothing as publish
 run other "v2026.12.11"
 [ "${last_status}" -ne 0 ] || fail "an unrelated gh failure published anyway"
 [ "${last_calls}" = "1" ] || fail "an unrelated gh failure retried ${last_calls} time(s), want 1"
+[[ -z ${last_out} && -z ${last_summary} ]] || fail "an unrelated gh failure produced a receipt"
 echo "ok: an unrelated gh failure fails immediately without retrying"
+
+run tag-taken "v2026.12.11.rc.1"
+[[ ${last_status} -eq 0 && ${last_calls} == 2 && ${last_out} == tag=v2026.12.11.rc.2 ]] || fail "a release with the same tag did not advance the suffix"
+echo "ok: an existing release advances a named numeric suffix"
+
+run asset-conflict "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 ]] || fail "a release asset name conflict triggered ${last_calls} calls"
+[[ -z ${last_out} && -z ${last_summary} ]] || fail "asset upload failure produced a release receipt"
+echo "ok: a release asset name conflict stops immediately without a receipt"
+
+run ambiguous "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "ambiguous draft state retried or wrote a receipt"
+echo "ok: a conflict followed by failed draft cleanup stops for inspection"
+
+run existing-ref "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 1 && ${last_out} == tag=v2026.12.11.1 ]] || fail "an existing bare tag was used for a release"
+echo "ok: a pre-existing tag is skipped before the first create call"
+
+run lookup-failed "v2026.12.11"
+[[ ${last_status} -ne 0 && ! -s ${case_dir}/calls && -z ${last_out} && -z ${last_summary} ]] || fail "unknown ref state attempted a release"
+echo "ok: a failed tag lookup stops before creating a release"
+
+run wrong-target "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "wrong target SHA retried or wrote a receipt"
+grep -Fq 'published tag v2026.12.11 points to wrong-commit' "${case_dir}/run.log" || fail "missing mismatched SHA readback"
+echo "ok: a mismatched tag readback stops without a second create call"
 
 echo "publish-release retry tests passed"

@@ -125,56 +125,21 @@ jobs:
               ./mihomo convert-ruleset ipcidr text "dist/mihomo/${ipset}.list" "dist/mihomo/${ipset}.mrs"
             fi
           done
-      - name: Build CLI binaries
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
+      - name: Stage fixed rule assets
         run: |
           set -euo pipefail
-          mkdir -p cli
-          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            goos="${target%/*}"
-            goarch="${target#*/}"
-            ext=""
-            if [ "${goos}" = "windows" ]; then ext=".exe"; fi
-            GOOS="${goos}" GOARCH="${goarch}" CGO_ENABLED=0 go build -trimpath \
-              -ldflags "-s -w -X main.version=${TAG}" \
-              -o "cli/route-kit-${TAG}-${goos}-${goarch}${ext}" ./cmd/route-kit
-          done
-      - name: Smoke-test linux-amd64 CLI binary
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          set -euo pipefail
-          "./cli/route-kit-${TAG}-linux-amd64" version
-          "./cli/route-kit-${TAG}-linux-amd64" doctor --help > /dev/null
-          "./cli/route-kit-${TAG}-linux-amd64" posture plan --help > /dev/null
-      - name: Assemble release assets
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          set -euo pipefail
-          rm -rf release && mkdir release
-          while IFS= read -r f; do
-            rel="${f#dist/}"
-            cp "${f}" "release/${rel//\//-}"
-          done < <(find dist -type f ! -name SHA256SUMS | sort)
-          sed "s/__TAG__/${TAG}/g" scripts/route-kit-mihomo.js.tmpl > release/route-kit-mihomo.js
-          if grep -qE '__TAG__|<tag>' release/route-kit-mihomo.js; then
-            echo "::error::route-kit-mihomo.js still contains unreplaced tag placeholder"
-            exit 1
-          fi
-          node scripts/test-mihomo-override.js release/route-kit-mihomo.js
-          sed "s/__TAG__/${TAG}/g" scripts/route-kit-shadowrocket.conf.tmpl > release/route-kit-shadowrocket.conf
-          sed "s/__TAG__/${TAG}/g" scripts/route-kit-surge.sgmodule.tmpl > release/route-kit-surge.sgmodule
-          node scripts/test-single-file-configs.js release/route-kit-shadowrocket.conf release/route-kit-surge.sgmodule release
-          cp cli/* release/
-          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS)
-          (cd release && sha256sum -c SHA256SUMS > /dev/null)
-          cat release/SHA256SUMS
+          mkdir rule-assets
+          while IFS= read -r -d '' file; do
+            rel="${file#dist/}"
+            cp "${file}" "rule-assets/${rel//\//-}"
+          done < <(find dist -type f ! -name SHA256SUMS -print0)
       - name: Validate release route-kit-mihomo.js with mihomo -t
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          node scripts/test-mihomo-override.js release/route-kit-mihomo.js override-out.json
+          sed "s/__TAG__/${TAG}/g" scripts/route-kit-mihomo.js.tmpl > route-kit-mihomo.js
+          node scripts/test-mihomo-override.js route-kit-mihomo.js override-out.json
           python3 - <<'PY'
           import json, yaml
           with open("override-out.json", "r", encoding="utf-8") as f:
@@ -203,8 +168,8 @@ jobs:
           rm -f override-out.json override-test.yaml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-assets
-          path: release/
+          name: rule-assets
+          path: rule-assets/
           if-no-files-found: error
 
   publish:
@@ -213,24 +178,30 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.build.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-assets
-          path: release/
+          name: rule-assets
+          path: rule-assets/
       - name: Create the release from the built commit
         id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash scripts/publish-release.sh "${TAG}" "${GITHUB_SHA}" .github/release-notes.md release/*
+          bash scripts/publish-release.sh "${TAG}" "${GITHUB_SHA}" .github/release-notes.md rule-assets
       - name: Verify the release is immutable
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.publish.outputs.tag }}
         run: |
           set -euo pipefail
