@@ -111,8 +111,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/pw.tgz" -C "$dest" --strip-components=1
       - name: Check route attribution and browser restrictions offline
         run: |
-          node scripts/test-live-routes.js --self-test
-          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test
+          status=0
+          node scripts/test-live-routes.js --self-test || status=1
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1
+          exit "$status"
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail
