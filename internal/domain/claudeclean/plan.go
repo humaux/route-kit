@@ -7,14 +7,16 @@ import (
 )
 
 type Entry struct {
-	Path        string   `json:"path"`
-	Resolved    string   `json:"resolved"`
-	Level       Level    `json:"level"`
-	Kind        Kind     `json:"kind"`
-	Field       string   `json:"field,omitempty"`
-	Subfields   []string `json:"subfields,omitempty"`
-	Bytes       int64    `json:"bytes"`
-	CoworkBytes int64    `json:"cowork_bytes"`
+	Path         string   `json:"path"`
+	Resolved     string   `json:"resolved"`
+	Level        Level    `json:"level"`
+	Kind         Kind     `json:"kind"`
+	Field        string   `json:"field,omitempty"`
+	Subfields    []string `json:"subfields,omitempty"`
+	Bytes        int64    `json:"bytes"`
+	CoworkBytes  int64    `json:"cowork_bytes"`
+	LegacyBackup bool     `json:"old_backup,omitempty"`
+	Scratch      bool     `json:"-"`
 }
 
 type JSONReport struct {
@@ -51,17 +53,18 @@ type Inventory struct {
 }
 
 type Step struct {
-	Action      Action   `json:"action"`
-	Kind        Kind     `json:"kind"`
-	Level       Level    `json:"level"`
-	Path        string   `json:"path"`
-	Resolved    string   `json:"resolved"`
-	Field       string   `json:"field,omitempty"`
-	Subfields   []string `json:"subfields,omitempty"`
-	Bytes       int64    `json:"bytes"`
-	CoworkBytes int64    `json:"cowork_bytes"`
-	Confirm     bool     `json:"confirm"`
-	Restorable  bool     `json:"restorable"`
+	Action       Action   `json:"action"`
+	Kind         Kind     `json:"kind"`
+	Level        Level    `json:"level"`
+	Path         string   `json:"path"`
+	Resolved     string   `json:"resolved"`
+	Field        string   `json:"field,omitempty"`
+	Subfields    []string `json:"subfields,omitempty"`
+	Bytes        int64    `json:"bytes"`
+	CoworkBytes  int64    `json:"cowork_bytes"`
+	Confirm      bool     `json:"confirm"`
+	LegacyBackup bool     `json:"old_backup,omitempty"`
+	Scratch      bool     `json:"-"`
 }
 
 type GuidedStep struct {
@@ -85,6 +88,8 @@ type Plan struct {
 	Warnings        []string        `json:"warnings"`
 	TotalBytes      int64           `json:"total_bytes"`
 	CoworkBytes     int64           `json:"cowork_bytes"`
+	LegacyBytes     int64           `json:"old_backup_bytes"`
+	Irreversible    bool            `json:"irreversible"`
 	RequiresConfirm bool            `json:"requires_confirm"`
 }
 
@@ -125,6 +130,7 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 		JSONReports:  []JSONReport{},
 		Notes:        []string{},
 		Warnings:     append([]string{}, inv.Warnings...),
+		Irreversible: true,
 	}
 
 	for _, e := range inv.Entries {
@@ -136,25 +142,27 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 			return Plan{}, err
 		}
 		step := Step{
-			Action:      action,
-			Kind:        e.Kind,
-			Level:       e.Level,
-			Path:        e.Path,
-			Resolved:    e.Resolved,
-			Field:       e.Field,
-			Subfields:   append([]string(nil), e.Subfields...),
-			Bytes:       e.Bytes,
-			CoworkBytes: e.CoworkBytes,
-			Confirm:     e.Level == LevelHigh,
-			Restorable:  action.Reversible(),
+			Action:       action,
+			Kind:         e.Kind,
+			Level:        e.Level,
+			Path:         e.Path,
+			Resolved:     e.Resolved,
+			Field:        e.Field,
+			Subfields:    append([]string(nil), e.Subfields...),
+			Bytes:        e.Bytes,
+			CoworkBytes:  e.CoworkBytes,
+			Confirm:      true,
+			LegacyBackup: e.LegacyBackup,
+			Scratch:      e.Scratch,
 		}
 		plan.Steps = append(plan.Steps, step)
 		plan.TotalBytes += e.Bytes
 		plan.CoworkBytes += e.CoworkBytes
-		if step.Confirm {
-			plan.RequiresConfirm = true
+		if e.LegacyBackup {
+			plan.LegacyBytes += e.Bytes
 		}
 	}
+	plan.RequiresConfirm = len(plan.Steps) > 0
 
 	for _, r := range inv.JSONReports {
 		if level != LevelAll && r.Level != level {
@@ -197,7 +205,7 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 
 func memoryIsCleaned(steps []Step) bool {
 	for _, s := range steps {
-		if strings.HasSuffix(s.Path, "/memory") || strings.HasSuffix(s.Path, "/agent-memory") {
+		if strings.HasSuffix(s.Path, "/memory") || strings.HasSuffix(s.Path, "/agent-memory") || strings.HasSuffix(s.Path, "/projects") {
 			return true
 		}
 	}
@@ -253,7 +261,7 @@ func validKind(k Kind) bool {
 func actionFor(e Entry) (Action, error) {
 	switch e.Kind {
 	case KindDir, KindFile, KindFileGlob:
-		return ActionMove, nil
+		return ActionDelete, nil
 	case KindJSONField:
 		return ActionRemoveJSONField, nil
 	case KindJSONSubfield:
@@ -298,7 +306,7 @@ func levelRank(l Level) int {
 
 func actionRank(a Action) int {
 	switch a {
-	case ActionMove:
+	case ActionDelete:
 		return 0
 	case ActionRemoveJSONField:
 		return 1

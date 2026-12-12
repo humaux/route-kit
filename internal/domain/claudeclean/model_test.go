@@ -125,8 +125,9 @@ func TestKindRemovable(t *testing.T) {
 
 func TestActionNames(t *testing.T) {
 	for action, want := range map[Action]string{
-		ActionMove:             "move",
+		ActionDelete:           "delete",
 		ActionRemoveJSONField:  "remove-json-field",
+		ActionPruneJSONObject:  "prune-json-object",
 		ActionDeleteCredential: "delete-credential",
 	} {
 		if action.String() != want {
@@ -135,21 +136,6 @@ func TestActionNames(t *testing.T) {
 	}
 	if got := Action(99).String(); got != "Action(99)" {
 		t.Fatalf("unknown action = %q", got)
-	}
-}
-
-func TestActionReversible(t *testing.T) {
-	for action, want := range map[Action]bool{
-		ActionMove:             true,
-		ActionRemoveJSONField:  true,
-		ActionDeleteCredential: false,
-	} {
-		if action.Reversible() != want {
-			t.Fatalf("%s.Reversible() = %v, want %v", action, action.Reversible(), want)
-		}
-	}
-	if Action(99).Reversible() {
-		t.Fatalf("an unknown action must never be treated as reversible")
 	}
 }
 

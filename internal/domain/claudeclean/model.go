@@ -188,7 +188,7 @@ func (k Kind) Removable() bool {
 type Action int
 
 const (
-	ActionMove Action = iota + 1
+	ActionDelete Action = iota + 1
 	ActionRemoveJSONField
 	ActionPruneJSONObject
 	ActionDeleteCredential
@@ -196,8 +196,8 @@ const (
 
 func ParseAction(s string) (Action, error) {
 	switch s {
-	case "move":
-		return ActionMove, nil
+	case "delete":
+		return ActionDelete, nil
 	case "remove-json-field":
 		return ActionRemoveJSONField, nil
 	case "prune-json-object":
@@ -210,8 +210,8 @@ func ParseAction(s string) (Action, error) {
 
 func (a Action) String() string {
 	switch a {
-	case ActionMove:
-		return "move"
+	case ActionDelete:
+		return "delete"
 	case ActionRemoveJSONField:
 		return "remove-json-field"
 	case ActionPruneJSONObject:
@@ -233,16 +233,6 @@ func (a *Action) UnmarshalText(text []byte) error {
 	}
 	*a = parsed
 	return nil
-}
-
-func (a Action) Reversible() bool {
-	switch a {
-	case ActionMove, ActionRemoveJSONField, ActionPruneJSONObject:
-		return true
-	case ActionDeleteCredential:
-		return false
-	}
-	return false
 }
 
 var (

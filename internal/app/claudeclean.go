@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
 	"github.com/humaux/route-kit/internal/port"
@@ -15,14 +14,8 @@ import (
 
 var (
 	ErrClaudeRunning   = errors.New("claudeclean: Claude is running")
-	ErrConfirmRequired = errors.New("claudeclean: high-layer steps need the CONFIRM prompt")
-	ErrBackupExpired   = errors.New("claudeclean: backup batch is past its retention window")
-	ErrBackupMissing   = errors.New("claudeclean: backup batch not found")
-)
-
-const (
-	DefaultRetainDays = 7
-	MinRetainDays     = 1
+	ErrConfirmRequired = errors.New("claudeclean: every layer needs the CONFIRM prompt")
+	errCredentialFiles = errors.New("credential files are not supported on this platform")
 )
 
 var telemetryVars = []string{
@@ -35,45 +28,39 @@ var telemetryVars = []string{
 
 type ClaudePorts struct {
 	Inventory       port.ClaudeInventory
-	Mover           port.ClaudeMover
+	Remover         port.ClaudeRemover
 	JSON            port.ClaudeJSONEditor
 	Credentials     port.CredentialStore
 	CredentialFiles port.ClaudeCredentialFileStore
 	Processes       port.ProcessChecker
-	Backup          port.ClaudeBackupStore
 }
 
 type ClaudeOptions struct {
 	Level            claudeclean.Level
 	ConfigDir        string
-	BackupRoot       string
-	RetainDays       int
-	Now              time.Time
 	Confirm          func(plan claudeclean.Plan) error
 	SkipProcessCheck bool
 }
 
 type ClaudePlanResult struct {
-	Plan              claudeclean.Plan `json:"plan"`
-	Purged            []string         `json:"purged"`
-	Telemetry         map[string]bool  `json:"telemetry"`
-	SkipPromptHistory bool             `json:"skip_prompt_history"`
-	CleanupPeriodDays *int             `json:"cleanup_period_days"`
+	Plan                            claudeclean.Plan `json:"plan"`
+	Telemetry                       map[string]bool  `json:"telemetry"`
+	SkipPromptHistory               bool             `json:"skip_prompt_history"`
+	CleanupPeriodDays               *int             `json:"cleanup_period_days"`
+	DesktopSessionCleanupPeriodDays *int             `json:"desktop_session_cleanup_period_days"`
 }
 
 type ClaudeApplyResult struct {
-	Plan         claudeclean.Plan        `json:"plan"`
-	BatchDir     string                  `json:"batch_dir"`
-	ProcessCheck string                  `json:"process_check"`
-	Done         []port.ClaudeBackupItem `json:"done"`
-	Purged       []string                `json:"purged"`
-	RetainDays   int                     `json:"retain_days"`
+	Plan         claudeclean.Plan    `json:"plan"`
+	ProcessCheck string              `json:"process_check"`
+	Deleted      []claudeclean.Step  `json:"deleted"`
+	DeletedBytes int64               `json:"deleted_bytes"`
+	Failure      *ClaudeApplyFailure `json:"failure,omitempty"`
 }
 
-type ClaudeRestoreResult struct {
-	BatchDir string                  `json:"batch_dir"`
-	Restored []port.ClaudeBackupItem `json:"restored"`
-	Skipped  []port.ClaudeBackupItem `json:"skipped"`
+type ClaudeApplyFailure struct {
+	Step       claudeclean.Step   `json:"step"`
+	Unexecuted []claudeclean.Step `json:"unexecuted"`
 }
 
 func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudePlanResult, error) {
@@ -85,12 +72,13 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
+	cleanup, desktop := settingsCleanupDays(opts.ConfigDir)
 	return ClaudePlanResult{
-		Plan:              plan,
-		Purged:            []string{},
-		Telemetry:         telemetryState(),
-		SkipPromptHistory: os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
-		CleanupPeriodDays: settingsCleanupDays(opts.ConfigDir),
+		Plan:                            plan,
+		Telemetry:                       telemetryState(),
+		SkipPromptHistory:               os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
+		CleanupPeriodDays:               cleanup,
+		DesktopSessionCleanupPeriodDays: desktop,
 	}, nil
 }
 
@@ -106,13 +94,7 @@ func processCheck(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (p
 }
 
 func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudeApplyResult, error) {
-	result := ClaudeApplyResult{
-		Done:   []port.ClaudeBackupItem{},
-		Purged: []string{},
-	}
-	if opts.BackupRoot == "" {
-		return result, fmt.Errorf("claudeclean: backup root is required")
-	}
+	result := ClaudeApplyResult{Deleted: []claudeclean.Step{}}
 	check, err := processCheck(ctx, ports, opts)
 	if err != nil {
 		return result, err
@@ -129,192 +111,52 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 	if planned.Plan.Empty() {
 		return result, nil
 	}
-	if opts.SkipProcessCheck || planned.Plan.RequiresConfirm {
-		if opts.Confirm == nil {
-			return result, ErrConfirmRequired
-		}
-		if err := opts.Confirm(planned.Plan); err != nil {
-			return result, err
-		}
+	if opts.Confirm == nil {
+		return result, ErrConfirmRequired
 	}
-
-	result.Purged, err = ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now, true)
-	if err != nil {
+	if err := opts.Confirm(planned.Plan); err != nil {
 		return result, err
 	}
-	batch, err := ports.Backup.Create(opts.BackupRoot)
-	if err != nil {
-		return result, err
-	}
-	result.BatchDir = batch.Dir
-	result.RetainDays = retainDays(opts)
-	manifest := port.ClaudeBackupManifest{
-		CreatedAt:    batch.CreatedAt,
-		RetainDays:   result.RetainDays,
-		ProcessCheck: result.ProcessCheck,
-		Items:        []port.ClaudeBackupItem{},
-	}
-
 	for i, step := range planned.Plan.Steps {
-		item, err := applyStep(ctx, ports, batch.Dir, i, step)
-		if err != nil {
-			_ = ports.Backup.Save(batch.Dir, manifest)
-			return result, fmt.Errorf("claudeclean: step %d (%s): %w (completed %d of %d, backup: %s)",
-				i+1, step.Action, err, len(result.Done), len(planned.Plan.Steps), batch.Dir)
+		if err := applyStep(ctx, ports, step); err != nil {
+			result.Failure = &ClaudeApplyFailure{Step: step, Unexecuted: planned.Plan.Steps[i+1:]}
+			// Adapter errors can contain credential tool output or configuration contents.
+			reason := "operation failed"
+			if errors.Is(err, errCredentialFiles) {
+				reason = errCredentialFiles.Error()
+			}
+			return result, fmt.Errorf("step %d (%s): %s", i+1, step.Action, reason)
 		}
-		manifest.Items = append(manifest.Items, item)
-		result.Done = append(result.Done, item)
-		if err := ports.Backup.Save(batch.Dir, manifest); err != nil {
-			return result, fmt.Errorf("claudeclean: save manifest: %w (backup: %s)", err, batch.Dir)
-		}
+		result.Deleted = append(result.Deleted, step)
+		result.DeletedBytes += step.Bytes
 	}
 	return result, nil
 }
 
-func applyStep(ctx context.Context, ports ClaudePorts, batchDir string, index int, step claudeclean.Step) (port.ClaudeBackupItem, error) {
-	item := port.ClaudeBackupItem{
-		Action:   step.Action,
-		Path:     step.Path,
-		Resolved: step.Resolved,
-		Field:    step.Field,
-		Bytes:    step.Bytes,
-	}
+func applyStep(ctx context.Context, ports ClaudePorts, step claudeclean.Step) error {
 	switch step.Action {
-	case claudeclean.ActionMove:
-		dst := filepath.Join(batchDir, fmt.Sprintf("%04d-%s", index+1, filepath.Base(step.Resolved)))
-		same, err := ports.Mover.SameVolume(filepath.Dir(step.Resolved), batchDir)
-		if err != nil {
-			return item, err
+	case claudeclean.ActionDelete:
+		if ports.Remover == nil {
+			return fmt.Errorf("claudeclean: no file remover")
 		}
-		if !same {
-			free, err := ports.Mover.FreeBytes(batchDir)
-			if err != nil {
-				return item, err
-			}
-			if free < step.Bytes {
-				return item, fmt.Errorf("%w: need %d bytes, %d available", port.ErrNotEnoughSpace, step.Bytes, free)
-			}
-		}
-		if err := ports.Mover.Move(ctx, step.Resolved, dst); err != nil {
-			return item, err
-		}
-		item.Backup = dst
-		return item, nil
+		return ports.Remover.Delete(ctx, step)
 	case claudeclean.ActionRemoveJSONField:
-		dst := filepath.Join(batchDir, fmt.Sprintf("%04d-%s", index+1, filepath.Base(step.Resolved)))
-		if err := ports.JSON.Copy(step.Resolved, dst); err != nil {
-			return item, err
-		}
-		if err := ports.JSON.RemoveFields(step.Resolved, []string{step.Field}); err != nil {
-			return item, err
-		}
-		item.Backup = dst
-		return item, nil
+		return ports.JSON.RemoveFields(step.Resolved, []string{step.Field})
 	case claudeclean.ActionPruneJSONObject:
-		dst := filepath.Join(batchDir, fmt.Sprintf("%04d-%s", index+1, filepath.Base(step.Resolved)))
-		if err := ports.JSON.Copy(step.Resolved, dst); err != nil {
-			return item, err
-		}
-		if err := ports.JSON.PruneObject(step.Resolved, step.Field, step.Subfields); err != nil {
-			return item, err
-		}
-		item.Backup = dst
-		return item, nil
+		return ports.JSON.PruneObject(step.Resolved, step.Field, step.Subfields)
 	case claudeclean.ActionDeleteCredential:
 		if step.Kind == claudeclean.KindCredentialFile {
 			if ports.CredentialFiles == nil {
-				return item, fmt.Errorf("claudeclean: credential files are not supported on this platform")
+				return errCredentialFiles
 			}
-			if err := ports.CredentialFiles.Delete(step.Resolved); err != nil {
-				return item, err
-			}
-			return item, nil
+			return ports.CredentialFiles.Delete(step.Resolved)
 		}
 		if ports.Credentials == nil {
-			return item, fmt.Errorf("claudeclean: credentials are not supported on this platform")
+			return fmt.Errorf("claudeclean: credentials are not supported on this platform")
 		}
-		if err := ports.Credentials.Delete(ctx, step.Resolved); err != nil {
-			return item, err
-		}
-		return item, nil
+		return ports.Credentials.Delete(ctx, step.Resolved)
 	}
-	return item, fmt.Errorf("claudeclean: unknown action %s", step.Action)
-}
-
-func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now time.Time) (ClaudeRestoreResult, error) {
-	result := ClaudeRestoreResult{
-		BatchDir: batchDir,
-		Restored: []port.ClaudeBackupItem{},
-		Skipped:  []port.ClaudeBackupItem{},
-	}
-	manifest, err := ports.Backup.Load(batchDir)
-	if err != nil {
-		return result, fmt.Errorf("%w: %s: %v", ErrBackupMissing, batchDir, err)
-	}
-	days := manifest.RetainDays
-	if days < MinRetainDays {
-		days = DefaultRetainDays
-	}
-	if expiry := manifest.CreatedAt.AddDate(0, 0, days); now.After(expiry) {
-		return result, fmt.Errorf("%w: created %s, retention %d days (use purge-backup --apply to remove expired batches)",
-			ErrBackupExpired, manifest.CreatedAt.UTC().Format(time.RFC3339), days)
-	}
-	for i := len(manifest.Items) - 1; i >= 0; i-- {
-		item := manifest.Items[i]
-		switch item.Action {
-		case claudeclean.ActionMove:
-			if err := ports.Mover.Restore(ctx, item.Backup, item.Resolved); err != nil {
-				return result, err
-			}
-			result.Restored = append(result.Restored, item)
-		case claudeclean.ActionRemoveJSONField, claudeclean.ActionPruneJSONObject:
-			if err := ports.JSON.Restore(item.Backup, item.Resolved); err != nil {
-				return result, err
-			}
-			result.Restored = append(result.Restored, item)
-		case claudeclean.ActionDeleteCredential:
-			result.Skipped = append(result.Skipped, item)
-		}
-	}
-	return result, nil
-}
-
-func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now time.Time, apply bool) ([]string, error) {
-	batches, err := ports.Backup.List(root)
-	if err != nil {
-		return nil, err
-	}
-	expired := []string{}
-	for _, batch := range batches {
-		manifest, err := ports.Backup.Load(batch.Dir)
-		if err != nil {
-			continue
-		}
-		days := manifest.RetainDays
-		if days < MinRetainDays {
-			days = DefaultRetainDays
-		}
-		if now.Before(manifest.CreatedAt.AddDate(0, 0, days)) {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return expired, err
-		}
-		if apply {
-			if err := ports.Backup.Remove(batch.Dir); err != nil {
-				return expired, err
-			}
-		}
-		expired = append(expired, batch.Dir)
-	}
-	return expired, nil
-}
-
-func retainDays(opts ClaudeOptions) int {
-	if opts.RetainDays < MinRetainDays {
-		return DefaultRetainDays
-	}
-	return opts.RetainDays
+	return fmt.Errorf("claudeclean: unknown action %s", step.Action)
 }
 
 func telemetryState() map[string]bool {
@@ -325,19 +167,20 @@ func telemetryState() map[string]bool {
 	return out
 }
 
-func settingsCleanupDays(configDir string) *int {
+func settingsCleanupDays(configDir string) (*int, *int) {
 	if configDir == "" {
-		return nil
+		return nil, nil
 	}
 	raw, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var settings struct {
-		CleanupPeriodDays *int `json:"cleanupPeriodDays"`
+		CleanupPeriodDays               *int `json:"cleanupPeriodDays"`
+		DesktopSessionCleanupPeriodDays *int `json:"desktopSessionCleanupPeriodDays"`
 	}
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return nil
+		return nil, nil
 	}
-	return settings.CleanupPeriodDays
+	return settings.CleanupPeriodDays, settings.DesktopSessionCleanupPeriodDays
 }

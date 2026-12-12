@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/humaux/route-kit/data"
 	cladapter "github.com/humaux/route-kit/internal/adapter/claudeclean"
@@ -25,6 +27,15 @@ import (
 
 var errFlagConflict = errors.New("claudeclean: conflicting flags")
 
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
+
 type claudeFlags struct {
 	level      *string
 	dataSource fs.FS
@@ -32,15 +43,14 @@ type claudeFlags struct {
 	json       *bool
 	apply      *bool
 	yes        *bool
-	backupDir  *string
-	retainDays *int
-	batch      *string
+	oldBackup  *stringList
 	skipCheck  *bool
 	verbose    *bool
 }
 
 func newClaudeFlags(name string, args []string) claudeFlags {
 	fs2 := flag.NewFlagSet(name, flag.ExitOnError)
+	oldBackup := &stringList{}
 	f := claudeFlags{
 		level:      fs2.String("level", "all", "cleanup layer: low, medium, high or all"),
 		dataSource: data.ClaudeClean,
@@ -48,12 +58,11 @@ func newClaudeFlags(name string, args []string) claudeFlags {
 		json:       fs2.Bool("json", false, "print the result as JSON"),
 		apply:      fs2.Bool("apply", false, "execute the plan"),
 		yes:        fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)"),
-		backupDir:  fs2.String("backup-dir", "", "backup root (default: <user config dir>/route-kit/claude-clean)"),
-		retainDays: fs2.Int("retain-days", app.DefaultRetainDays, "days to keep a backup batch (minimum 1)"),
-		batch:      fs2.String("backup", "", "backup batch directory"),
+		oldBackup:  oldBackup,
 		skipCheck:  fs2.Bool("skip-process-check", false, "skip the process check when neither ps nor lsof can list processes (requires CONFIRM, cannot be combined with --yes)"),
 		verbose:    fs2.Bool("verbose", false, "print every step instead of the summary"),
 	}
+	fs2.Var(oldBackup, "old-backups", "extra directory that may hold route-kit backup batches from older versions (repeatable)")
 	fs2.Func("data", "override the bundled cleanup manifests with files from this directory", func(dir string) error {
 		if dir == "" {
 			return errors.New("directory must not be empty")
@@ -67,7 +76,7 @@ func newClaudeFlags(name string, args []string) claudeFlags {
 
 func runClaudeClean(args []string) {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: route-kit claude-clean <plan|apply|restore|purge-backup> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: route-kit claude-clean <plan|apply> [flags]")
 		os.Exit(2)
 	}
 	switch args[0] {
@@ -75,10 +84,9 @@ func runClaudeClean(args []string) {
 		runClaudePlan(args[1:])
 	case "apply":
 		runClaudeApply(args[1:])
-	case "restore":
-		runClaudeRestore(args[1:])
-	case "purge-backup":
-		runClaudePurge(args[1:])
+	case "restore", "purge-backup":
+		fmt.Fprintf(os.Stderr, "claude-clean: v2026.12.11.3 and later delete instead of keeping a backup, so %s was removed\n", args[0])
+		os.Exit(2)
 	default:
 		fmt.Fprintf(os.Stderr, "claude-clean: unknown subcommand %q\n", args[0])
 		os.Exit(2)
@@ -97,20 +105,20 @@ func runClaudePlan(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(f.dataSource, root)
+	ports, err := claudePorts(f.dataSource, root, oldBackupRoots(*f.oldBackup))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	result, err := app.ClaudePlan(ctx, ports, claudeOptions(f, level, root))
+	result, err := app.ClaudePlan(ctx, ports, claudeOptions(level, root))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(1)
 	}
 	if *f.json {
-		writeJSON(result)
+		writeJSON(os.Stdout, result)
 		return
 	}
 	printClaudePlan(result, *f.verbose)
@@ -132,12 +140,12 @@ func runClaudeApply(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(f.dataSource, root)
+	ports, err := claudePorts(f.dataSource, root, oldBackupRoots(*f.oldBackup))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
 	}
-	opts := claudeOptions(f, level, root)
+	opts := claudeOptions(level, root)
 	if *f.apply {
 		opts.SkipProcessCheck = *f.skipCheck
 		opts.Confirm = claudeConfirm(*f.yes, *f.skipCheck)
@@ -157,31 +165,38 @@ func runClaudeApply(args []string) {
 		}
 		if !result.Plan.Empty() {
 			fmt.Println()
-			fmt.Println("dry run: nothing was moved (pass --apply to execute)")
+			fmt.Println("dry run: nothing was deleted (pass --apply to execute)")
 		}
 		return
 	}
 
 	result, err := app.ClaudeApply(ctx, ports, opts)
+	if status := reportClaudeApply(os.Stdout, os.Stderr, *f.json, result, err); status != 0 {
+		os.Exit(status)
+	}
+}
+
+func reportClaudeApply(stdout, stderr io.Writer, jsonOutput bool, result app.ClaudeApplyResult, err error) int {
 	if err != nil {
-		for _, dir := range result.Purged {
-			fmt.Fprintf(os.Stderr, "purged expired backup: %s\n", dir)
-		}
-		if result.BatchDir != "" {
-			fmt.Fprintf(os.Stderr, "claude-clean apply: stopped after %d step(s); restore with:\n  route-kit claude-clean restore --backup %s\n",
-				len(result.Done), result.BatchDir)
-		}
-		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
+		_, _ = fmt.Fprintln(stderr, "claude-clean apply:", err)
 		if errors.Is(err, port.ErrProcessCheckUnavailable) {
-			fmt.Fprintln(os.Stderr, "quit Claude Code and Claude Desktop first, then rerun with --skip-process-check from a terminal")
+			_, _ = fmt.Fprintln(stderr, "quit Claude Code and Claude Desktop first, then rerun with --skip-process-check from a terminal")
 		}
-		os.Exit(1)
+		if failure := result.Failure; failure != nil {
+			if jsonOutput {
+				writeJSON(stdout, result)
+			} else {
+				printClaudeApplyFailure(stderr, result, failure)
+			}
+		}
+		return 1
 	}
-	if *f.json {
-		writeJSON(result)
+	if jsonOutput {
+		writeJSON(stdout, result)
 	} else {
-		printClaudeApply(result)
+		printClaudeApply(stdout, result)
 	}
+	return 0
 }
 
 func validateClaudeFlags(f claudeFlags) error {
@@ -191,104 +206,7 @@ func validateClaudeFlags(f claudeFlags) error {
 	return nil
 }
 
-func runClaudeRestore(args []string) {
-	f := newClaudeFlags("claude-clean restore", args)
-	root, err := claudeRoot(*f.configDir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
-		os.Exit(2)
-	}
-	ports, err := claudePorts(f.dataSource, root)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
-		os.Exit(2)
-	}
-	dir := *f.batch
-	if dir == "" {
-		dir, err = latestBatch(ports, *f.backupDir)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
-			os.Exit(2)
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
-	defer cancel()
-	result, err := app.ClaudeRestore(ctx, ports, dir, time.Now())
-	if err != nil {
-		if len(result.Restored) > 0 {
-			fmt.Fprintf(os.Stderr, "claude-clean restore: restored %d item(s) before the error; the batch is still at %s\n",
-				len(result.Restored), result.BatchDir)
-		}
-		fmt.Fprintln(os.Stderr, "claude-clean restore:", err)
-		os.Exit(1)
-	}
-	if *f.json {
-		writeJSON(result)
-		return
-	}
-	fmt.Printf("claude-clean: restored %d item(s) from %s\n", len(result.Restored), result.BatchDir)
-	for _, item := range result.Skipped {
-		fmt.Printf("  not restorable: %s (sign in again)\n", item.Path)
-	}
-}
-
-func runClaudePurge(args []string) {
-	f := newClaudeFlags("claude-clean purge-backup", args)
-	configRoot, err := claudeRoot(*f.configDir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
-		os.Exit(2)
-	}
-	ports, err := claudePorts(f.dataSource, configRoot)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
-		os.Exit(2)
-	}
-	root := claudeBackupRoot(*f.backupDir)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-
-	var removed []string
-	if *f.batch != "" {
-		if !*f.apply {
-			fmt.Printf("dry run: would delete %s (pass --apply to delete)\n", *f.batch)
-			return
-		}
-		if err := ports.Backup.Remove(*f.batch); err != nil {
-			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
-			os.Exit(1)
-		}
-		removed = []string{*f.batch}
-	} else {
-		var err error
-		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now(), *f.apply)
-		if err != nil {
-			if *f.apply {
-				for _, dir := range removed {
-					fmt.Fprintf(os.Stderr, "claude-clean: removed %s\n", dir)
-				}
-			}
-			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
-			os.Exit(1)
-		}
-		if !*f.apply && len(removed) > 0 {
-			fmt.Printf("dry run: would delete %d expired batch(es) under %s (pass --apply to delete)\n", len(removed), root)
-			for _, dir := range removed {
-				fmt.Printf("  %s\n", dir)
-			}
-			return
-		}
-	}
-	if len(removed) == 0 {
-		fmt.Println("claude-clean: no expired backup batches")
-		return
-	}
-	for _, dir := range removed {
-		fmt.Printf("claude-clean: removed %s\n", dir)
-	}
-}
-
-func claudePorts(source fs.FS, root claudeclean.ConfigRoot) (app.ClaudePorts, error) {
+func claudePorts(source fs.FS, root claudeclean.ConfigRoot, oldBackups []string) (app.ClaudePorts, error) {
 	data, err := cladapter.LoadData(source)
 	if err != nil {
 		return app.ClaudePorts{}, err
@@ -306,19 +224,19 @@ func claudePorts(source fs.FS, root claudeclean.ConfigRoot) (app.ClaudePorts, er
 	}
 	return app.ClaudePorts{
 		Inventory: &cladapter.Scanner{
-			Home:        home,
-			ConfigDir:   root.Path,
-			RootSource:  root.Source,
-			GOOS:        runtime.GOOS,
-			Data:        data,
-			Credentials: credentials,
+			Home:              home,
+			ConfigDir:         root.Path,
+			RootSource:        root.Source,
+			GOOS:              runtime.GOOS,
+			Data:              data,
+			Credentials:       credentials,
+			LegacyBackupRoots: oldBackups,
 		},
-		Mover:           cladapter.Mover{},
+		Remover:         cladapter.Remover{},
 		JSON:            cladapter.JSONEditor{},
 		Credentials:     credentials,
 		CredentialFiles: cladapter.CredentialFileStore{},
 		Processes:       processes,
-		Backup:          cladapter.BackupStore{},
 	}, nil
 }
 
@@ -359,81 +277,68 @@ func absoluteDir(path string) (string, error) {
 	return abs, nil
 }
 
-func claudeOptions(f claudeFlags, level claudeclean.Level, root claudeclean.ConfigRoot) app.ClaudeOptions {
+func claudeOptions(level claudeclean.Level, root claudeclean.ConfigRoot) app.ClaudeOptions {
 	return app.ClaudeOptions{
-		Level:      level,
-		ConfigDir:  root.Path,
-		BackupRoot: claudeBackupRoot(*f.backupDir),
-		RetainDays: *f.retainDays,
-		Now:        time.Now(),
+		Level:     level,
+		ConfigDir: root.Path,
 	}
 }
 
-func claudeBackupRoot(flagValue string) string {
-	if flagValue != "" {
-		return flagValue
+func oldBackupRoots(extra []string) []string {
+	var roots []string
+	if home, err := os.UserHomeDir(); err == nil {
+		roots = append(roots, filepath.Join(home, "route-kit-backups"))
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return filepath.Join(os.TempDir(), "route-kit", "claude-clean")
+	if dir, err := os.UserConfigDir(); err == nil {
+		roots = append(roots, filepath.Join(dir, "route-kit", "claude-clean"))
 	}
-	return filepath.Join(dir, "route-kit", "claude-clean")
+	return append(roots, extra...)
 }
 
 func claudeConfirm(yes, skip bool) func(claudeclean.Plan) error {
 	return func(plan claudeclean.Plan) error {
+		return confirmClaude(plan, os.Stdin, os.Stderr, isClaudeTerminal(os.Stdin), yes, skip)
+	}
+}
+
+func confirmClaude(plan claudeclean.Plan, stdin io.Reader, stderr io.Writer, terminal, yes, skip bool) error {
+	if !terminal {
 		if yes && !skip {
 			return nil
 		}
-		info, err := os.Stdin.Stat()
-		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-			if skip {
-				return fmt.Errorf("%w: stdin is not a terminal, but --skip-process-check always needs CONFIRM typed in a terminal", app.ErrConfirmRequired)
-			}
-			return fmt.Errorf("%w: stdin is not a terminal, pass --yes to run non-interactively", app.ErrConfirmRequired)
-		}
 		if skip {
-			fmt.Println("process check: skipped. Claude Code or Claude Desktop may still be running; quit both before continuing.")
+			return fmt.Errorf("%w: stdin is not a terminal, but --skip-process-check always needs CONFIRM typed in a terminal", app.ErrConfirmRequired)
 		}
-		if plan.RequiresConfirm {
-			fmt.Printf("this removes %d high-layer item(s), including identity fields and login state.\n", countHigh(plan))
-		}
-		fmt.Print("type CONFIRM to continue: ")
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-		if err != nil {
-			return err
-		}
-		if strings.TrimRight(line, "\r\n") != "CONFIRM" {
-			return fmt.Errorf("%w: input did not match CONFIRM", app.ErrConfirmRequired)
-		}
-		return nil
+		return fmt.Errorf("%w: stdin is not a terminal, pass --yes to run non-interactively", app.ErrConfirmRequired)
 	}
-}
-
-func countHigh(plan claudeclean.Plan) int {
-	n := 0
-	for _, step := range plan.Steps {
-		if step.Confirm {
-			n++
+	var preview strings.Builder
+	if len(plan.Steps) > 0 {
+		printClaudeSummary(&preview, plan)
+		fmt.Fprintln(&preview, "steps:")
+		for _, step := range plan.Steps {
+			fmt.Fprintf(&preview, "  %s (%s)\n", claudeStepLine(step), stepNote(step))
 		}
 	}
-	return n
-}
-
-func latestBatch(ports app.ClaudePorts, root string) (string, error) {
-	batches, err := ports.Backup.List(claudeBackupRoot(root))
+	printPendingBrowsers(&preview, plan.Guided)
+	if skip {
+		fmt.Fprintln(&preview, "process check: skipped. Claude Code or Claude Desktop may still be running; quit both before continuing.")
+	}
+	fmt.Fprint(&preview, "type CONFIRM to continue: ")
+	if _, err := io.WriteString(stderr, preview.String()); err != nil {
+		return fmt.Errorf("%w: could not display the confirmation prompt", app.ErrConfirmRequired)
+	}
+	line, err := bufio.NewReader(stdin).ReadString('\n')
 	if err != nil {
-		return "", err
+		return fmt.Errorf("%w: could not read a complete confirmation line", app.ErrConfirmRequired)
 	}
-	if len(batches) == 0 {
-		return "", fmt.Errorf("%w: no backup batch under %s", app.ErrBackupMissing, claudeBackupRoot(root))
+	if strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") != "CONFIRM" {
+		return fmt.Errorf("%w: input did not match CONFIRM", app.ErrConfirmRequired)
 	}
-	sort.Slice(batches, func(i, j int) bool { return batches[i].CreatedAt.Before(batches[j].CreatedAt) })
-	return batches[len(batches)-1].Dir, nil
+	return nil
 }
 
-func writeJSON(v any) {
-	enc := json.NewEncoder(os.Stdout)
+func writeJSON(w io.Writer, v any) {
+	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(v)
 }
@@ -442,10 +347,20 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
 	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
-	if len(plan.Steps) == 0 {
+	if plan.Empty() {
 		fmt.Println("nothing to clean in this layer")
-	} else {
-		printClaudeSummary(plan)
+	} else if len(plan.Steps) > 0 {
+		printClaudeSummary(os.Stdout, plan)
+	}
+	if n := countLegacyBackups(plan); n > 0 {
+		fmt.Printf("old route-kit backup batches deleted with this run: %d, %s\n", n, humanBytes(plan.LegacyBytes))
+		if verbose {
+			for _, step := range plan.Steps {
+				if step.LegacyBackup {
+					fmt.Printf("  %s\n", stepTarget(step))
+				}
+			}
+		}
 	}
 	for _, report := range plan.JSONReports {
 		if report.Field != "" {
@@ -466,7 +381,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 			fmt.Printf("  %s: %d profile(s) under %s\n", b.Browser, len(b.Profiles), b.DataPath)
 		}
 		for _, g := range plan.Guided {
-			printGuided(g)
+			printGuided(os.Stdout, g)
 		}
 		if len(plan.Guided) == 0 {
 			fmt.Println("  no profile found, so there is nothing to clear by hand")
@@ -492,7 +407,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	if verbose && len(plan.Steps) > 0 {
 		fmt.Println("steps:")
 		for _, step := range plan.Steps {
-			fmt.Printf("  %-6s %-18s %10s  %s (%s)\n", step.Level, step.Action, humanBytes(step.Bytes), stepTarget(step), stepNote(step))
+			fmt.Printf("  %s (%s)\n", claudeStepLine(step), stepNote(step))
 		}
 	} else if len(plan.Steps) > 0 {
 		fmt.Println("run with --verbose to list every step")
@@ -510,6 +425,16 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	fmt.Printf("telemetry variables set: %s\n", strings.Join(set, ", "))
 	fmt.Printf("telemetry variables unset: %s (claude-clean does not change them, use posture for the network side)\n", strings.Join(unset, ", "))
 	printPromptHistoryHint(result)
+}
+
+func countLegacyBackups(plan claudeclean.Plan) int {
+	n := 0
+	for _, step := range plan.Steps {
+		if step.LegacyBackup {
+			n++
+		}
+	}
+	return n
 }
 
 func rootSourceLabel(source claudeclean.RootSource) string {
@@ -532,13 +457,21 @@ func printPromptHistoryHint(result app.ClaudePlanResult) {
 	}
 	if result.CleanupPeriodDays != nil {
 		fmt.Printf("cleanupPeriodDays: %d (the client deletes transcripts older than this)\n", *result.CleanupPeriodDays)
-		return
+	} else {
+		fmt.Println("cleanupPeriodDays: not set in settings.json, so the client default applies")
 	}
-	fmt.Println("cleanupPeriodDays: not set in settings.json, so the client default applies")
+	if result.DesktopSessionCleanupPeriodDays != nil {
+		fmt.Printf("desktopSessionCleanupPeriodDays: %d (Claude Desktop and Cowork delete session records older than this)\n", *result.DesktopSessionCleanupPeriodDays)
+	} else {
+		fmt.Println("desktopSessionCleanupPeriodDays: not set in settings.json, so Desktop and Cowork keep their session records until you delete them")
+	}
 }
 
-func printClaudeSummary(plan claudeclean.Plan) {
-	fmt.Printf("summary: %d item(s), %s\n", len(plan.Steps), humanBytes(plan.TotalBytes))
+func printClaudeSummary(w io.Writer, plan claudeclean.Plan) {
+	if plan.Irreversible {
+		_, _ = fmt.Fprintln(w, "this deletion cannot be undone")
+	}
+	_, _ = fmt.Fprintf(w, "summary: %d item(s), %s\n", len(plan.Steps), humanBytes(plan.TotalBytes))
 	counts := make(map[claudeclean.Level]int, 3)
 	sizes := make(map[claudeclean.Level]int64, 3)
 	for _, step := range plan.Steps {
@@ -550,19 +483,41 @@ func printClaudeSummary(plan claudeclean.Plan) {
 		if n == 0 {
 			continue
 		}
-		fmt.Printf("  %-6s %3d item(s)  %10s\n", level, n, humanBytes(sizes[level]))
+		_, _ = fmt.Fprintf(w, "  %-6s %3d item(s)  %10s\n", level, n, humanBytes(sizes[level]))
 	}
-	fmt.Printf("  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
+	_, _ = fmt.Fprintf(w, "  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
 }
 
-func printGuided(g claudeclean.GuidedStep) {
-	fmt.Printf("  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
+func printPendingBrowsers(w io.Writer, guided []claudeclean.GuidedStep) {
+	if len(guided) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "still to do by hand (the program did not touch any browser):")
+	for _, g := range guided {
+		printGuided(w, g)
+	}
+	_, _ = fmt.Fprintln(w, "  remove the Claude in Chrome extension if it is installed")
+}
+
+func printGuided(w io.Writer, g claudeclean.GuidedStep) {
+	_, _ = fmt.Fprintf(w, "  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
 	if g.SettingsURL != "" {
-		fmt.Printf("    address: %s\n", g.SettingsURL)
+		_, _ = fmt.Fprintf(w, "    address: %s\n", g.SettingsURL)
 	}
 	if g.MenuPath != "" {
-		fmt.Printf("    menu: %s\n", g.MenuPath)
+		_, _ = fmt.Fprintf(w, "    menu: %s\n", g.MenuPath)
 	}
+}
+
+func claudeStepLine(step claudeclean.Step) string {
+	target := stepTarget(step)
+	if len(step.Subfields) > 0 {
+		target += " (keep subkeys: " + strings.Join(step.Subfields, ", ") + ")"
+	}
+	if strings.IndexFunc(target, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		target = fmt.Sprintf("%q", target)
+	}
+	return fmt.Sprintf("%-6s %-18s %10s  %s", step.Level, step.Action, humanBytes(step.Bytes), target)
 }
 
 func stepTarget(step claudeclean.Step) string {
@@ -572,55 +527,51 @@ func stepTarget(step claudeclean.Step) string {
 	return step.Path
 }
 
-func itemTarget(item port.ClaudeBackupItem) string {
-	if item.Field != "" {
-		return item.Path + " → " + item.Field
-	}
-	return item.Path
-}
-
 func stepNote(step claudeclean.Step) string {
-	note := "restorable"
-	if !step.Restorable {
-		note = "not restorable, sign in again"
+	switch step.Kind {
+	case claudeclean.KindCredential, claudeclean.KindCredentialFile:
+		return "cannot be restored, sign in again after deletion"
+	case claudeclean.KindJSONKeep, claudeclean.KindBrowserProfile:
+		return "not removable"
+	case claudeclean.KindDir, claudeclean.KindFile, claudeclean.KindFileGlob, claudeclean.KindJSONField, claudeclean.KindJSONSubfield:
+		return "cannot be restored"
 	}
-	if step.Confirm {
-		note += ", needs CONFIRM"
-	}
-	return note
+	return "cannot be restored"
 }
 
-func printClaudeApply(result app.ClaudeApplyResult) {
-	for _, dir := range result.Purged {
-		fmt.Printf("purged expired backup: %s\n", dir)
-	}
+func printClaudeApply(w io.Writer, result app.ClaudeApplyResult) {
 	if result.ProcessCheck != "" {
-		fmt.Printf("process check: %s\n", result.ProcessCheck)
+		_, _ = fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
 	}
-	if result.BatchDir == "" {
-		fmt.Println("claude-clean: nothing to clean in this layer")
-	} else {
-		fmt.Printf("claude-clean: moved %d item(s) into %s\n", len(result.Done), result.BatchDir)
-		for _, item := range result.Done {
-			if item.Backup == "" {
-				fmt.Printf("  %s deleted, not backed up (sign in again)\n", itemTarget(item))
-				continue
-			}
-			fmt.Printf("  %s -> %s\n", itemTarget(item), item.Backup)
+	if len(result.Deleted) > 0 {
+		_, _ = fmt.Fprintf(w, "claude-clean: deleted %d item(s), %s\n", len(result.Deleted), humanBytes(result.DeletedBytes))
+		for _, step := range result.Deleted {
+			_, _ = fmt.Fprintf(w, "  %s\n", stepTarget(step))
 		}
-		fmt.Printf("backups expire after %d days and are removed on the next cleanup or explicit purge\n", result.RetainDays)
+		_, _ = fmt.Fprintln(w, "those items are gone; there is no restore")
+	} else if len(result.Plan.Guided) == 0 {
+		_, _ = fmt.Fprintln(w, "claude-clean: nothing to clean in this layer")
 	}
-	if len(result.Plan.Guided) > 0 {
-		fmt.Println("still to do by hand (the program did not touch any browser):")
-		for _, g := range result.Plan.Guided {
-			printGuided(g)
+	printPendingBrowsers(w, result.Plan.Guided)
+	for _, step := range result.Deleted {
+		if step.Kind == claudeclean.KindCredential || step.Kind == claudeclean.KindCredentialFile {
+			_, _ = fmt.Fprintf(w, "  %s was deleted; sign in again\n", stepTarget(step))
 		}
 	}
-	for _, step := range result.Plan.Steps {
-		if !step.Restorable {
-			fmt.Printf("  %s was deleted and cannot be restored: sign in again\n", stepTarget(step))
-		}
+}
+
+func printClaudeApplyFailure(w io.Writer, result app.ClaudeApplyResult, failure *app.ClaudeApplyFailure) {
+	_, _ = fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
+	_, _ = fmt.Fprintf(w, "completed (%d item(s), cannot be restored):\n", len(result.Deleted))
+	for _, step := range result.Deleted {
+		_, _ = fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
 	}
+	_, _ = fmt.Fprintf(w, "failed (the step may have made partial changes):\n  %s\n", claudeStepLine(failure.Step))
+	_, _ = fmt.Fprintf(w, "unexecuted (%d item(s)):\n", len(failure.Unexecuted))
+	for _, step := range failure.Unexecuted {
+		_, _ = fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
+	}
+	printPendingBrowsers(w, result.Plan.Guided)
 }
 
 func humanBytes(n int64) string {

@@ -3,7 +3,6 @@ package port
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
 	"github.com/humaux/route-kit/internal/domain/posture"
@@ -163,7 +162,6 @@ type LocationReader interface {
 }
 
 var (
-	ErrNotEnoughSpace          = errors.New("claudeclean: not enough free space for a cross-volume move")
 	ErrProcessCheckUnavailable = errors.New("claudeclean: neither ps nor lsof can list processes")
 )
 
@@ -171,16 +169,11 @@ type ClaudeInventory interface {
 	Scan(ctx context.Context) (claudeclean.Inventory, error)
 }
 
-type ClaudeMover interface {
-	SameVolume(a, b string) (bool, error)
-	FreeBytes(path string) (int64, error)
-	Move(ctx context.Context, src, dst string) error
-	Restore(ctx context.Context, src, dst string) error
+type ClaudeRemover interface {
+	Delete(ctx context.Context, step claudeclean.Step) error
 }
 
 type ClaudeJSONEditor interface {
-	Copy(path, dst string) error
-	Restore(src, dst string) error
 	RemoveFields(path string, fields []string) error
 	PruneObject(path, field string, keep []string) error
 }
@@ -205,34 +198,4 @@ type ProcessChecker interface {
 
 type ClaudeConfigDirSetter interface {
 	SetClaudeConfigDir(dir string)
-}
-
-type ClaudeBackupBatch struct {
-	Dir       string
-	CreatedAt time.Time
-	Bytes     int64
-}
-
-type ClaudeBackupItem struct {
-	Action   claudeclean.Action `json:"action"`
-	Path     string             `json:"path"`
-	Resolved string             `json:"resolved"`
-	Backup   string             `json:"backup"`
-	Field    string             `json:"field,omitempty"`
-	Bytes    int64              `json:"bytes"`
-}
-
-type ClaudeBackupManifest struct {
-	CreatedAt    time.Time          `json:"created_at"`
-	RetainDays   int                `json:"retain_days"`
-	ProcessCheck string             `json:"process_check"`
-	Items        []ClaudeBackupItem `json:"items"`
-}
-
-type ClaudeBackupStore interface {
-	Create(root string) (ClaudeBackupBatch, error)
-	List(root string) ([]ClaudeBackupBatch, error)
-	Load(dir string) (ClaudeBackupManifest, error)
-	Save(dir string, manifest ClaudeBackupManifest) error
-	Remove(dir string) error
 }

@@ -115,6 +115,9 @@ if (!Array.isArray(paths) || paths.length === 0) {
     if (typeof entry.path !== "string" || entry.path === "") {
       report("data/claude-paths.json", i, "missing path");
     }
+    if (entry.root !== undefined && entry.root !== "" && entry.root !== "home") {
+      report("data/claude-paths.json", i, "root must be empty or \"home\", got " + entry.root);
+    }
     if (typeof entry.reason !== "string" || entry.reason === "") {
       report("data/claude-paths.json", i, "missing reason");
     }

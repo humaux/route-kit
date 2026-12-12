@@ -17,6 +17,7 @@ type PathEntry struct {
 	Layer          string   `json:"layer"`
 	Kind           string   `json:"kind"`
 	Path           string   `json:"path"`
+	Root           string   `json:"root"`
 	Field          string   `json:"field"`
 	KeepSubfields  []string `json:"keep_subfields"`
 	KnownSubfields []string `json:"known_subfields"`
