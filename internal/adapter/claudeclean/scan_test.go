@@ -747,30 +747,56 @@ func TestScanExpandsTheScratchToken(t *testing.T) {
 }
 
 func TestScratchPaths(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("CLAUDE_CODE_TMPDIR", "")
-	t.Setenv("TMPDIR", base)
+	// Compare paths only. No test may create or remove the system scratch directory.
+	override, tmpdir, temp, tmp := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	leaf := "claude-" + strconv.Itoa(currentUID())
-	for platform, name := range map[string]string{"darwin": leaf, "linux": leaf, "windows": "claude"} {
-		scanner := Scanner{GOOS: platform}
-		if got, want := scanner.scratchDir(), filepath.Join(base, name); got != want {
-			t.Errorf("%s TMPDIR: got %q, want %q", platform, got, want)
-		}
-	}
-	t.Setenv("TMPDIR", "")
-	if runtime.GOOS == "windows" {
-		t.Setenv("TEMP", base)
-	}
-	defaults := map[string]string{
-		"darwin":  filepath.Join("/private/tmp", leaf),
-		"linux":   filepath.Join("/tmp", leaf),
-		"windows": filepath.Join(os.TempDir(), "claude"),
-	}
-	for platform, want := range defaults {
+	check := func(platform, want string) {
+		t.Helper()
 		scanner := Scanner{GOOS: platform}
 		if got := scanner.scratchDir(); got != want {
-			t.Errorf("%s default: got %q, want %q", platform, got, want)
+			t.Errorf("%s scratch: got %q, want %q", platform, got, want)
 		}
+	}
+	t.Setenv("CLAUDE_CODE_TMPDIR", override)
+	t.Setenv("TMPDIR", tmpdir)
+	t.Setenv("TEMP", temp)
+	t.Setenv("TMP", tmp)
+	check("darwin", filepath.Join(override, leaf))
+	check("linux", filepath.Join(override, leaf))
+	check("windows", filepath.Join(override, "claude"))
+
+	t.Setenv("CLAUDE_CODE_TMPDIR", "")
+	check("darwin", filepath.Join("/private/tmp", leaf))
+	check("linux", filepath.Join(tmpdir, leaf))
+	check("windows", filepath.Join(temp, "claude"))
+
+	t.Setenv("TMPDIR", "")
+	check("darwin", filepath.Join("/private/tmp", leaf))
+	check("linux", filepath.Join("/tmp", leaf))
+	check("windows", filepath.Join(temp, "claude"))
+	t.Setenv("TEMP", "")
+	check("windows", filepath.Join(tmp, "claude"))
+	t.Setenv("TMP", "")
+	check("windows", "")
+}
+
+func TestScanSkipsRelativeScratchRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+	t.Setenv("CLAUDE_CODE_TMPDIR", "unrelated")
+	leaf := "claude-" + strconv.Itoa(currentUID())
+	if runtime.GOOS == "windows" {
+		leaf = "claude"
+	}
+	dir := filepath.Join(home, "unrelated", leaf)
+	writeFile(t, filepath.Join(dir, "keep"), 4)
+	ensureScratchFixtureOwner(t, dir)
+	scanner := Scanner{Home: home, GOOS: runtime.GOOS, Data: Data{
+		Paths: []PathEntry{{Platform: "all", Layer: "medium", Kind: "dir", Path: "{scratch}"}},
+	}}
+	inv, err := scanner.Scan(t.Context())
+	if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) == 0 {
+		t.Fatalf("relative scratch root should be skipped with a warning: %+v, %v", inv, err)
 	}
 }
 
