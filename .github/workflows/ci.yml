@@ -53,6 +53,20 @@ jobs:
       - name: End-to-end claude-clean on a throwaway home
         shell: bash
         run: bash scripts/test-claude-clean-e2e.sh
+      - name: Package the isolated R9 Windows candidate for device verification
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/r9-win-20261212'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=r9-ci-${GITHUB_SHA}" -o route-kit-r9.exe ./cmd/route-kit
+          sha256sum route-kit-r9.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/r9-win-20261212'
+        with:
+          name: r9-win-amd64
+          path: route-kit-r9.exe
+          if-no-files-found: error
+          retention-days: 1
 
   cross-build:
     runs-on: ubuntu-latest
