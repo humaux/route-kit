@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
@@ -46,6 +47,8 @@ func PosturePlan(ctx context.Context, ports PosturePorts) (posture.Plan, port.Sy
 }
 
 func PostureApply(ctx context.Context, backupPath string, force bool, ports PosturePorts) (posture.Plan, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	plan, state, err := PosturePlan(ctx, ports)
 	if err != nil {
 		return posture.Plan{}, err

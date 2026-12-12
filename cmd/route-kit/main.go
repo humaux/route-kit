@@ -435,9 +435,9 @@ func runPostureApply(args []string) {
 		System: system.New(),
 		Backup: fs.New(),
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	if !*doApply {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
 		plan, _, err := app.PosturePlan(ctx, ports)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "posture apply:", err)
@@ -457,7 +457,7 @@ func runPostureApply(args []string) {
 		in: os.Stdin, out: os.Stderr, terminal: isTerminal(os.Stdin), yes: *yes,
 		backup: resolvedBackup, force: *force,
 	}
-	plan, err := app.PostureApply(ctx, resolvedBackup, *force, ports)
+	plan, err := app.PostureApply(context.Background(), resolvedBackup, *force, ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "posture apply:", err)
 		os.Exit(1)

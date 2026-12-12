@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/humaux/route-kit/internal/adapter/fs"
 	"github.com/humaux/route-kit/internal/domain/posture"
@@ -107,6 +109,21 @@ func TestPostureApplyReportsThroughFailure(t *testing.T) {
 	if !errors.Is(err, stepErr) || len(plan.Steps) != 3 || len(sys.applied) != 2 || !slices.Equal(sys.applied, ui.steps) || len(ui.outcomes) != 2 || ui.outcomes[0] != nil || !errors.Is(ui.outcomes[1], stepErr) || bak.saved["fixture"] != sys.state {
 		t.Fatalf("expected one success and one failed step: err=%v attempted=%v logged=%v outcomes=%v", err, sys.applied, ui.steps, ui.outcomes)
 	}
+}
+
+func TestPostureApplyConfirmationDoesNotSpendExecutionTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+		bak := &fakeBackup{}
+		ports := PosturePorts{
+			GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+			System: sys, Backup: bak,
+			Progress: &fakeProgress{onConfirm: func() { time.Sleep(31 * time.Second) }},
+		}
+		if _, err := PostureApply(t.Context(), "fixture", false, ports); err != nil || len(sys.applied) != 1 || bak.saved["fixture"] != sys.state {
+			t.Fatalf("confirmation consumed the execution timeout: err=%v saved=%v applied=%v", err, bak.saved, sys.applied)
+		}
+	})
 }
 
 func TestPostureApplyStopsIfPlanChangesOrLogFails(t *testing.T) {
