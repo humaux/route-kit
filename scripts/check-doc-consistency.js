@@ -70,27 +70,35 @@ for (const command of ["build", "verify", "doctor"]) {
     }
     expected.set(flag, value);
   }
-  const allowed = new Map(expected);
   if (command === "doctor") {
+    const usageFile = "cmd/route-kit/main.go";
+    const usageLines = read(usageFile).split("\n");
+    const usageIndex = usageLines.findIndex((line) => line.includes('"  doctor '));
     for (const [name, value] of Object.entries({
       mihomo: "<url>", secret: "<token>", proxy: "<url>", stun: "<hosts>", "dns-host": "<host>", raw: null, json: null
-    })) allowed.set("--" + name, value);
+    })) {
+      const flag = "--" + name;
+      expected.set(flag, value);
+      const option = "[" + flag + (value === null ? "" : " " + value) + "]";
+      if (usageIndex < 0 || !usageLines[usageIndex].includes(option)) {
+        report(usageFile, usageIndex + 1, "doctor usage requires " + option);
+      }
+    }
   }
   for (let i = 2; i < example.length; i++) {
     const flag = example[i];
-    if (!allowed.has(flag)) {
+    if (!expected.has(flag)) {
       report("README.md", index + 1, command + " has an unexpected or repeated argument: " + flag);
       continue;
     }
-    const value = allowed.get(flag);
+    const value = expected.get(flag);
     if (value !== null && example[++i] !== value) {
       report("README.md", index + 1, command + " example requires " + flag + " " + value);
     }
-    allowed.delete(flag);
     expected.delete(flag);
   }
   for (const [flag, value] of expected) {
-    report("README.md", index + 1, command + " example requires " + flag + " " + value + " from CI " + ciCommand);
+    report("README.md", index + 1, command + " example requires " + flag + (value === null ? "" : " " + value));
   }
 }
 const countChecks = [
