@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -308,6 +309,7 @@ func TestPostureRestoreRejectsInvalidBackup(t *testing.T) {
 		`{"timezone":"UTC","auto_timezone":false,"location_services":null,"location_known":false}`,
 		`{"timezone":"UTC","auto_timezone":false,"location_services":false,"location_known":null}`,
 		`{"timezone":"UTC","auto_timezone":"false","location_services":false,"location_known":false}`,
+		`{"timezone":"UTC","auto_timezone":false,"location_services":true,"location_known":false}`,
 	} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -317,5 +319,50 @@ func TestPostureRestoreRejectsInvalidBackup(t *testing.T) {
 		if err == nil || sys.restored != nil {
 			t.Errorf("backup %q: err=%v restored=%+v", data, err, sys.restored)
 		}
+	}
+}
+
+func TestPostureApplyStopsWhenBackupDirectoryCannotBeSynced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix directory permissions")
+	}
+	for _, name := range []string{"create", "replace"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "backup.json")
+			force := name == "replace"
+			if force {
+				if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Allow file creation and rename, but deny opening the directory for sync.
+			if err := os.Chmod(dir, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(dir, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			if _, err := os.ReadDir(dir); err == nil {
+				t.Skip("runner can bypass directory permissions")
+			} else if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+			backup := fs.New()
+			ports := PosturePorts{
+				GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+				System: sys, Backup: backup, Progress: &fakeProgress{},
+			}
+			_, err := PostureApply(t.Context(), path, force, ports)
+			if !errors.Is(err, os.ErrPermission) || len(sys.applied) != 0 {
+				t.Errorf("directory sync failure: err=%v applied=%v", err, sys.applied)
+			}
+			if got, err := backup.LoadBackup(path); err != nil || got != sys.state {
+				t.Errorf("published backup: got %+v, %v, want %+v", got, err, sys.state)
+			}
+		})
 	}
 }

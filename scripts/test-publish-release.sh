@@ -9,7 +9,7 @@ unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 export PATH="${tmp}/bin:${PATH}"
 mkdir -p "${tmp}/bin" "${tmp}/fixed"
 for asset in private.txt webrtc-guard.list ai-block.txt ai.txt ai-ip.list reject.txt proxy.txt direct.txt cn-ip.list; do
-  printf 'fixture %s\n' "${asset}" > "${tmp}/fixed/surge-${asset}"
+  cp "dist/surge/${asset}" "${tmp}/fixed/surge-${asset}"
 done
 # CI's native job supplies the compiled sets and verified ./mihomo.
 for file in dist/mihomo/*.mrs dist/mihomo/webrtc-guard.list; do
@@ -248,6 +248,30 @@ case "${last_summary}" in
   *) fail "the job summary does not name the published tag: ${last_summary}" ;;
 esac
 echo "ok: a clean publish creates the tag on the first attempt and reports it"
+
+mkdir -p "${tmp}/layout/surge"
+cp dist/surge/* "${tmp}/layout/surge/"
+for entry in route-kit-shadowrocket.conf route-kit-surge.sgmodule; do
+  sed 's/__TAG__/v2026.12.11/g' "${here}/${entry}.tmpl" > "${tmp}/${entry}"
+done
+check_layout() {
+  node "${here}/test-single-file-configs.js" "${tmp}/route-kit-shadowrocket.conf" "${tmp}/route-kit-surge.sgmodule" "${tmp}/layout"
+}
+check_layout
+: > "${tmp}/layout/surge-ai.txt"
+if check_layout; then fail "nonempty nested asset masked an empty release asset"; fi
+rm "${tmp}/layout/surge-ai.txt"
+mkdir "${tmp}/layout/surge-ai.txt"
+if check_layout; then fail "accepted a directory as a release asset"; fi
+rmdir "${tmp}/layout/surge-ai.txt"
+: > "${tmp}/layout/surge/ai.txt"
+if check_layout; then fail "accepted an empty build asset"; fi
+
+: > "${tmp}/fixed/surge-ai.txt"
+run ok "v2026.12.12.2"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "empty Surge asset reached upload or wrote a receipt"
+grep -Fq 'surge-ai.txt' "${case_dir}/run.log" || fail "empty Surge asset was not identified"
+cp dist/surge/ai.txt "${tmp}/fixed/surge-ai.txt"
 
 run conflict-once "v2026.12.11"
 [ "${last_status}" -eq 0 ] || fail "a retired tag did not recover: $(cat "${tmp}/conflict-once-v2026.12.11/run.log")"
