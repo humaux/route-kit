@@ -468,12 +468,12 @@ func printPromptHistoryHint(result app.ClaudePlanResult) {
 	}
 	if result.CleanupPeriodDays != nil {
 		fmt.Printf("cleanupPeriodDays: %d (the client deletes transcripts older than this)\n", *result.CleanupPeriodDays)
-	} else if !result.SettingsUnavailable {
+	} else if !result.CleanupPeriodUnknown {
 		fmt.Println("cleanupPeriodDays: not set in settings.json, so the client default applies")
 	}
 	if result.DesktopSessionCleanupPeriodDays != nil {
 		fmt.Printf("desktopSessionCleanupPeriodDays: %d (Claude Desktop and Cowork delete session records older than this)\n", *result.DesktopSessionCleanupPeriodDays)
-	} else if !result.SettingsUnavailable {
+	} else if !result.DesktopSessionCleanupPeriodUnknown {
 		fmt.Println("desktopSessionCleanupPeriodDays: not set in settings.json, so Desktop and Cowork keep their session records until you delete them")
 	}
 }
