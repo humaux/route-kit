@@ -143,7 +143,7 @@ The script injects all 9 `rk-` rule-providers, creates a `route-kit` select grou
 
 **Slow first connection.** Check the matched rule and exit in the connection log. Switching proxy nodes cannot speed up a `DIRECT` connection. If a script URL times out, keep the working script. If the client can download through the active proxy, try the same URL with a working subscription connected.
 
-1. Note both current selections. At startup an existing `url-test` group can use its first node while checks run. Open a new connection to the same site at startup and again after the checks finish. Reusing an open connection can hide a change of exit.
+1. Note the selections in `route-kit` and `route-kit-ai`. Test groups can have different members and probe URLs. At startup an existing `url-test` group can use its first node while checks run. Open a new connection to the same site at startup and again after the checks finish. Reusing an open connection can hide a change of exit.
 2. In `route-kit`, try another existing test group or pin a node that works well for your sites. Compare the first request again after restarting the profile. Check that the client kept your selection.
 3. If AI traffic gets slower, test a separate node in `route-kit-ai` against each AI service you use. The same node may improve one service and slow another. Select `route-kit` there to follow the main group again, or restore both original selections.
 
@@ -275,6 +275,8 @@ route-kit has no override layer. Put your own rules in your client config **befo
 
 Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go build` or `go test` locally; see [AGENTS.md](AGENTS.md).
 
+The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Compare timings within the same runner and site. A desktop result cannot predict phone latency.
+
 ## 简介（中文）
 
 route-kit 提供四样东西：
@@ -348,11 +350,17 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 在线版给 `rk-direct` 提供了 13 个启动时可用的精确域名。Windows 版 FlClash 0.9.5 内核显示仅 13 条时，完整列表仍未加载。其他内核可能忽略这份初始列表。[Windows 实测范围](docs/adr/0002-client-distribution.md#4-客户端实测表)
 
+### 怎样看 CI 的客户端测试结果
+
+- `native` 用回环接收端验证三个内核的实际出口。`android-clients` 在模拟器上启动 FlClash 和 v2rayNG，并核对 v2rayNG 导入和导出的 10 条规则及顺序。模拟器未启用 VPN。
+- 主线和手动触发的 CI 分别检查已发布的下载链接和本次构建的规则。`subscription-wiring` 通过 Mihomo 访问公开站点，记录命中策略、请求耗时与浏览器首访和复访。`connects=0` 表示成功请求复用了连接。受限和失败请求不计入速度对比。
+- 比较同一台机器、同一网站的结果。手机与电脑可以共用规则，首次连接、页面绘制和应用流畅度仍要分设备测量。
+
 ### 代理网页首次打开慢
 
 先看连接详情里的命中规则和出口。切换代理节点不会加快 `DIRECT` 请求。如果是脚本链接超时，先保留可用的脚本。客户端支持通过当前代理下载时，可先连上能用的订阅，再刷新原链接。
 
-1. 记下两个组的原选择。订阅的自动测速组（`url-test`）在启动时可能先用第一个节点。刚启动和测速结束后，分别向同一网站新建连接比较。复用旧连接可能看不出出口变化。
+1. 记下 `route-kit` 和 `route-kit-ai` 的原选择。不同测速组的成员和测速网址可能不同。订阅的自动测速组（`url-test`）在启动时可能先用第一个节点。刚启动和测速结束后，分别向同一网站新建连接比较。复用旧连接可能看不出出口变化。
 2. 在 `route-kit` 中试另一个已有的测速组，或直接选访问常用网站较快的节点。重新启动配置，确认客户端保留了选择，再比较第一次请求。
 3. 如果 AI 访问变慢，在 `route-kit-ai` 里单独试一个节点，逐个测试常用的 AI 服务。同一节点可能让一个服务变快、另一个变慢。要恢复跟随主组，在这里选 `route-kit`。要撤销全部调整，把两个组都改回原选择。
 
