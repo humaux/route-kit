@@ -164,6 +164,9 @@ func runClaudeApply(args []string) {
 
 	result, err := app.ClaudeApply(ctx, ports, opts)
 	if err != nil {
+		for _, dir := range result.Purged {
+			fmt.Fprintf(os.Stderr, "purged expired backup: %s\n", dir)
+		}
 		if result.BatchDir != "" {
 			fmt.Fprintf(os.Stderr, "claude-clean apply: stopped after %d step(s); restore with:\n  route-kit claude-clean restore --backup %s\n",
 				len(result.Done), result.BatchDir)
@@ -258,8 +261,13 @@ func runClaudePurge(args []string) {
 		removed = []string{*f.batch}
 	} else {
 		var err error
-		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now())
+		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now(), *f.apply)
 		if err != nil {
+			if *f.apply {
+				for _, dir := range removed {
+					fmt.Fprintf(os.Stderr, "claude-clean: removed %s\n", dir)
+				}
+			}
 			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
 			os.Exit(1)
 		}
@@ -434,9 +442,6 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	plan := result.Plan
 	fmt.Printf("claude-clean plan (level: %s)\n", plan.Level)
 	fmt.Printf("config dir: %s (%s)\n", plan.Root.Path, rootSourceLabel(plan.Root.Source))
-	for _, dir := range result.Purged {
-		fmt.Printf("purged expired backup: %s\n", dir)
-	}
 	if len(plan.Steps) == 0 {
 		fmt.Println("nothing to clean in this layer")
 	} else {
@@ -586,6 +591,9 @@ func stepNote(step claudeclean.Step) string {
 }
 
 func printClaudeApply(result app.ClaudeApplyResult) {
+	for _, dir := range result.Purged {
+		fmt.Printf("purged expired backup: %s\n", dir)
+	}
 	if result.ProcessCheck != "" {
 		fmt.Printf("process check: %s\n", result.ProcessCheck)
 	}
@@ -600,7 +608,7 @@ func printClaudeApply(result app.ClaudeApplyResult) {
 			}
 			fmt.Printf("  %s -> %s\n", itemTarget(item), item.Backup)
 		}
-		fmt.Printf("backups are deleted after %d days; restore works until then\n", result.RetainDays)
+		fmt.Printf("backups expire after %d days and are removed on the next cleanup or explicit purge\n", result.RetainDays)
 	}
 	if len(result.Plan.Guided) > 0 {
 		fmt.Println("still to do by hand (the program did not touch any browser):")

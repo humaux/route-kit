@@ -342,7 +342,7 @@ func TestClaudePurgeRemovesOnlyExpired(t *testing.T) {
 		manifest: port.ClaudeBackupManifest{CreatedAt: now.AddDate(0, 0, -8), RetainDays: 7},
 	}
 	ports := ClaudePorts{Backup: backup}
-	removed, err := ClaudePurgeBackup(context.Background(), ports, "/b", now)
+	removed, err := ClaudePurgeBackup(context.Background(), ports, "/b", now, true)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestClaudePurgeRemovesOnlyExpired(t *testing.T) {
 	}
 }
 
-func TestClaudePlanPurgesBeforePlanning(t *testing.T) {
+func TestClaudePlanPreservesExpiredBackups(t *testing.T) {
 	now := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 	backup := &fakeClaudeBackup{
 		batches:  []port.ClaudeBackupBatch{{Dir: "/b/old"}},
@@ -365,11 +365,37 @@ func TestClaudePlanPurgesBeforePlanning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if !reflect.DeepEqual(result.Purged, []string{"/b/old"}) {
-		t.Fatalf("purged = %v", result.Purged)
+	if len(backup.removed) != 0 || !reflect.DeepEqual(result.Purged, []string{}) {
+		t.Fatalf("plan removed %v, reported %v", backup.removed, result.Purged)
 	}
 	if !result.Plan.Empty() {
 		t.Fatalf("empty inventory must yield an empty plan")
+	}
+}
+
+func TestClaudeApplyPurgesOnlyAfterConfirmation(t *testing.T) {
+	now := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	backup := &fakeClaudeBackup{
+		batches:  []port.ClaudeBackupBatch{{Dir: "/b/old"}},
+		manifest: port.ClaudeBackupManifest{CreatedAt: now.AddDate(0, 0, -8), RetainDays: 7},
+	}
+	ports := ClaudePorts{
+		Inventory: fakeClaudeInventory{inv: inventory(claudeclean.Entry{
+			Path: "~/.claude.json", Resolved: "/h/.claude.json", Level: claudeclean.LevelHigh, Kind: claudeclean.KindJSONField, Field: "userID",
+		})},
+		Processes: fakeClaudeProcesses{},
+		JSON:      &fakeClaudeJSON{},
+		Backup:    backup,
+	}
+	opts := ClaudeOptions{BackupRoot: "/b", Level: claudeclean.LevelHigh, Now: now}
+	opts.Confirm = func(claudeclean.Plan) error { return context.Canceled }
+	if _, err := ClaudeApply(context.Background(), ports, opts); !errors.Is(err, context.Canceled) || len(backup.removed) != 0 {
+		t.Fatalf("cancelled apply: err = %v, removed = %v", err, backup.removed)
+	}
+	opts.Confirm = func(claudeclean.Plan) error { return nil }
+	result, err := ClaudeApply(context.Background(), ports, opts)
+	if err != nil || !reflect.DeepEqual(result.Purged, []string{"/b/old"}) || !reflect.DeepEqual(backup.removed, result.Purged) {
+		t.Fatalf("confirmed apply: err = %v, removed = %v, reported = %v", err, backup.removed, result.Purged)
 	}
 }
 
