@@ -18,8 +18,8 @@ cat > "${tmp}/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 == api ]]; then
-  if [[ $2 == repos/fixture/route-kit/git/ref/tags/* ]]; then
-    [[ $3 == --jq && $4 == '.object.sha' && $# == 4 ]]
+  if [[ $2 == repos/fixture/route-kit/commits/tags/* ]]; then
+    [[ $3 == --jq && $4 == '.sha' && $# == 4 ]]
     if [[ ${FAKE_GH_MODE} == wrong-target ]]; then echo wrong-commit; else echo "${FAKE_SHA}"; fi
     exit 0
   fi
@@ -212,6 +212,7 @@ echo "ok: a failed tag lookup stops before creating a release"
 
 run wrong-target "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "wrong target SHA retried or wrote a receipt"
+grep -Fq 'published tag v2026.12.11 points to wrong-commit' "${case_dir}/run.log" || fail "missing mismatched SHA readback"
 echo "ok: a mismatched tag readback stops without a second create call"
 
 echo "publish-release retry tests passed"

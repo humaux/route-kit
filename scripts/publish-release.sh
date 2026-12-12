@@ -67,21 +67,21 @@ package_assets() (
 candidate="${tag}"
 for ((attempt=1; attempt<=attempts; attempt++)); do
   echo "attempt ${attempt}/${attempts}: creating release ${candidate}"
+  assets="${work}/assets"
+  package_assets "${candidate}" "${assets}"
+  sed "s/__TAG__/${candidate}/g" "${template}" > "${work}/notes"
+  if grep -qE '__TAG__|<tag>' "${work}/notes"; then
+    echo "::error::notes template still contains an unreplaced tag placeholder"
+    exit 1
+  fi
+
   # --target only applies when GitHub creates the tag. Skip existing refs, including bare tags.
   refs="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${candidate}" --jq '.[].ref')"
   if ! grep -Fxq "refs/tags/${candidate}" <<< "${refs}"; then
-    assets="${work}/assets"
-    package_assets "${candidate}" "${assets}"
-    sed "s/__TAG__/${candidate}/g" "${template}" > "${work}/notes"
-    if grep -qE '__TAG__|<tag>' "${work}/notes"; then
-      echo "::error::notes template still contains an unreplaced tag placeholder"
-      exit 1
-    fi
-
     if gh release create "${candidate}" "${assets}/"* --target "${target}" \
       --title "route-kit ${candidate}" --notes-file "${work}/notes" > "${work}/log" 2>&1; then
       cat "${work}/log"
-      published_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${candidate}" --jq '.object.sha')"
+      published_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/tags/${candidate}" --jq '.sha')"
       if [[ ${published_sha} != "${target}" ]]; then
         echo "::error::published tag ${candidate} points to ${published_sha}, expected ${target}; inspect before retrying"
         exit 1
@@ -103,7 +103,6 @@ for ((attempt=1; attempt<=attempts; attempt++)); do
       echo "::error::gh release create failed for ${candidate}: ${status}; not retrying"
       exit "${status}"
     fi
-    rm -r "${assets}"
   fi
 
   if (( attempt == attempts )); then
@@ -111,5 +110,6 @@ for ((attempt=1; attempt<=attempts; attempt++)); do
     exit 1
   fi
   echo "tag ${candidate} is taken or retired; retrying with the next suffix"
+  rm -r "${assets}"
   candidate="$(next_tag "${candidate}")"
 done
