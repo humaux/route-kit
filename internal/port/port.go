@@ -115,6 +115,11 @@ type SystemAdapter interface {
 	Restore(ctx context.Context, state SystemState) error
 }
 
+type PostureProgress interface {
+	Confirm(plan posture.Plan) error
+	ReportStep(step posture.Step, outcome error) error
+}
+
 type BackupStore interface {
 	// SaveBackup must fail with fs.ErrExist on collision unless force is set.
 	SaveBackup(path string, state SystemState, force bool) error

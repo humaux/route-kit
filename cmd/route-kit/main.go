@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -62,6 +64,20 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 	fmt.Fprintln(os.Stderr, "  claude-clean <plan|apply> [--level low|medium|high|all] [--data <dir>] [--apply] [--yes] [--old-backups <dir>] [--json] [--verbose]")
+}
+
+func confirmChanges(in io.Reader, out io.Writer, preview string) error {
+	if _, err := io.WriteString(out, preview+"type CONFIRM to continue: "); err != nil {
+		return errors.New("could not display the confirmation prompt")
+	}
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil {
+		return errors.New("could not read a complete confirmation line")
+	}
+	if strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") != "CONFIRM" {
+		return errors.New("input did not match CONFIRM")
+	}
+	return nil
 }
 
 func mustParse(fs2 *flag.FlagSet, args []string) {
@@ -397,7 +413,12 @@ func runPostureApply(args []string) {
 	backupPath := fs2.String("backup", "", "path to save pre-change backup (default: <user config dir>/route-kit/posture-backup.json)")
 	doApply := fs2.Bool("apply", false, "execute the plan (without --apply only prints the plan)")
 	force := fs2.Bool("force", false, "overwrite an existing backup file")
+	yes := fs2.Bool("yes", false, "confirm system changes with --apply when stdin is not a terminal")
 	mustParse(fs2, args)
+	if fs2.NArg() != 0 || (*yes && !*doApply) {
+		fmt.Fprintln(os.Stderr, "posture apply: expected flags only, --yes requires --apply")
+		os.Exit(2)
+	}
 	resolvedBackup, err := resolveBackupPath(*backupPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "posture apply:", err)
@@ -414,9 +435,9 @@ func runPostureApply(args []string) {
 		System: system.New(),
 		Backup: fs.New(),
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	if !*doApply {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
 		plan, _, err := app.PosturePlan(ctx, ports)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "posture apply:", err)
@@ -432,7 +453,11 @@ func runPostureApply(args []string) {
 		}
 		return
 	}
-	plan, err := app.PostureApply(ctx, resolvedBackup, *force, ports)
+	ports.Progress = postureProgress{
+		in: os.Stdin, out: os.Stderr, terminal: isTerminal(os.Stdin), yes: *yes,
+		backup: resolvedBackup, force: *force,
+	}
+	plan, err := app.PostureApply(context.Background(), resolvedBackup, *force, ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "posture apply:", err)
 		os.Exit(1)
