@@ -157,6 +157,12 @@ rule-providers:
     interval: 86400
 ```
 
+### FlClash on Windows — slow first page after launch or an update
+
+Open the connection details for the slow page. If a domestic host such as `www.toutiao.com` uses `MATCH` and the `route-kit` proxy, check the rule-provider downloads. Refresh failed sets and try a new connection after all nine have loaded. An empty `rk-reject` can also send requests that should be blocked to the default proxy.
+
+The updated script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this initial list. [Windows test details](docs/adr/0002-client-distribution.md#4-客户端实测表)
+
 ### FlClash: downloads get slow when domestic and overseas traffic run together
 
 Domestic direct traffic and proxied traffic share one uplink. Overseas nodes have high latency, so when bandwidth is tight the proxied side usually degrades first. In TUN mode, direct traffic also passes through FlClash, so the phone's CPU can become the bottleneck.
@@ -275,6 +281,12 @@ route-kit 提供四样东西：
 - Claude Code 或 Claude Desktop 正在运行时会拒绝执行。`ps` 和 `lsof` 都不能用时程序报错并说明原因，这时才允许加 `--skip-process-check`，而且必须在终端输入 `CONFIRM`。
 
 浏览器检测目前只有 macOS 的 profile 目录；数据文件里还没有 Linux 和 Windows 的浏览器路径，所以这两个平台上 `plan` 不列浏览器。
+
+### FlClash 在 Windows 启动或更新后打开国内网页慢
+
+在连接详情里查看卡顿请求命中的规则和出口。如果 `www.toutiao.com` 等国内域名命中 `MATCH`、走了 `route-kit` 代理，请先检查规则集的下载状态。刷新加载失败的集合，等 9 个集合加载完成后再新建连接复查。`rk-reject` 为空时，本应拦截的请求也可能走默认代理。
+
+新版脚本给 `rk-direct` 提供了 13 个启动时可用的精确域名。Windows 版 FlClash 0.9.5 内核显示仅 13 条时，完整列表仍未加载。其他内核可能忽略这份初始列表。[Windows 实测范围](docs/adr/0002-client-distribution.md#4-客户端实测表)
 
 ### FlClash：国内外同时下载会变慢
 
