@@ -77,10 +77,6 @@ type ClaudeRestoreResult struct {
 }
 
 func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudePlanResult, error) {
-	purged, err := purgeExpired(ctx, ports, opts)
-	if err != nil {
-		return ClaudePlanResult{}, err
-	}
 	inv, err := ports.Inventory.Scan(ctx)
 	if err != nil {
 		return ClaudePlanResult{}, err
@@ -89,12 +85,9 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
-	if purged == nil {
-		purged = []string{}
-	}
 	return ClaudePlanResult{
 		Plan:              plan,
-		Purged:            purged,
+		Purged:            []string{},
 		Telemetry:         telemetryState(),
 		SkipPromptHistory: os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
 		CleanupPeriodDays: settingsCleanupDays(opts.ConfigDir),
@@ -133,7 +126,6 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 		return result, err
 	}
 	result.Plan = planned.Plan
-	result.Purged = planned.Purged
 	if planned.Plan.Empty() {
 		return result, nil
 	}
@@ -146,6 +138,10 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 		}
 	}
 
+	result.Purged, err = ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now, true)
+	if err != nil {
+		return result, err
+	}
 	batch, err := ports.Backup.Create(opts.BackupRoot)
 	if err != nil {
 		return result, err
@@ -260,7 +256,7 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 		days = DefaultRetainDays
 	}
 	if expiry := manifest.CreatedAt.AddDate(0, 0, days); now.After(expiry) {
-		return result, fmt.Errorf("%w: created %s, retention %d days (run purge-backup to remove it)",
+		return result, fmt.Errorf("%w: created %s, retention %d days (use purge-backup --apply to remove expired batches)",
 			ErrBackupExpired, manifest.CreatedAt.UTC().Format(time.RFC3339), days)
 	}
 	for i := len(manifest.Items) - 1; i >= 0; i-- {
@@ -283,12 +279,12 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 	return result, nil
 }
 
-func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now time.Time) ([]string, error) {
+func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now time.Time, apply bool) ([]string, error) {
 	batches, err := ports.Backup.List(root)
 	if err != nil {
 		return nil, err
 	}
-	var removed []string
+	expired := []string{}
 	for _, batch := range batches {
 		manifest, err := ports.Backup.Load(batch.Dir)
 		if err != nil {
@@ -302,21 +298,16 @@ func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now 
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return removed, err
+			return expired, err
 		}
-		if err := ports.Backup.Remove(batch.Dir); err != nil {
-			return removed, err
+		if apply {
+			if err := ports.Backup.Remove(batch.Dir); err != nil {
+				return expired, err
+			}
 		}
-		removed = append(removed, batch.Dir)
+		expired = append(expired, batch.Dir)
 	}
-	return removed, nil
-}
-
-func purgeExpired(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) ([]string, error) {
-	if opts.BackupRoot == "" {
-		return nil, nil
-	}
-	return ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now)
+	return expired, nil
 }
 
 func retainDays(opts ClaudeOptions) int {

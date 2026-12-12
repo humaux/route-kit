@@ -231,7 +231,33 @@ snapshot "$fake_home" "$tmp/baseline.txt"
 files_total=$(wc -l < "$tmp/baseline.txt" | tr -d ' ')
 echo "created a throwaway home with $files_total file(s)"
 
-"$rk" claude-clean plan --level all --backup-dir "$(native "$backup_root")" --json > "$tmp/plan.json"
+mkdir "$tmp/standalone"
+cp "$rk" "$tmp/standalone/"
+(
+  cd "$tmp/standalone"
+  plan=("./route-kit$suffix" claude-clean plan --backup-dir "$(native "$backup_root")" --json)
+  "${plan[@]}" > "$tmp/plan.json"
+
+  mkdir data
+  printf '{' > data/claude-paths.json
+  "${plan[@]}" > "$tmp/plan-with-cwd-data.json"
+  cmp "$tmp/plan.json" "$tmp/plan-with-cwd-data.json" || fail "default plan changed with invalid data in the working directory"
+  expect_fail "parse .*claude-paths.json" "malformed explicit data" "${plan[@]}" --data data
+  expect_fail "claude-paths.json" "missing explicit data directory" "${plan[@]}" --data missing
+  expect_fail "data" "empty explicit data directory argument" "${plan[@]}" --data=
+
+  node -e 'const paths = require(process.argv[1]); console.log(JSON.stringify(paths.filter(p => p.path === "~/.claude/cache")))' \
+    "$(native "$repo_root/data/claude-paths.json")" > data/claude-paths.json
+  cp "$repo_root/data/claude-protected.json" data/
+  expect_fail "claude-browser-domains.json" "incomplete explicit data directory" "${plan[@]}" --data data
+  cp "$repo_root/data/claude-browser-domains.json" data/
+  "${plan[@]}" --level low --data data > "$tmp/plan-override.json"
+  [ "$(json_field "$tmp/plan-override.json" plan.steps.length)" = 1 ] || fail "expected one step from the explicit data"
+  [ "$(json_field "$tmp/plan-override.json" plan.steps.0.path)" = "~/.claude/cache" ] || fail "explicit data did not select the fixture path"
+  printf '[]\n' > data/claude-protected.json
+  expect_fail "claude-protected.json has no entries" "empty explicit protection list" "${plan[@]}" --data data
+)
+ok "standalone plan uses bundled data and honors explicit overrides"
 
 node - "$(native "$tmp/plan.json")" "$goos" <<'JS'
 const fs = require("fs");
@@ -534,17 +560,25 @@ newest=$(ls -1 "$backup_root" | LC_ALL=C sort | tail -1)
 node -e 'const fs = require("fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.created_at = new Date(Date.now() - 8 * 86400000).toISOString(); fs.writeFileSync(p, JSON.stringify(m));' "$(native "$backup_root/$newest/manifest.json")"
 expect_fail "retention" "restore refuses an expired batch" "$rk" claude-clean restore --backup "$(native "$backup_root/$newest")"
 
+snapshot "$backup_root" "$tmp/batches-before.txt"
 "$rk" claude-clean plan --level low --backup-dir "$(native "$backup_root")" --json > "$tmp/plan-aged.json"
-node - "$(native "$tmp/plan-aged.json")" <<'JS'
-const fs = require("fs");
-const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-function fail(m) { console.error("::error::" + m); process.exit(1); }
-function ok(m) { console.log("ok: " + m); }
-if (!Array.isArray(res.purged) || res.purged.length !== 1) fail("plan purged " + (res.purged || []).length + " batch(es), want 1");
-ok("any claude-clean run deletes the expired batch first");
-JS
-[ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after plan"
-ok "the expired batch is gone from disk"
+[ "$(json_field "$tmp/plan-aged.json" purged.length)" = 0 ] || fail "plan reported a deletion"
+"$rk" claude-clean apply --level low --backup-dir "$(native "$backup_root")" > "$tmp/preview.txt"
+"$rk" claude-clean purge-backup --backup "$(native "$backup_root/$newest")" > "$tmp/preview-one.txt"
+"$rk" claude-clean purge-backup --backup-dir "$(native "$backup_root")" > "$tmp/preview-all.txt"
+grep -q 'would delete 1 expired batch' "$tmp/preview-all.txt" || fail "expected one expired batch in preview"
+grep -Fq "$newest" "$tmp/preview-all.txt" || fail "preview omitted the expired batch"
+snapshot "$backup_root" "$tmp/batches-after.txt"
+diff -u "$tmp/batches-before.txt" "$tmp/batches-after.txt" || fail "preview changed backup files"
+ok "plan and all dry runs preserved expired and current backups"
+
+"$rk" claude-clean purge-backup --apply --backup-dir "$(native "$backup_root")" > "$tmp/purged.txt"
+grep -Fq "$newest" "$tmp/purged.txt" || fail "purge did not report the expired batch"
+[ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after explicit purge"
+grep -Fv "$newest/" "$tmp/batches-before.txt" > "$tmp/batches-kept.txt"
+snapshot "$backup_root" "$tmp/batches-purged.txt"
+diff -u "$tmp/batches-kept.txt" "$tmp/batches-purged.txt" || fail "purge changed a current backup"
+ok "explicit purge removed only the expired batch"
 
 alt_dir="$tmp/alt-config"
 mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/state"
