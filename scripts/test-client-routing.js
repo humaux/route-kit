@@ -105,8 +105,24 @@ function singBox(port, ports) {
   };
 }
 
+function xray(port, ports) {
+  const raw = JSON.parse(fs.readFileSync("dist/route-kit-v2rayn-routing.json", "utf8"));
+  assert.deepEqual(raw.map(rule => rule.remarks.split(" ")[1]), [...sets, "final"]);
+  // v2rayN sends both AI and ordinary proxy traffic to the same outbound.
+  const outbounds = ["proxy", "direct"].map(tag => ({
+    protocol: "http", tag, settings: { servers: [{ address: loop, port: ports[roles.indexOf(tag)] }] }
+  }));
+  outbounds.push({ protocol: "blackhole", tag: "block" });
+  return {
+    log: { loglevel: "info" }, outbounds,
+    inbounds: [{ tag: "in", protocol: "http", listen: loop, port }],
+    routing: { domainStrategy: "AsIs", rules: raw.map(({ remarks, ...rule }) => ({ type: "field", ...rule })) }
+  };
+}
+
 async function run(core, dir, ports) {
   const mh = core === "mihomo";
+  const xr = core === "xray";
   const temp = net.createServer();
   const port = await listen(temp);
   let controller;
@@ -117,8 +133,10 @@ async function run(core, dir, ports) {
   }
   await new Promise(done => temp.close(done));
   const file = path.join(dir, core + ".json");
-  fs.writeFileSync(file, JSON.stringify(mh ? mihomo(dir, port, ports, controller) : singBox(port, ports)));
-  const child = spawn(path.resolve(core), mh ? ["-d", dir, "-f", file] : ["run", "-c", file], { cwd: dir });
+  const cfg = mh ? mihomo(dir, port, ports, controller) : xr ? xray(port, ports) : singBox(port, ports);
+  fs.writeFileSync(file, JSON.stringify(cfg));
+  const env = xr ? { ...process.env, XRAY_LOCATION_ASSET: path.resolve("dist") } : process.env;
+  const child = spawn(path.resolve(core), mh ? ["-d", dir, "-f", file] : ["run", "-c", file], { cwd: dir, env });
   let log = "";
   for (const stream of [child.stdout, child.stderr]) {
     stream.on("data", chunk => log += chunk.toString().replace(/\x1b\[[0-9;]*m/g, ""));
@@ -134,7 +152,7 @@ async function run(core, dir, ports) {
     }
   };
   try {
-    await waitFor(() => log.includes(":" + port), 15000, core + " startup timed out");
+    await waitFor(() => log.includes(":" + port) || (xr && /Xray [\d.]+ started/.test(log)), 15000, core + " startup timed out");
     if (mh) {
       // The mixed listener can start before file providers are populated.
       const base = "http://" + controller;
@@ -153,16 +171,21 @@ async function run(core, dir, ports) {
     for (const [index, sample] of samples.entries()) {
       const id = index + 1;
       const label = core + " sample " + id;
-      const expected = ["ai", "ai-ip"].includes(sample.set) ? "ai" : sample.action.toLowerCase();
+      const expected = !xr && ["ai", "ai-ip"].includes(sample.set) ? "ai" : sample.action.toLowerCase();
       log = "";
       hits.length = 0;
       const result = await probe(port, sample, id);
       if (mh) {
         const match = sample.set ? "RuleSet(rk-" + sample.set + ")" : "Match";
         await waitFor(() => log.includes(" match " + match + " using "), 1000, label + " first match missing");
+      } else if (xr) {
+        const tag = expected === "reject" ? "block" : expected;
+        const observed = () => log.match(/\[in (?:->|>>|=>) (proxy|block|direct)\]/)?.[1];
+        await waitFor(observed, 1000, label + " outbound tag missing");
+        assert.equal(observed(), tag, label + " expected Xray tag " + tag);
       }
       if (expected === "reject") {
-        await waitFor(() => mh ? log.includes("using REJECT") : /=> reject\b|\brejected\b/.test(log), 1000, label + " missing reject");
+        if (!xr) await waitFor(() => mh ? log.includes("using REJECT") : /=> reject\b|\brejected\b/.test(log), 1000, label + " missing reject");
         assert.ok(!hits.length && /^(ECONNRESET|http-[45]\d\d)$/.test(result), label + " expected reject, observed " + hits.length + " connections");
       } else {
         assert.ok(hits.length === 1 && result === hits[0] + ":" + id, label + " missing unique receipt");
@@ -187,6 +210,7 @@ async function main() {
     const ports = await Promise.all(servers.map(listen));
     await run("mihomo", dir, ports);
     await run("sing-box", dir, ports);
+    await run("xray", dir, ports);
   } finally {
     for (const server of servers) server.close();
     fs.rmSync(dir, { recursive: true, force: true });
