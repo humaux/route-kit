@@ -487,6 +487,19 @@ cp "$repo_root/data/claude-paths.json" "$protected_data/"
 
 "$rk" claude-clean apply > "$tmp/preview.txt"
 grep -q "dry run: nothing was deleted" "$tmp/preview.txt" || fail "apply preview did not report dry-run mode"
+for layer in low medium high all; do
+  "$rk" claude-clean plan --level "$layer" --json --verbose > "$tmp/plan-$layer.json"
+  "$rk" claude-clean apply --level "$layer" --json --verbose > "$tmp/preview-$layer.json"
+  cmp "$tmp/plan-$layer.json" "$tmp/preview-$layer.json" || fail "$layer JSON preview differs from plan"
+  [ "$(json_field "$tmp/preview-$layer.json" plan.level)" = "$layer" ] || fail "wrong JSON preview layer"
+done
+for flag in --apply --yes --skip-process-check; do
+  expect_fail "${flag#--}" "plan with $flag" "$rk" claude-clean plan "$flag"
+done
+for removed in restore purge-backup; do
+  expect_fail "removed" "historical $removed" "$rk" claude-clean "$removed"
+  if grep -Fq 'v2026.12.11.3' "$tmp/expect.log"; then fail "migration message assumes a release tag"; fi
+done
 assert_no_changes "plan and apply preview"
 
 node - "$(native "$tmp/plan.json")" "$goos" "$(native "$scratch_dir")" "$(native "$tmp/scratch")" <<'JS'
@@ -598,6 +611,12 @@ ok("plan lists all three layers, the unrecognized entry, the legacy batch and th
 JS
 
 if [ "$goos" = "darwin" ]; then
+  for layer in low medium; do
+    "$rk" claude-clean plan --level "$layer" > "$tmp/plan-$layer.txt"
+    if grep -Eq "no profile found|sign out at claude.ai" "$tmp/plan-$layer.txt"; then
+      fail "$layer misreported browser guidance"
+    fi
+  done
   "$rk" claude-clean plan --level high > "$tmp/plan.txt"
   grep -q "address: chrome://settings/content/all" "$tmp/plan.txt" || fail "the text plan does not print the Chrome settings address"
   grep -q "menu: Safari > Settings" "$tmp/plan.txt" || fail "the text plan does not print the Safari menu path"
@@ -783,6 +802,16 @@ if [ "$goos" = "darwin" ]; then
   "$rk" claude-clean plan --level high --json > "$tmp/guided-plan.json"
   [ "$(json_field "$tmp/guided-plan.json" plan.steps.length)" = 0 ] || fail "expected no further automatic steps"
   [ "$(json_field "$tmp/guided-plan.json" plan.guided.length)" -gt 0 ] || fail "missing browser guidance"
+  "$rk" claude-clean plan --level high > "$tmp/guided-plan.txt"
+  grep -q "sign out at claude.ai" "$tmp/guided-plan.txt" || fail "plan hid pending browser steps"
+  if grep -q "nothing to clean" "$tmp/guided-plan.txt"; then fail "plan reported manual work as empty"; fi
+  "$rk" claude-clean apply --level high --apply --yes --json < <(printf '') > "$tmp/guided-apply.json"
+  node - "$(native "$tmp/guided-apply.json")" <<'JS'
+const assert = require("node:assert/strict");
+const result = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+assert.deepEqual(result.deleted, []);
+assert.ok(Array.isArray(result.plan.guided) && result.plan.guided.length > 0);
+JS
   "$rk" claude-clean apply --level high --apply --yes < <(printf '') > "$tmp/guided-apply.txt"
   grep -q "still to do by hand" "$tmp/guided-apply.txt" || fail "apply hid pending browser steps"
   grep -q "chrome://settings/content/all" "$tmp/guided-apply.txt" || fail "missing Chrome address"
@@ -885,6 +914,13 @@ JS
 "$rk" claude-clean plan --level low --config-dir "$(native "$alt_dir")" > "$tmp/plan-alt.txt"
 grep -q "config dir: .*alt-config (from --config-dir)" "$tmp/plan-alt.txt" || fail "the text plan does not print the config dir and its source"
 ok "the text plan prints the config dir and where it came from"
+grep -q 'client default applies' "$tmp/plan-alt.txt" || fail "missing settings did not report defaults"
+printf '{"cleanupPeriodDays":"private-fixture"}\n' > "$alt_dir/settings.json"
+"$rk" claude-clean plan --level low --config-dir "$(native "$alt_dir")" > "$tmp/bad-settings.txt"
+grep -q 'cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown' "$tmp/bad-settings.txt" || fail "missing settings warning"
+if grep -Eq 'private-fixture|not set in settings.json' "$tmp/bad-settings.txt"; then
+  fail "invalid settings leaked contents or claimed defaults"
+fi
 
 cat > "$tmp/fake-claude.go" <<'GO'
 package main

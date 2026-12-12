@@ -48,6 +48,25 @@ type claudeInputFunc func([]byte) (int, error)
 
 func (f claudeInputFunc) Read(p []byte) (int, error) { return f(p) }
 
+func TestClaudeConfirmShowsScanWarningsBeforeProceeding(t *testing.T) {
+	plan := claudeclean.Plan{Warnings: []string{"settings backup left alone", "unverified directory"}}
+	for _, terminal := range []bool{true, false} {
+		var stderr bytes.Buffer
+		if err := confirmClaude(plan, strings.NewReader("CONFIRM\n"), &stderr, terminal, true, false); err != nil {
+			t.Fatal(err)
+		}
+		before, _, prompted := strings.Cut(stderr.String(), "type CONFIRM")
+		if prompted != terminal {
+			t.Errorf("terminal = %v, prompted = %v", terminal, prompted)
+		}
+		for _, warning := range plan.Warnings {
+			if !strings.Contains(before, warning) {
+				t.Errorf("terminal = %v, missing warning before execution: %q", terminal, warning)
+			}
+		}
+	}
+}
+
 func TestClaudeConfirmTerminalPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
