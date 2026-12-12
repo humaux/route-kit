@@ -560,17 +560,25 @@ newest=$(ls -1 "$backup_root" | LC_ALL=C sort | tail -1)
 node -e 'const fs = require("fs"); const p = process.argv[1]; const m = JSON.parse(fs.readFileSync(p, "utf8")); m.created_at = new Date(Date.now() - 8 * 86400000).toISOString(); fs.writeFileSync(p, JSON.stringify(m));' "$(native "$backup_root/$newest/manifest.json")"
 expect_fail "retention" "restore refuses an expired batch" "$rk" claude-clean restore --backup "$(native "$backup_root/$newest")"
 
+snapshot "$backup_root" "$tmp/batches-before.txt"
 "$rk" claude-clean plan --level low --backup-dir "$(native "$backup_root")" --json > "$tmp/plan-aged.json"
-node - "$(native "$tmp/plan-aged.json")" <<'JS'
-const fs = require("fs");
-const res = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-function fail(m) { console.error("::error::" + m); process.exit(1); }
-function ok(m) { console.log("ok: " + m); }
-if (!Array.isArray(res.purged) || res.purged.length !== 1) fail("plan purged " + (res.purged || []).length + " batch(es), want 1");
-ok("any claude-clean run deletes the expired batch first");
-JS
-[ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after plan"
-ok "the expired batch is gone from disk"
+[ "$(json_field "$tmp/plan-aged.json" purged.length)" = 0 ] || fail "plan reported a deletion"
+"$rk" claude-clean apply --level low --backup-dir "$(native "$backup_root")" > "$tmp/preview.txt"
+"$rk" claude-clean purge-backup --backup "$(native "$backup_root/$newest")" > "$tmp/preview-one.txt"
+"$rk" claude-clean purge-backup --backup-dir "$(native "$backup_root")" > "$tmp/preview-all.txt"
+grep -q 'would delete 1 expired batch' "$tmp/preview-all.txt" || fail "expected one expired batch in preview"
+grep -Fq "$newest" "$tmp/preview-all.txt" || fail "preview omitted the expired batch"
+snapshot "$backup_root" "$tmp/batches-after.txt"
+diff -u "$tmp/batches-before.txt" "$tmp/batches-after.txt" || fail "preview changed backup files"
+ok "plan and all dry runs preserved expired and current backups"
+
+"$rk" claude-clean purge-backup --apply --backup-dir "$(native "$backup_root")" > "$tmp/purged.txt"
+grep -Fq "$newest" "$tmp/purged.txt" || fail "purge did not report the expired batch"
+[ ! -e "$backup_root/$newest" ] || fail "the expired batch is still on disk after explicit purge"
+grep -Fv "$newest/" "$tmp/batches-before.txt" > "$tmp/batches-kept.txt"
+snapshot "$backup_root" "$tmp/batches-purged.txt"
+diff -u "$tmp/batches-kept.txt" "$tmp/batches-purged.txt" || fail "purge changed a current backup"
+ok "explicit purge removed only the expired batch"
 
 alt_dir="$tmp/alt-config"
 mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/state"

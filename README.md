@@ -85,7 +85,7 @@ Three layers, all cleaned by default (`--level low|medium|high|all`):
 
 - Run `plan` first: it prints the total count and size, the count and size per layer, how much of it is Cowork, and the entries it did not recognize. `--verbose` lists every step; `--json` prints machine-readable output.
 - `apply --apply` moves the targets into `os.UserConfigDir()/route-kit/claude-clean/<timestamp>/` and `restore` moves them back. `~/.claude.json` is copied first and then edited field by field, so `restore` puts the original file back byte for byte.
-- Backups are deleted **7 days** after creation (`--retain-days <n>`, minimum 1). Every subcommand deletes the expired batches first; after that `restore` no longer works, and `purge-backup --apply` deletes a batch immediately.
+- Backups expire after **7 days** by default (`--retain-days <n>`, minimum 1). Expired batches cannot be restored. `plan` and previews of `apply` and `purge-backup` leave all backups intact. A nonempty `apply --apply` removes expired batches after the required checks and confirmation. `purge-backup --apply` removes expired batches, or just the specified batch when given `--backup <dir>`, even before expiry.
 - Login credentials are **never backed up**, because the backup would then hold a login secret. Deleting them signs you out, so sign in again afterwards.
 - The high layer asks you to type `CONFIRM` in a terminal. Non-interactive runs need `--yes`, but `--yes` never replaces the `CONFIRM` that `--skip-process-check` requires.
 - Browsers are manual. The program lists the installed profiles and, for each one, prints the steps plus a direct address (`chrome://settings/content/all`, `edge://settings/content/all`, `brave://settings/content/all`, `about:preferences#privacy`) or, for Safari, the menu path: sign out at claude.ai, clear the Claude domains in the browser site-data settings, then remove the Claude in Chrome extension. It never reads or writes browser files, and it does not clear `google.com` or `apple.com`, because that would sign you out of every Google or Apple service.
@@ -209,9 +209,9 @@ FINAL,<your-proxy-group>
 
 The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 
-- `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
-- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table.
-- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default).
+- `route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
+- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table.
+- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default). Supplying any first-match input requests verification. Doctor prints the full report and exits with status 1 on a sample mismatch, missing required input, or failure to load the rules or samples.
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
@@ -255,7 +255,7 @@ route-kit 提供四样东西：
 
 - 先跑 `plan`：输出总条数和总大小、每层的条数和大小、Cowork 占多少、有哪些条目没被识别。加 `--verbose` 逐条列出，加 `--json` 输出机器可读结果。
 - `apply --apply` 把内容移进 `os.UserConfigDir()/route-kit/claude-clean/<时间戳>/`，`restore` 原样移回。`~/.claude.json` 先复制再按字段改写，`restore` 能把原文件一字不差地放回去。
-- 备份在创建 **7 天**后删除（`--retain-days <n>` 可调，最小 1 天）。每个子命令都会先删掉过期批次，删掉以后就不能再 `restore`；`purge-backup --apply` 可以立刻删除。
+- 备份默认 **7 天**后过期（`--retain-days <n>` 可调，最小 1 天），过期后无法恢复。`plan` 以及不带 `--apply` 的清理和删除预览都保留备份。`apply --apply` 有待执行项时，通过必要检查和确认后才清理过期批次。`purge-backup --apply` 删除过期批次，加 `--backup <dir>` 时只删除指定批次，未过期也会删除。
 - 登录凭据**不备份**，因为备份里不能出现登录密钥。删掉后需要重新登录一次。
 - high 层要在终端输入 `CONFIRM`。非交互运行要加 `--yes`，但 `--yes` 不能代替 `--skip-process-check` 要求的 `CONFIRM`。
 - 浏览器只能手动：程序列出装了哪些浏览器和几个配置文件，每个都给出直达地址（`chrome://settings/content/all`、`edge://settings/content/all`、`brave://settings/content/all`、`about:preferences#privacy`），Safari 给菜单路径；步骤是先在 claude.ai 退出登录，再在站点数据设置里清掉 Claude 的几个域名，最后移除 Claude in Chrome 扩展。程序不读写浏览器文件，也不会清 `google.com`、`apple.com`，那样会让所有 Google 或 Apple 服务退出登录。
