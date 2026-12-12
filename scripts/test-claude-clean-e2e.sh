@@ -940,12 +940,17 @@ JS
 grep -q "config dir: .*alt-config (from --config-dir)" "$tmp/plan-alt.txt" || fail "the text plan does not print the config dir and its source"
 ok "the text plan prints the config dir and where it came from"
 grep -q 'client default applies' "$tmp/plan-alt.txt" || fail "missing settings did not report defaults"
-printf '{"cleanupPeriodDays":"private-fixture"}\n' > "$alt_dir/settings.json"
-"$rk" claude-clean plan --level low --config-dir "$(native "$alt_dir")" > "$tmp/bad-settings.txt"
-grep -q 'cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown' "$tmp/bad-settings.txt" || fail "missing settings warning"
-if grep -Eq 'private-fixture|not set in settings.json' "$tmp/bad-settings.txt"; then
-  fail "invalid settings leaked contents or claimed defaults"
-fi
+for invalid in cleanupPeriodDays desktopSessionCleanupPeriodDays; do
+  missing=desktopSessionCleanupPeriodDays
+  if [ "$invalid" = "$missing" ]; then missing=cleanupPeriodDays; fi
+  printf '{"%s":"private-fixture"}\n' "$invalid" > "$alt_dir/settings.json"
+  "$rk" claude-clean plan --level low --config-dir "$(native "$alt_dir")" > "$tmp/bad-settings.txt"
+  grep -Fxq "warning: settings.json contains an invalid $invalid. Its value is unknown." "$tmp/bad-settings.txt" || fail "missing warning for $invalid"
+  grep -Fq "$missing: not set in settings.json" "$tmp/bad-settings.txt" || fail "missing default for $missing"
+  if grep -Fq -e "private-fixture" -e "$invalid: not set in settings.json" -e "both periods" -e "are unknown" "$tmp/bad-settings.txt"; then
+    fail "invalid settings leaked contents or misreported a period"
+  fi
+done
 
 cat > "$tmp/fake-claude.go" <<'GO'
 package main

@@ -472,30 +472,37 @@ func TestClaudePlanKeepsValidRetentionPeriod(t *testing.T) {
 }
 
 func TestClaudePlanUnavailableSettings(t *testing.T) {
-	for name, body := range map[string]string{
-		"malformed":     `{"private-fixture":`,
-		"wrong type":    `{"desktopSessionCleanupPeriodDays":"private-fixture"}`,
-		"not an object": "null",
-		"null period":   `{"cleanupPeriodDays":null}`,
-		"directory":     "",
+	const fileWarning = "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."
+	const cleanupWarning = "settings.json contains an invalid cleanupPeriodDays. Its value is unknown."
+	const desktopWarning = "settings.json contains an invalid desktopSessionCleanupPeriodDays. Its value is unknown."
+	for name, tc := range map[string]struct {
+		body     string
+		warnings []string
+	}{
+		"malformed":     {`{"private-fixture":`, []string{fileWarning}},
+		"wrong type":    {`{"desktopSessionCleanupPeriodDays":"private-fixture"}`, []string{desktopWarning}},
+		"not an object": {"null", []string{fileWarning}},
+		"null period":   {`{"cleanupPeriodDays":null}`, []string{cleanupWarning}},
+		"both invalid":  {`{"cleanupPeriodDays":null,"desktopSessionCleanupPeriodDays":"private-fixture"}`, []string{cleanupWarning, desktopWarning}},
+		"directory":     {"", []string{fileWarning}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
-			if body == "" {
+			if tc.body == "" {
 				if err := os.Mkdir(path, 0o700); err != nil {
 					t.Fatal(err)
 				}
-			} else if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			} else if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			f := newFakeClaude(dirEntry("~/.claude/cache", claudeclean.LevelLow, 10))
 			f.inv.inv.Warnings = []string{"existing warning"}
 			result, err := ClaudePlan(t.Context(), f.ports(), ClaudeOptions{ConfigDir: dir})
 			if err != nil || len(result.Plan.Steps) != 1 || result.CleanupPeriodDays != nil || result.DesktopSessionCleanupPeriodDays != nil {
-				t.Fatalf("expected the remaining plan with unknown periods, got %+v, %v", result, err)
+				t.Fatalf("expected the remaining plan with nil periods, got %+v, %v", result, err)
 			}
-			want := []string{"existing warning", "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."}
+			want := append([]string{"existing warning"}, tc.warnings...)
 			if !reflect.DeepEqual(result.Plan.Warnings, want) {
 				t.Fatalf("expected a fixed, redacted warning, got %q", result.Plan.Warnings)
 			}
