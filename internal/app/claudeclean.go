@@ -139,7 +139,7 @@ func applyStep(ctx context.Context, ports ClaudePorts, step claudeclean.Step) er
 		if ports.Remover == nil {
 			return fmt.Errorf("claudeclean: no file remover")
 		}
-		return ports.Remover.Delete(ctx, step.Resolved)
+		return ports.Remover.Delete(ctx, step)
 	case claudeclean.ActionRemoveJSONField:
 		return ports.JSON.RemoveFields(step.Resolved, []string{step.Field})
 	case claudeclean.ActionPruneJSONObject:

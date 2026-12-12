@@ -170,7 +170,7 @@ type ClaudeInventory interface {
 }
 
 type ClaudeRemover interface {
-	Delete(ctx context.Context, path string) error
+	Delete(ctx context.Context, step claudeclean.Step) error
 }
 
 type ClaudeJSONEditor interface {

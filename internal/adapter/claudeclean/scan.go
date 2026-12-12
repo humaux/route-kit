@@ -184,7 +184,7 @@ func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudec
 		}
 		return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
 	}
-	if scratch && (st.Mode().Type() != os.ModeDir || !scratchOwnedByCurrentUser(abs, st)) {
+	if scratch && !validScratchDir(abs, st) {
 		inv.Warnings = append(inv.Warnings, fmt.Sprintf("scratch directory %s left alone: it is not a real directory with a verified current-user owner", s.template(abs)))
 		return nil
 	}
@@ -199,8 +199,13 @@ func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudec
 		Kind:        kind,
 		Bytes:       total,
 		CoworkBytes: cowork,
+		Scratch:     scratch,
 	})
 	return nil
+}
+
+func validScratchDir(path string, info os.FileInfo) bool {
+	return info.Mode().Type() == os.ModeDir && scratchOwnedByCurrentUser(path, info)
 }
 
 func (s *Scanner) jsonTargets() []string {

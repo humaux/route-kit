@@ -101,7 +101,7 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 3. **登录凭据直接删除**：钥匙串和凭据文件里是登录密钥，删掉后需要重新登录，plan 里会写明“不可恢复，需要重新登录”。
 4. **核验旧备份**。扫描 `~/route-kit-backups/`、`os.UserConfigDir()/route-kit/claude-clean/` 和 `--old-backups <dir>` 追加的位置。旧版批次目录以 UTC 秒命名，同秒冲突时追加 `.1` 到 `.99`。只有目录名、原版 `manifest.json` 的创建时间及记录、实际目录内容都吻合时，才列入 high 层。符号链接、同名但缺少清单、清单损坏或内容不符的候选保留并提示。清单内的路径只用于核对，不作为删除目标。
 4b. **所有层都要确认（取代 O-18）**。标准输入为终端时，即使带了 `--yes`，也要先显示不可恢复警告和每步的目标、层级、大小，再读取区分大小写的 `CONFIRM`。取消或输入中断时不执行任何步骤。标准输入为管道或文件时必须显式传入 `--yes`。提示写入标准错误，避免污染 JSON 输出。
-5. **（作废，见 §7.6）**：原来的“跨卷备份需检查空间”随不备份一起删掉，不再有跨卷移动。
+5. **删除前复核**。确认后，删除旧批次前重新校验清单和目录内容，删除 scratch 前重新校验目录类型和当前用户归属。核验失败就停。原有的跨卷备份空间检查随备份功能一并取消，见 §7.6。
 6. **出错就停**。执行步骤失败时退出码为 1。文本和 JSON 分别列出已完成步骤（`deleted`）、失败步骤（`failure.step`）和未执行步骤（`failure.unexecuted`）。失败步骤可能已做部分改动，不能计入已完成。预检拒绝和取消不产生部分执行报告。
 7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置；另外提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置和 `cleanupPeriodDays` 的当前值（见 2.2），并统计 `settings.json.bak*` 的个数、列出文件名（不读内容；这些文件可能含 API key）。这些都不改。
 

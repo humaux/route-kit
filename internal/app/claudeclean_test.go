@@ -29,7 +29,8 @@ type fakeRemover struct {
 	failOn  string
 }
 
-func (f *fakeRemover) Delete(ctx context.Context, path string) error {
+func (f *fakeRemover) Delete(ctx context.Context, step claudeclean.Step) error {
+	path := step.Resolved
 	if f.err != nil {
 		return f.err
 	}

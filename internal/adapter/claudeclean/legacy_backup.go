@@ -38,7 +38,12 @@ type legacyBackupItem struct {
 }
 
 func isLegacyBackup(dir string, stamp time.Time) bool {
-	parent, err := os.OpenRoot(filepath.Dir(dir))
+	root := filepath.Dir(dir)
+	info, err := os.Lstat(root)
+	if err != nil || info.Mode().Type() != os.ModeDir {
+		return false
+	}
+	parent, err := os.OpenRoot(root)
 	if err != nil {
 		return false
 	}

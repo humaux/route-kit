@@ -16,6 +16,7 @@ type Entry struct {
 	Bytes        int64    `json:"bytes"`
 	CoworkBytes  int64    `json:"cowork_bytes"`
 	LegacyBackup bool     `json:"old_backup,omitempty"`
+	Scratch      bool     `json:"-"`
 }
 
 type JSONReport struct {
@@ -63,6 +64,7 @@ type Step struct {
 	CoworkBytes  int64    `json:"cowork_bytes"`
 	Confirm      bool     `json:"confirm"`
 	LegacyBackup bool     `json:"old_backup,omitempty"`
+	Scratch      bool     `json:"-"`
 }
 
 type GuidedStep struct {
@@ -151,6 +153,7 @@ func NewPlan(inv Inventory, level Level) (Plan, error) {
 			CoworkBytes:  e.CoworkBytes,
 			Confirm:      true,
 			LegacyBackup: e.LegacyBackup,
+			Scratch:      e.Scratch,
 		}
 		plan.Steps = append(plan.Steps, step)
 		plan.TotalBytes += e.Bytes
