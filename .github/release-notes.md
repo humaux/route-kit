@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | ProjectClash | macOS | `route-kit-mihomo.js` | **链接导入**（覆写库 → 从链接添加 → 覆写脚本），也可文件导入 | 手动实测于 `v2026.12.09.3` |
 | FlClash | Android | `route-kit-mihomo.js` | **链接导入**（脚本 URL 导入 + 覆写启用） | 手动实测于 `v2026.12.09.3` |
-| FlClash 0.9.5 | Windows 10 x64 | `route-kit-mihomo.js` | 覆写脚本，GUI 导入未实测 | 本地 9 个规则集就绪后，选路和 AI 分组通过。从公开地址直连下载 3 次，均未集齐 9 个规则集 |
+| FlClash 0.9.5 | Windows 10 x64 | `route-kit-mihomo.js` | 覆写脚本，GUI 导入未实测 | 本地 9 个规则集就绪后，选路和 AI 分组通过。空缓存下直连公开发布地址 3 次，均未集齐 9 个规则集 |
 | Clash Verge Rev 2.4.9、Clash Party 2.0.5、Clash Nyanpasu 2.0.1（Mihomo 内核） | macOS / Windows / Linux | `route-kit-mihomo.js` | **文件导入**（下载文件后粘贴到扩展脚本编辑器）；导入方式待核实 | Windows 内核命中 10/10，AI 分组通过。GUI 导入未实测 |
 | 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | **链接导入**（可自动更新）或下载文件导入 | 手动实测于 `v2026.12.09.3` |
 | Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 未实测（Owner 手动） |
@@ -24,7 +24,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 
 ProjectClash（macOS）和 FlClash（Android）已实测链接导入。其余 Clash 系客户端，从本版本资产下载 **`route-kit-mihomo.js`** 文件，将内容粘贴或导入到客户端的扩展脚本（覆写脚本）编辑器中，保存后在对应订阅上启用。这些客户端的导入方式待核实。
 
-**FlClash 0.9.5（Windows）** 首次加载或更新后，先确认 9 个 `rk-*` 规则集的条目数都大于零，再使用这套规则。如果有空集，请检查下载连接并刷新后复查。直接测试内核发现，`rk-reject` 为空时，一条应被拦截的请求走了默认代理。
+**FlClash 0.9.5（Windows）** 首次加载或更新后，先确认 9 个 `rk-*` 规则集的条目数都大于零，再使用这套规则。如果有空集，请查看加载日志，刷新后复查。直接测试内核发现，`rk-reject` 为空时，一条应被拦截的请求走了默认代理。
 
 - 扩展脚本不会自动更新，发新版本后重新下载文件替换即可。
 - 规则内容本身（`rule-providers` 里的 `.mrs`）会由内核按 `interval: 86400` 自动拉取。
@@ -105,7 +105,7 @@ ProjectClash（macOS）和 FlClash（Android）已实测链接导入。其余 Cl
 
 1. 从本版本资产下载 **`route-kit-geosite.dat`** 和 **`route-kit-geoip.dat`**，放到客户端的核心资源目录（与自带 `geosite.dat`、`geoip.dat` 同目录，不替换自带文件）。两个 `.dat` 不会自动更新，新版本需手动替换。
 2. 先备份原有路由，再下载 **`route-kit-v2rayn-routing.json`**。
-   - **v2rayN 7.25.6** 在「路由设置」中创建单独的 route-kit 规则集，用文件或链接导入。更新时只打开这套规则，确认已备份后，在「是否追加规则」中选「否」替换整套规则。选「是」会把新规则加在旧的兜底规则之后，新规则可能不会生效。
+   - **v2rayN 7.25.6** 在「路由设置」中创建单独的 route-kit 规则集，用文件或链接导入。更新时只打开这套规则，确认已导出备份后，在「是否追加规则」中选「否」。这会替换当前路由页的全部规则，包括自行添加的条目。选「是」会把新规则加在旧的兜底规则之后，新规则可能不会生效。
    - **v2rayNG 2.3.15** 复制 JSON 全文，在路由设置中从剪贴板导入规则集。原有未锁定规则会被替换，已锁定规则保留在新规则之前。请检查这些规则是否会先匹配目标流量。
 3. 核对导入顺序，确保 route-kit 的 `0-65535` 端口兜底规则只有一条，且位于末尾。
 
