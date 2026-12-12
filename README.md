@@ -2,7 +2,7 @@
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
 
-> Status: v0.x active. Latest published release: [v2026.12.11.2](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.2) (all releases live under [Releases](https://github.com/humaux/route-kit/releases)). During the test phase, `releases/latest` may point to a test build; pin the tag address shown below instead. Upstream data is checked daily: when a pinned upstream changes, the bump is merged and a release is published automatically, so users pinned to a tag must switch to the new tag to get the new data.
+> v0.x · [Latest release](https://github.com/humaux/route-kit/releases/latest) · [All releases](https://github.com/humaux/route-kit/releases). During testing, the latest release may be a test build. Pin a tag for repeatable installs. Check for a new tag after upstream changes.
 
 ## Rule sets
 
@@ -106,7 +106,7 @@ Browser detection covers the macOS profile directories today. The data file has 
 
 ## Using a release
 
-Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file. Only one release is published per UTC date; the next release uses the next date.
+Pin a release tag rather than tracking `main`. Each release is immutable and has a `SHA256SUMS` file. A numeric suffix distinguishes releases on the same UTC date.
 
 ```text
 https://github.com/humaux/route-kit/releases/download/<tag>/<asset>
@@ -124,12 +124,22 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ### Mihomo / Clash family (ProjectClash / Clash Verge Rev / FlClash / Clash Party / Clash Nyanpasu)
 
-Import the single ES5 override script `route-kit-mihomo.js`:
+Copy **one** of these URLs into the override script manager. Keep the node subscription separate.
 
-- Pinned version (recommended): `https://github.com/humaux/route-kit/releases/download/<tag>/route-kit-mihomo.js`
-- Follow latest release (test phase: may point to a test build; prefer a pinned tag): `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+| Client | Where to add the script | Updating it |
+|---|---|---|
+| ProjectClash (macOS) | Override library → Add from link → Script. Use the small online script. | Refresh the script manually. The reviewed importer limits downloads to 1 MiB. |
+| FlClash 0.9.5 (Windows / Android) | Scripts → Import URL. Attach it to a regular profile. Try the bundled version if external sets fail. | Refresh the remote script or enable resource updates. Custom profiles can skip overrides. |
+| Clash Party 2.0.5 | Paste the URL ending in `.js` on the Overrides page and enable it for your profile. | Refresh the override manually. |
+| Clash Nyanpasu 2.0.1 | Import a remote JavaScript transform and add it to your profile chain. | Refresh manually or schedule remote updates. |
+| Clash Verge Rev | Open the script link and paste its contents into the profile script editor. The subscription field expects YAML. | Replace the script text when upgrading. |
 
-Import: paste the contents of `route-kit-mihomo.js` into the client's script/override editor, save it, and enable it for the target subscription. Clash Verge Rev does not import override scripts by URL and does not update them automatically (checked against its official guide, 2026-12-09), so each new release must be pasted again. The script injects all 9 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, creates a `route-kit-ai` select group whose first member is `route-kit` (choose a fixed node inside `route-kit-ai` to send AI traffic to that node; other traffic follows `route-kit`), sets the 10-rule first-match order (9 `RULE-SET` rules in the order `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`, then `MATCH`), and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）. The script does not change the subscription's `dns` section; DNS configuration belongs to the subscription author. `enhanced-mode: fake-ip` is recommended so that AI domain queries are not sent to the subscription's DNS servers; see ADR-0004 for the analysis, which has not been verified on a real device in fake-ip mode.
+- Online, nine external sets · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+- Bundled, nine inline sets · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-flclash.js`
+
+For a fixed version replace `latest/download` with `download/<tag>`. Refreshing a pinned link keeps that version. The online script also pins its nine providers to its own release. Check the [client evidence](docs/adr/0002-client-distribution.md#4-客户端实测表) before relying on automatic updates.
+
+The script injects all 9 `rk-` rule-providers, creates a `route-kit` select group with your existing groups and proxies, creates a `route-kit-ai` select group whose first member is `route-kit` (choose a fixed node inside `route-kit-ai` to send AI traffic to that node; other traffic follows `route-kit`), sets the 10-rule first-match order (9 `RULE-SET` rules in the order `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`, then `MATCH`), and enables domain sniffing automatically when the subscription does not define `sniffer`（脚本会在订阅没有嗅探设置时自动开启域名嗅探）. The script does not change the subscription's `dns` section; DNS configuration belongs to the subscription author. `enhanced-mode: fake-ip` is recommended so that AI domain queries are not sent to the subscription's DNS servers; see ADR-0004 for the analysis, which has not been verified on a real device in fake-ip mode.
 
 Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
 
@@ -159,7 +169,7 @@ rule-providers:
 
 ### FlClash on Windows — slow first page after launch or an update
 
-If downloads time out, choose `route-kit-flclash.js` from a release that offers it. Download the file once, check it against `SHA256SUMS`, and import it from a local file in the script manager. Select it as the profile's only override. Keep the old script for rollback. This larger file includes all nine sets, so the core can use them on the first request. They do not appear as external downloads. Check the matched rule and action on a new connection. For new rules, replace the whole script with a newer release.
+Use **Import URL** with the bundled link above. Keep the previous script until the download succeeds and select only one override. If the script download times out, retry the link on a stable connection. The bundled script is about 7 MiB and loads all nine sets on the first request. Check the matched rule on a new connection. Inline sets do not appear in the external downloads list.
 
 If you keep the smaller `route-kit-mihomo.js` with external providers, follow these checks.
 
@@ -180,9 +190,10 @@ To find the slow connection, open the connections page, pick the slow connection
 
 Setting names were checked against `arb/intl_en.arb` and `arb/intl_zh.arb` in [concord-net/FlClash](https://github.com/concord-net/FlClash) on 2026-12-11, and `stackMode` is defined in `lib/views/config/network.dart`. Menu paths differ between releases; if a name does not match your build, follow the client UI.
 
-### Surge
+### Shadowrocket and Surge
 
-Install `route-kit-surge.sgmodule` as a module. When enabling it, fill the `proxy` argument with a proxy group or policy name that already exists in your profile. Surge modules can only reference policies that the profile already defines.
+- Shadowrocket · Add a configuration by URL and select configuration routing. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
+- Surge · Install a module by URL. Set both `proxy` and `ai` to existing policies. They can use the same policy. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
 
 Manual profile snippet (replace `<your-proxy-group>` with a policy that exists in your profile):
 
@@ -195,27 +206,45 @@ RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip
 FINAL,<your-proxy-group>
 ```
 
-### sing-box
+### sing-box 1.14+
+
+Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. The example uses HTTP/1 for rule downloads after the default transport failed on the Windows test machine. It does not change browsing traffic.
 
 ```json
 {
   "route": {
-    "rule_set": [
-      {
-        "type": "remote",
-        "tag": "rk-ai",
-        "format": "binary",
-        "url": "https://github.com/humaux/route-kit/releases/download/<tag>/sing-box-ai.srs",
-        "download_detour": "direct"
-      }
-    ],
+    "rule_set": [{
+      "type": "remote",
+      "tag": ["private", "webrtc-guard", "ai-block", "ai", "ai-ip", "reject", "proxy", "direct", "cn-ip"],
+      "format": "binary",
+      "url": "https://github.com/humaux/route-kit/releases/latest/download/sing-box-{tag}.srs",
+      "http_client": { "version": 1 }
+    }],
     "rules": [
-      { "domain": ["my-own-host.example.com"], "action": "route", "outbound": "direct" },
-      { "rule_set": ["rk-ai"], "action": "route", "outbound": "proxy" }
-    ]
+      {"rule_set": ["private"], "action": "route", "outbound": "direct"},
+      {"rule_set": ["webrtc-guard"], "action": "reject"},
+      {"rule_set": ["ai-block"], "action": "reject"},
+      {"rule_set": ["ai"], "action": "route", "outbound": "ai"},
+      {"rule_set": ["ai-ip"], "action": "route", "outbound": "ai"},
+      {"rule_set": ["reject"], "action": "reject"},
+      {"rule_set": ["proxy"], "action": "route", "outbound": "proxy"},
+      {"rule_set": ["direct"], "action": "route", "outbound": "direct"},
+      {"rule_set": ["cn-ip"], "action": "route", "outbound": "direct"}
+    ],
+    "final": "proxy"
   }
 }
 ```
+
+### v2rayN and v2rayNG
+
+Use the same release for all three URLs. Export your rules before replacing them.
+
+- GeoSite · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geosite.dat`
+- GeoIP · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geoip.dat`
+- Routing · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-v2rayn-routing.json`
+
+In v2rayN 7.25.6 keep both custom files beside the stock data files. Import the JSON URL in a dedicated routing rule set. In v2rayNG 2.3.15 add both data URLs under resource files, use the complete file names as remarks and download the resources. Import the JSON **contents** from the clipboard. See [replacement and backup details](docs/adr/0002-client-distribution.md#v2rayn-和-v2rayng-导入).
 
 ## Commands
 
@@ -286,9 +315,26 @@ route-kit 提供四样东西：
 
 浏览器检测目前只有 macOS 的 profile 目录；数据文件里还没有 Linux 和 Windows 的浏览器路径，所以这两个平台上 `plan` 不列浏览器。
 
+### 用链接添加覆写脚本
+
+复制下方一个地址，保留原节点订阅。固定版本可将 `latest/download` 换成 `download/<tag>`。刷新固定地址只会拿到同一版。测试阶段的 latest 可能指向测试版。
+
+- 内置版，随脚本载入九集 · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-flclash.js`
+- 在线版，另行拉取九集 · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js`
+
+| 客户端 | 添加方式 |
+|---|---|
+| Mac 上的 ProjectClash | 覆写库 → 从链接添加 → 覆写脚本。选在线版，手动刷新。已核源码的链接下载上限为 1 MiB。 |
+| FlClash 0.9.5 | 脚本管理 → 从 URL 导入 → 给普通订阅启用。支持远程脚本更新，自定义配置可能跳过覆写。 |
+| Clash Party 2.0.5 | 在覆写页粘贴以 `.js` 结尾的地址，给订阅启用。换版时手动刷新。 |
+| Clash Nyanpasu 2.0.1 | 从 URL 导入，选择远程 JavaScript 处理脚本并加入处理链。远程来源可定时更新。 |
+| Clash Verge Rev | 未核实直接导入脚本 URL 的入口。打开脚本链接，复制正文到扩展脚本编辑器。别把 JS 地址填入节点订阅。 |
+
+小火箭用配置链接，Surge 用模块链接，sing-box 用远程规则集。v2rayN 与 v2rayNG 的导入对象不同。[各端步骤与实测边界](docs/adr/0002-client-distribution.md#4-客户端实测表)
+
 ### FlClash 在 Windows 启动或更新后打开国内网页慢
 
-如果经常下载超时，优先从提供内置版的发布中下载 **`route-kit-flclash.js`**。用同版 `SHA256SUMS` 核对文件，保留旧脚本方便回退。在脚本管理中从文件导入，给目标订阅只启用内置版。文件较大，9 个规则集随脚本一次载入，首个请求就能使用。内置集不会列在外部下载列表中，请在新连接里查看命中的规则和出口。更新规则时换用新版本的整个脚本。
+若在线版经常缺集，优先用上面的内置版链接。约 7 MiB 的脚本可能下载超时，保留旧脚本，在网络稳定时重试。成功后只启用一个覆写。内置集不会列在外部下载列表里，请在新连接里查看命中的规则和出口。
 
 如果继续使用较小的在线版 `route-kit-mihomo.js`，可按下面的方法检查。
 
