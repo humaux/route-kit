@@ -9,7 +9,7 @@ on:
         default: ""
         type: string
       auto_suffix:
-        description: Pick the first free vYYYY.MM.DD[.N] tag instead of requiring tag_suffix
+        description: Use the bare UTC date only if no tag for that date exists. Otherwise use .1 or increment the highest numeric suffix.
         required: false
         default: false
         type: boolean
@@ -74,7 +74,8 @@ jobs:
               fi
               tag="${tag}.${TAG_SUFFIX}"
             fi
-            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" > /dev/null 2>&1; then
+            refs="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq '.[].ref')"
+            if grep -Fxq "refs/tags/${tag}" <<< "${refs}"; then
               echo "::error::tag ${tag} already exists"
               exit 1
             fi

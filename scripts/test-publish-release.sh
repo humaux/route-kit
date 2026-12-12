@@ -14,6 +14,16 @@ done
 notes_template="${here}/../.github/release-notes.md"
 sha="45a6560aabbccddeeff00112233445566778899a"
 
+export REAL_GO
+REAL_GO="$(command -v go)"
+cat > "${tmp}/bin/go" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $1 == build ]]; then echo build >> "${FAKE_TRACE}"; fi
+exec "${REAL_GO}" "$@"
+FAKE
+chmod +x "${tmp}/bin/go"
+
 cat > "${tmp}/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -33,11 +43,14 @@ if [[ $1 == api ]]; then
   fi
   [[ $2 == repos/fixture/route-kit/git/matching-refs/tags/* && $3 == --jq && $4 == '.[].ref' && $# == 4 ]]
   ref="refs/tags/${2##*/}"
+  echo "${ref}" >> "${FAKE_TRACE}"
+  if [[ ${FAKE_GH_MODE} == all-taken ]]; then echo "${ref}"; fi
   if [[ ${FAKE_GH_MODE} == lookup-failed ]]; then
     echo "HTTP 503: could not check tag" >&2
     exit 1
   fi
   if [[ ${FAKE_GH_MODE} == existing-ref && ${ref} == refs/tags/v2026.12.11 ]]; then echo "${ref}"; fi
+  if [[ ${FAKE_GH_MODE} == race && ${ref} == refs/tags/v2026.12.11 ]] && grep -Fxq build "${FAKE_TRACE}"; then echo "${ref}"; fi
   echo "${ref}.another"
   exit 0
 fi
@@ -89,7 +102,19 @@ diff -u <(printf '%s\n' * | grep -vx SHA256SUMS | sort) <(cut -c67- SHA256SUMS |
 [[ $(ls route-kit-*-{darwin,linux,windows}-* | wc -l) -eq 6 ]]
 
 case "${FAKE_GH_MODE}" in
-  ok|existing-ref|wrong-target) exit 0 ;;
+  ok|existing-ref|race|wrong-target) exit 0 ;;
+  gh-url)
+    case "${count}" in
+      1) printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases)\nRelease.tag_name already exists\n' >&2 ;;
+      2) printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases/123)\ntag_name was used by an immutable release\n' >&2 ;;
+      *) exit 0 ;;
+    esac
+    exit 1
+    ;;
+  asset-url)
+    printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases/123/assets)\nRelease.tag_name already exists\n' >&2
+    exit 1
+    ;;
   conflict-once)
     if [ "${count}" -eq 1 ]; then
       printf 'tag_name was used by an immutable release\n' >&2
@@ -107,6 +132,17 @@ case "${FAKE_GH_MODE}" in
       exit 1
     fi
     exit 0
+    ;;
+  multiline)
+    if [[ ${count} == 1 ]]; then
+      printf 'HTTP 422: Validation Failed\nRelease.tag_name already_exists\n' >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+  mixed-header)
+    printf 'HTTP 422: Validation Failed: draft cleanup failed\nRelease.tag_name already_exists\n' >&2
+    exit 1
     ;;
   asset-conflict)
     printf 'HTTP 422: Validation Failed\nReleaseAsset.name already_exists\n' >&2
@@ -163,6 +199,7 @@ run() {
   set +e
   GITHUB_REPOSITORY=fixture/route-kit \
     FAKE_SHA="${sha}" FAKE_FIXED="${tmp}/fixed" FAKE_SCRIPTS="${here}" FAKE_TEMPLATE="${notes_template}" \
+    FAKE_TRACE="${case_dir}/trace" \
     FAKE_GH_MODE="${mode}" \
     FAKE_GH_COUNT="${case_dir}/count" \
     FAKE_GH_LOG="${case_dir}/calls" \
@@ -230,12 +267,33 @@ run ambiguous "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "ambiguous draft state retried or wrote a receipt"
 echo "ok: a conflict followed by failed draft cleanup stops for inspection"
 
+run multiline "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 2 && ${last_out} == tag=v2026.12.11.1 ]] || fail "exact multiline tag conflict did not retry"
+
+run gh-url "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 3 && ${last_out} == tag=v2026.12.11.2 ]] || fail "gh release URL tag collisions did not retry"
+
+run asset-url "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "an asset URL triggered tag retry or receipt"
+
+run mixed-header "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "ignored a second error on the validation header"
+
+run all-taken "v2026.12.11"
+[[ ${last_status} -ne 0 && -z ${last_calls} && -z ${last_out} && -z ${last_summary} ]] || fail "occupied tags attempted a release"
+diff -u <(printf '%s\n' refs/tags/v2026.12.11{,.1,.2,.3,.4}) "${case_dir}/trace" || fail "occupied candidates built assets or exceeded the budget"
+
 run existing-ref "v2026.12.11"
 [[ ${last_status} -eq 0 && ${last_calls} == 1 && ${last_out} == tag=v2026.12.11.1 ]] || fail "an existing bare tag was used for a release"
+[[ $(head -n 2 "${case_dir}/trace") == $'refs/tags/v2026.12.11\nrefs/tags/v2026.12.11.1' && $(grep -cx build "${case_dir}/trace") == 6 ]] || fail "expected both lookups before a single six-platform build"
 echo "ok: a pre-existing tag is skipped before the first create call"
+
+run race "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 1 && ${last_out} == tag=v2026.12.11.1 && $(grep -cx build "${case_dir}/trace") == 12 ]] || fail "a tag taken during packaging was not skipped before create"
 
 run lookup-failed "v2026.12.11"
 [[ ${last_status} -ne 0 && ! -s ${case_dir}/calls && -z ${last_out} && -z ${last_summary} ]] || fail "unknown ref state attempted a release"
+[[ $(cat "${case_dir}/trace") == refs/tags/v2026.12.11 ]] || fail "failed lookup built assets or retried"
 echo "ok: a failed tag lookup stops before creating a release"
 
 run wrong-target "v2026.12.11"

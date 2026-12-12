@@ -122,7 +122,7 @@ route-kit/
 - 可变的“最新版”指针只在 README 里提供；推荐使用者用固定 tag 的地址。
 - CI 里的 Actions 按 SHA 固定，发布任务只给最小写权限。
 - 上游超过 14 天没更新时，CI 报红，但不阻止发布已固定的版本。
-- 自动发版（Owner 2026-12-11 决定）：`update-upstream.yml` 每天合入上游更新后，若 `upstream.lock` 确有改动、且合并后的 `main` 提交 CI 通过，就自动调用 `release.yml`（`auto_suffix=true`）发一版。编号规则：当天一个 tag 都没有时用 `vYYYY.MM.DD`；当天已有任何 tag 时，取最大后缀加 1，不再回头选不带后缀的名字，即使那个名字已经被删除（由 `scripts/next-release-tag.sh` 计算，tag 列表同时取 releases API 与 `git ls-remote`，CI 用固定输入校验）；`tag_suffix` 与 `auto_suffix` 同时给出时直接报错。`publish` 步骤用 `scripts/publish-release.sh` 创建 release，遇到 tag 名已被占用或已被不可变发布用过的报错时自动把后缀加 1 重试，最多 5 次，其他错误立即失败，最终 tag 写进 job summary。手动合并的规则、脚本、文档改动不自动发版，仍由 Owner 手动触发。删除发布仍需 Owner 逐次同意。
+- 自动发版（Owner 2026-12-11 决定）：`update-upstream.yml` 每天合入上游更新后，若 `upstream.lock` 确有改动、且合并后的 `main` 提交 CI 通过，就自动调用 `release.yml`（`auto_suffix=true`）发一版。编号规则：当天一个 tag 都没有时用 `vYYYY.MM.DD`；当天已有任何 tag 时，取纯数字后缀的最大值加 1（没有纯数字后缀时从 .1 开始），不再回头选不带后缀的名字，即使那个名字已经被删除（由 `scripts/next-release-tag.sh` 计算，tag 列表同时取 Git refs API 与 `git ls-remote`，CI 用固定输入校验）；`tag_suffix` 与 `auto_suffix` 同时给出时直接报错。`publish` 步骤用 `scripts/publish-release.sh` 在装包前和创建 release 前精确检查 tag。已占用的候选计入总共 5 个候选的预算，装包前已占用则跳过构建。仅当查到同名 tag 或创建报错明确且仅指向标签冲突时递增后缀，查询失败、草稿状态不明或其他错误立即停止，最终 tag 写进 job summary。手动合并的规则、脚本、文档改动不自动发版，仍由 Owner 手动触发。删除发布仍需 Owner 逐次同意。
 - 测试阶段发布规则（2026-12-09 起，与 `AGENTS.md` 的 Test-phase exception 一致）：
   1. 现在是测试阶段，没有正式版。删除 release 必须逐次得到 Owner 同意。
   2. GitHub 不可变发布不允许复用已删除的 tag 名，重发一律用 `release.yml` 的 `tag_suffix` 生成新 tag（`vYYYY.MM.DD.N`），绝不移动或复用 tag。
