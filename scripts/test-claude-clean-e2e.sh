@@ -27,8 +27,9 @@ native() {
   if [ "$goos" = "windows" ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
 
-bin_dir="$repo_root/.claude-clean-e2e-bin"
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
+bin_dir="$tmp/bin"
 fake_home="$tmp/home"
 mkdir -p "$bin_dir" "$fake_home"
 
@@ -39,26 +40,44 @@ stop_fake() {
   wait "$fake_pid" 2>/dev/null || true
   fake_pid=""
 }
-fake_src="$repo_root/e2e-claude-fake"
 cleanup() {
   stop_fake
-  rm -rf "$tmp" "$bin_dir" "$fake_src"
+  rm -rf "$tmp"
 }
 trap cleanup EXIT
 
 rk="$bin_dir/route-kit$suffix"
-go build -trimpath -o ".claude-clean-e2e-bin/route-kit$suffix" ./cmd/route-kit
+go build -trimpath -o "$(native "$rk")" ./cmd/route-kit
 [ -x "$rk" ] || fail "go build did not produce $rk"
 echo "built $rk for $goos"
 
-export HOME="$fake_home"
+export HOME="$(native "$fake_home")"
 unset CLAUDE_CONFIG_DIR
-mkdir -p "$tmp/scratch" "$tmp/config"
+mkdir -p "$tmp/scratch" "$tmp/config" "$tmp/fallback-temp"
 export CLAUDE_CODE_TMPDIR="$(native "$tmp/scratch")"
+export TMPDIR="$(native "$tmp/fallback-temp")"
 export XDG_CONFIG_HOME="$tmp/config"
 if [ "$goos" = "windows" ]; then
+  export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}CLAUDE_CODE_TMPDIR"
   export USERPROFILE="$(native "$fake_home")"
   export APPDATA="$(native "$tmp/config")"
+  export TMP="$TMPDIR" TEMP="$TMPDIR"
+  scratch_dir="$tmp/scratch/claude"
+else
+  scratch_dir="$tmp/scratch/claude-$(id -u)"
+fi
+neighbor="$tmp/scratch/claude-other-user"
+if [ "$goos" != "windows" ]; then
+  neighbor="$tmp/scratch/claude-$(($(id -u) + 1))"
+fi
+mkdir -p "$scratch_dir" "$neighbor"
+printf 'scratch sentinel\n' > "$scratch_dir/sentinel"
+printf 'neighbor sentinel\n' > "$neighbor/sentinel"
+if [ "$goos" = "darwin" ]; then
+  # The fixture has no keychain entries. Keep all keychain commands in the shim.
+  printf '#!/bin/sh\nexit 1\n' > "$bin_dir/security"
+  chmod +x "$bin_dir/security"
+  export PATH="$bin_dir:$PATH"
 fi
 
 sha_file() {
@@ -70,8 +89,12 @@ sha_file() {
 }
 
 snapshot() {
-  ( cd "$1" && find . -type f -print0 | while IFS= read -r -d '' f; do
-      printf '%s  %s\n' "$(sha_file "$f")" "${f#./}"
+  ( cd "$1" && find . -print0 | while IFS= read -r -d '' f; do
+      if [ -f "$f" ]; then
+        printf '%s  %s\n' "$(sha_file "$f")" "${f#./}"
+      else
+        printf 'entry  %s\n' "${f#./}"
+      fi
     done ) | LC_ALL=C sort > "$2"
 }
 
@@ -216,10 +239,78 @@ cat > "$fake_home/.claude/.claude.json" <<'JSON'
 }
 JSON
 
-# A legacy backup batch left behind by an older route-kit release.
-mkdir -p "$fake_home/route-kit-backups/20261211T194812Z"
-printf '{"created_at":"2026-12-11T19:48:12Z"}\n' > "$fake_home/route-kit-backups/20261211T194812Z/manifest.json"
-printf 'old config\n' > "$fake_home/route-kit-backups/20261211T194812Z/0001-.claude.json"
+node - "$(native "$fake_home")" "$(native "$tmp")" <<'JS'
+const fs = require("fs");
+const path = require("path");
+const [home, tmp] = process.argv.slice(2);
+for (const [index, rel] of [".claude.json", ".claude/.claude.json"].entries()) {
+  const file = path.join(home, rel);
+  const config = JSON.parse(fs.readFileSync(file, "utf8"));
+  const tag = index === 0 ? "default" : "legacy";
+  Object.assign(config, {
+    opusProMigrationComplete: true,
+    sonnet1m45MigrationComplete: index === 0,
+    fable5ToFableAliasMigrationTimestamp: 100 + index,
+    installMethod: "fixture-" + tag,
+    autoUpdatesProtectedForNative: index === 1,
+    officialMarketplaceAutoInstalled: true,
+    officialMarketplaceAutoInstallAttempted: false
+  });
+  config.mcpServers = { global: { command: tag + "-global", args: ["--fixture"] } };
+  config.projects ??= {
+    "/work/with-mcp": { allowedTools: ["Bash"], hasTrustDialogAccepted: true, lastCost: 1.5, lastSessionId: "s-1" },
+    "/work/usage-only": { lastCost: 0.25, lastSessionId: "s-2" }
+  };
+  Object.assign(config.projects["/work/with-mcp"], {
+    mcpServers: { demo: { command: tag + "-demo" } },
+    enabledMcpServers: [tag + "-enabled"],
+    disabledMcpServers: [tag + "-disabled"],
+    enabledMcpjsonServers: [tag + "-json-enabled"],
+    disabledMcpjsonServers: [tag + "-json-disabled"],
+    mcpContextUris: ["fixture:" + tag]
+  });
+  const json = JSON.stringify(config, null, 2) + "\n";
+  fs.writeFileSync(file, json);
+  fs.writeFileSync(path.join(tmp, "original-" + rel.replace("/", "-")), json);
+}
+
+// b72dfcd numbers the moved file and the JSON copy in step order.
+const root = path.join(home, "route-kit-backups");
+for (const name of ["20261211T194812Z", "20261211T194812Z.1", "20261211T194813Z", "20261211T194814Z"]) {
+  const dir = path.join(root, name);
+  fs.mkdirSync(dir, { recursive: true });
+  const backup = path.join(dir, "0002-.claude.json");
+  fs.writeFileSync(backup, '{"userID":"old-fixture"}\n');
+  const manifest = path.join(dir, "manifest.json");
+  if (name === "20261211T194813Z") continue; // Unrelated directory with the same naming pattern.
+  if (name === "20261211T194814Z") {
+    fs.writeFileSync(manifest, "{");
+    continue;
+  }
+  const moved = path.join(dir, "0001-history.jsonl");
+  const history = '{"type":"user"}\n';
+  fs.writeFileSync(moved, history);
+  fs.writeFileSync(manifest, JSON.stringify({
+    created_at: "2026-12-11T19:48:12Z",
+    retain_days: 7,
+    process_check: "ps",
+    items: [{
+      action: "move",
+      path: "~/.claude/history.jsonl",
+      resolved: path.join(home, ".claude", "history.jsonl"),
+      backup: moved,
+      bytes: Buffer.byteLength(history)
+    }, {
+      action: "remove-json-field",
+      path: "~/.claude.json",
+      resolved: path.join(home, ".claude.json"),
+      backup,
+      field: "userID",
+      bytes: 0
+    }]
+  }, null, 2) + "\n");
+}
+JS
 
 if [ "$goos" = "darwin" ]; then
   app_support="$fake_home/Library/Application Support"
@@ -236,12 +327,69 @@ if [ "$goos" = "darwin" ]; then
   printf 'node cache\n' > "$fake_home/Library/Caches/claude-cli-nodejs/cache.bin"
   printf 'desktop log\n' > "$fake_home/Library/Logs/Claude/main.log"
   printf 'safari history\n' > "$fake_home/Library/Safari/History.db"
+  mkdir -p "$fake_home/Applications/Claude.app/Contents"
+  printf 'fixture app bundle\n' > "$fake_home/Applications/Claude.app/Contents/Info.plist"
 fi
 
+protected_data="$tmp/protected-data"
+mkdir -p "$protected_data"
+cp "$repo_root/data/claude-paths.json" "$repo_root/data/claude-browser-domains.json" "$protected_data/"
+node - "$(native "$repo_root/data/claude-protected.json")" "$(native "$protected_data")" "$goos" > "$tmp/protected-files.txt" <<'JS'
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const [source, data, goos] = process.argv.slice(2);
+const entries = JSON.parse(fs.readFileSync(source, "utf8"));
+const files = new Map([
+  [".claude/settings.json", ""],
+  [".claude/settings.local.json", ""],
+  [".claude/CLAUDE.md", ""],
+  [".claude/keybindings.json", ""],
+  [".claude/skills", "/demo/SKILL.md"],
+  [".claude/plugins", "/demo/plugin.json"],
+  [".claude/hooks", "/hooks.json"],
+  [".claude/agents", "/user.md"],
+  [".claude/commands", "/demo.md"],
+  [".claude/rules", "/demo.md"],
+  [".claude/output-styles", "/demo.md"],
+  [".claude/workflows", "/demo.md"],
+  [".claude/themes", "/demo.json"],
+  ["Applications/Claude.app", "/Contents/Info.plist"]
+]);
+const app = "Applications/Claude.app";
+const declaration = ([rel, child]) => [
+  rel === app ? "/" + rel : "~/" + rel,
+  rel === app ? "darwin" : "all",
+  child ? "dir" : "file"
+];
+assert.deepEqual(entries.map(e => [e.path, e.platform, e.kind]).sort(), [...files].map(declaration).sort());
+const isolated = entries.map(e => e.path === "/" + app ? { ...e, path: "~/" + app } : e);
+const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value) + "\n");
+save(path.join(data, "claude-protected.json"), isolated);
+for (const e of isolated.filter(e => e.platform === "all" || e.platform === goos)) {
+  console.log(e.path.slice(2) + files.get(e.path.slice(2)));
+}
+JS
+
 snapshot "$fake_home" "$tmp/baseline.txt"
-[ -s "$tmp/baseline.txt" ] || fail "snapshot of the throwaway home is empty"
-files_total=$(wc -l < "$tmp/baseline.txt" | tr -d ' ')
-echo "created a throwaway home with $files_total file(s)"
+snapshot "$tmp/scratch" "$tmp/scratch-baseline.txt"
+snapshot "$fake_home/route-kit-backups" "$tmp/batches-baseline.txt"
+[ -n "$(baseline_sha .claude.json)" ] || fail "snapshot of the throwaway home is missing the config"
+
+assert_no_changes() {
+  snapshot "$fake_home" "$tmp/home-current.txt"
+  snapshot "$tmp/scratch" "$tmp/scratch-current.txt"
+  cmp "$tmp/baseline.txt" "$tmp/home-current.txt" || fail "$1 changed HOME or a backup batch"
+  cmp "$tmp/scratch-baseline.txt" "$tmp/scratch-current.txt" || fail "$1 changed scratch"
+}
+
+assert_protected_files() {
+  while IFS= read -r rel; do
+    [ -f "$fake_home/$rel" ] || fail "protected fixture $rel is missing"
+    [ "$(sha_file "$fake_home/$rel")" = "$(baseline_sha "$rel")" ] || fail "protected fixture $rel changed"
+  done < "$tmp/protected-files.txt"
+  ok "all applicable protected fixtures are byte-for-byte unchanged after $1"
+}
 
 mkdir "$tmp/standalone"
 cp "$rk" "$tmp/standalone/"
@@ -271,9 +419,22 @@ cp "$rk" "$tmp/standalone/"
 )
 ok "standalone plan uses bundled data and honors explicit overrides"
 
-node - "$(native "$tmp/plan.json")" "$goos" <<'JS'
+while IFS= read -r rel; do
+  node -e 'console.log(JSON.stringify([{platform: "all", kind: "file", layer: "high", path: "~/" + process.argv[1]}]))' \
+    "$rel" > "$protected_data/claude-paths.json"
+  expect_fail "overlaps a protected path" "explicit cleanup rule for $rel" \
+    "$rk" claude-clean plan --level high --data "$(native "$protected_data")" --json
+done < "$tmp/protected-files.txt"
+cp "$repo_root/data/claude-paths.json" "$protected_data/"
+
+"$rk" claude-clean apply > "$tmp/preview.txt"
+grep -q "dry run: nothing was deleted" "$tmp/preview.txt" || fail "apply preview did not report dry-run mode"
+assert_no_changes "plan and apply preview"
+
+node - "$(native "$tmp/plan.json")" "$goos" "$(native "$scratch_dir")" "$(native "$tmp/scratch")" <<'JS'
 const fs = require("fs");
-const [file, goos] = process.argv.slice(2);
+const path = require("path");
+const [file, goos, scratch, scratchRoot] = process.argv.slice(2);
 function fail(m) { console.error("::error::" + m); process.exit(1); }
 function ok(m) { console.log("ok: " + m); }
 const raw = fs.readFileSync(file, "utf8");
@@ -306,6 +467,11 @@ const mediumPaths = plan.steps.filter((x) => x.level === "medium").map((x) => x.
 for (const want of ["~/.claude/transcripts", "~/.claude/sessions", "~/.claude/projects"]) {
   if (!mediumPaths.includes(want)) fail("the medium layer does not list " + want);
 }
+const scratchSteps = plan.steps.filter(s => path.dirname(s.resolved) === scratchRoot);
+if (scratchSteps.length !== 1 || scratchSteps[0].resolved !== scratch ||
+    scratchSteps[0].level !== "medium" || scratchSteps[0].action !== "delete") {
+  fail("plan must delete only the current user's isolated scratch directory at medium");
+}
 const lowPaths = plan.steps.filter((x) => x.level === "low").map((x) => x.path);
 if (!lowPaths.includes("~/.claude/.last-cleanup")) fail("the low layer does not list ~/.claude/.last-cleanup");
 const fields = plan.steps.filter((x) => x.kind === "json-field").map((x) => x.field);
@@ -313,22 +479,25 @@ if (fields.length < 7) fail("the plan only lists " + fields.length + " json fiel
 if (!fields.includes("numStartups")) fail("the high layer does not list numStartups");
 if (!fields.includes("oauthAccount")) fail("the high layer does not list oauthAccount");
 const subfields = plan.steps.filter((x) => x.kind === "json-subfield");
-if (subfields.length !== 1) fail("the plan lists " + subfields.length + " json-subfield step(s), want 1 (projects)");
-const projects = subfields[0];
-if (projects.field !== "projects" || projects.level !== "medium") fail("the projects step is " + JSON.stringify(projects));
-if (!Array.isArray(projects.subfields) || !projects.subfields.includes("mcpServers")) fail("the projects step does not list the MCP subkeys to keep");
+const targets = ["~/.claude.json", "~/.claude/.claude.json"].sort().join(",");
+if (subfields.map(s => s.path).sort().join(",") !== targets) fail("plan must prune projects in both config files");
+for (const projects of subfields) {
+  if (projects.field !== "projects" || projects.level !== "medium") fail("invalid projects step");
+  if (!Array.isArray(projects.subfields) || !projects.subfields.includes("mcpServers")) fail("the projects step does not list the MCP subkeys to keep");
+}
 if (!Array.isArray(plan.json_reports)) fail("json_reports is missing");
-const projectReport = plan.json_reports.find((r) => r.field === "projects");
-if (!projectReport) fail("the plan has no report for the projects object");
-if (projectReport.kept !== 1 || projectReport.removed !== 1) {
-  fail("the projects report says kept=" + projectReport.kept + " removed=" + projectReport.removed + ", want 1 and 1");
+const projectReports = plan.json_reports.filter(r => r.field === "projects");
+if (projectReports.map(r => r.path).sort().join(",") !== targets) fail("both config files must report projects");
+for (const report of projectReports) {
+  if (report.kept !== 1 || report.removed !== 1) fail("each projects report must keep one project and remove one project");
 }
 const newKeyReport = plan.json_reports.find((r) => !r.field && Array.isArray(r.new_keys) && r.new_keys.includes("other"));
 if (!newKeyReport) fail("the plan does not report the unknown top-level key");
 if (!Array.isArray(plan.notes) || !plan.notes.some((n) => /forget/.test(n))) fail("the plan does not say that Claude forgets the project notes");
 const legacy = plan.steps.filter((s) => s.old_backup === true);
-if (legacy.length !== 1) fail("the plan lists " + legacy.length + " legacy backup batch(es), want 1");
-if (legacy[0].level !== "high") fail("the legacy backup batch is not a high-layer step");
+const batches = legacy.map(s => path.basename(s.resolved)).sort().join(",");
+if (batches !== "20261211T194812Z,20261211T194812Z.1") fail("plan did not select exactly the two valid legacy batches: " + batches);
+if (legacy.some(s => s.level !== "high")) fail("a legacy backup batch is not a high-layer step");
 if (plan.old_backup_bytes <= 0) fail("old_backup_bytes is not reported");
 if (!res.telemetry || Object.keys(res.telemetry).length === 0) fail("telemetry state is missing");
 if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claude") {
@@ -382,14 +551,20 @@ fi
 # it must refuse instead of silently cleaning. --yes still cannot be combined with
 # --skip-process-check.
 expect_fail "not a terminal" "the low layer refuses to run without a terminal" \
-  bash -c "printf '' | '$rk' claude-clean apply --level low --apply"
+  "$rk" claude-clean apply --level low --apply < <(printf '')
+for layer in medium high; do
+  expect_fail "not a terminal" "the $layer layer refuses to run without a terminal" \
+    "$rk" claude-clean apply --level "$layer" --apply < <(printf '')
+  assert_no_changes "$layer confirmation refusal"
+done
 expect_fail "cannot be combined with --yes" "--skip-process-check and --yes conflict" \
   "$rk" claude-clean apply --level low --apply --yes --skip-process-check
 
-# every layer deletes directly; drive the CONFIRM prompt by piping the magic word.
-"$rk" claude-clean apply --level medium --apply --yes --json > "$tmp/apply-medium.json"
+assert_no_changes "unconfirmed apply"
+# Drive the confirmed, non-interactive path with --yes and an explicit pipe.
+"$rk" claude-clean apply --level medium --apply --yes --json < <(printf '') > "$tmp/apply-medium.json"
 
-node - "$(native "$tmp/apply-medium.json")" <<'JS'
+node - "$(native "$tmp/apply-medium.json")" "$(native "$scratch_dir")" <<'JS'
 const fs = require("fs");
 const file = process.argv[2];
 function fail(m) { console.error("::error::" + m); process.exit(1); }
@@ -406,8 +581,16 @@ for (const s of deleted) {
   }
 }
 if (res.deleted_bytes <= 0) fail("apply did not report the deleted bytes");
+if (!deleted.some(s => s.action === "delete" && s.resolved === process.argv[3])) fail("medium did not record the isolated scratch deletion");
 ok("every medium-layer target was deleted and recorded");
 JS
+[ ! -e "$scratch_dir" ] || fail "medium left the current user's scratch fixture"
+snapshot "$tmp/scratch" "$tmp/scratch-after-medium.txt"
+awk -v user="${scratch_dir##*/}" '$2 != user && index($2, user "/") != 1' \
+  "$tmp/scratch-baseline.txt" > "$tmp/scratch-expected.txt"
+cmp "$tmp/scratch-expected.txt" "$tmp/scratch-after-medium.txt" || fail "medium changed neighboring scratch"
+snapshot "$fake_home/route-kit-backups" "$tmp/batches-after-medium.txt"
+cmp "$tmp/batches-baseline.txt" "$tmp/batches-after-medium.txt" || fail "medium changed old batches"
 
 for rel in .claude/history.jsonl .claude/file-history .claude/plans .claude/tasks .claude/transcripts .claude/sessions .claude/projects .claude/agent-memory; do
   if [ -e "$fake_home/$rel" ]; then
@@ -425,59 +608,75 @@ done
 [ -e "$fake_home/.claude/.last-cleanup" ] || fail "the low-layer .last-cleanup was removed by a medium-layer apply"
 ok "medium-layer targets are gone, subagents and tool-results included, and unrecognized entries are untouched"
 
-node - "$(native "$fake_home/.claude.json")" "$(native "$fake_home/.claude/.claude.json")" <<'JS'
-const fs = require("fs");
-const [path, legacy] = process.argv.slice(2);
-function fail(m) { console.error("::error::" + m); process.exit(1); }
-function ok(m) { console.log("ok: " + m); }
-const d = JSON.parse(fs.readFileSync(path, "utf8"));
-for (const gone of ["theme", "skillUsage", "other"]) {
-  if (gone in d) fail("the medium layer left " + gone + " in .claude.json");
-}
-if (!("cachedGrowthBookFeatures" in d)) fail("a medium-layer apply removed the low-layer cache key");
-if (!d.mcpServers || !d.mcpServers.global) fail("the medium layer dropped the global MCP servers");
-if (!("migrationVersion" in d)) fail("the medium layer dropped the migration marker");
-if (!d.projects) fail("the medium layer dropped the whole projects object");
-if (Object.keys(d.projects).length !== 1) {
-  fail("projects = " + JSON.stringify(Object.keys(d.projects)) + ", want only the project that keeps MCP");
-}
-const kept = d.projects["/work/with-mcp"];
-if (!kept) fail("the project with mcpServers was removed");
-if (!kept.mcpServers || !kept.mcpServers.demo) fail("the project lost its MCP server");
-for (const gone of ["allowedTools", "hasTrustDialogAccepted", "lastCost", "lastSessionId"]) {
-  if (gone in kept) fail("the project kept " + gone);
-}
-if ("/work/usage-only" in d.projects) fail("a project with only usage traces survived");
-if (Object.keys(kept).length !== 1) fail("the kept project still has extra subkeys: " + JSON.stringify(Object.keys(kept)));
-ok("projects keep only the MCP subkeys, and a project without MCP is gone entirely");
+assert_protected_json() {
+  node - "$(native "$fake_home")" "$(native "$tmp")" "$1" <<'JS'
+const { isDeepStrictEqual } = require("node:util");
+const fs = require("node:fs");
+const path = require("node:path");
+const [home, tmp, layer] = process.argv.slice(2);
+const markers = [
+  "migrationVersion", "opusProMigrationComplete", "sonnet1m45MigrationComplete",
+  "fable5ToFableAliasMigrationTimestamp", "installMethod", "autoUpdatesProtectedForNative",
+  "officialMarketplaceAutoInstalled", "officialMarketplaceAutoInstallAttempted"
+];
+const mcpKeys = [
+  "mcpServers", "enabledMcpServers", "disabledMcpServers",
+  "enabledMcpjsonServers", "disabledMcpjsonServers", "mcpContextUris"
+];
+const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+function fail(message) { console.error("::error::" + message); process.exit(1); }
+for (const rel of [".claude.json", ".claude/.claude.json"]) {
+  const before = read(path.join(tmp, "original-" + rel.replace("/", "-")));
+  const after = read(path.join(home, rel));
+  function check(original, actual, key) {
+    if (!Object.hasOwn(original, key) || !Object.hasOwn(actual, key) ||
+        !isDeepStrictEqual(actual[key], original[key])) {
+      fail(layer + " changed " + rel + " protected key " + key);
+    }
+  }
+  for (const key of ["mcpServers", ...markers]) check(before, after, key);
+  if (!after.projects || Object.keys(after.projects).join(",") !== "/work/with-mcp") {
+    fail(layer + " did not keep exactly the MCP project in " + rel);
+  }
+  const project = after.projects["/work/with-mcp"];
+  if (Object.keys(project).length !== mcpKeys.length) fail(layer + " kept extra or missing project keys in " + rel);
+  for (const key of mcpKeys) check(before.projects["/work/with-mcp"], project, key);
+  for (const key of ["theme", "skillUsage", "other"]) {
+    if (key in after) fail(layer + " left " + key + " in " + rel);
+  }
+  if (rel === ".claude.json") check(before, after, "cachedGrowthBookFeatures");
 
-const old = JSON.parse(fs.readFileSync(legacy, "utf8"));
-if ("theme" in old) fail("the legacy .claude.json kept theme");
-if (!("userID" in old)) fail("the medium layer also removed the high-layer userID from the legacy file");
-for (const stay of ["migrationVersion", "opusProMigrationComplete"]) {
-  if (!(stay in old)) fail("the legacy .claude.json lost the migration marker " + stay);
+  const identity = ["userID", "machineID", "numStartups", "firstStartTime", "firstStartVersion", "oauthAccount"];
+  if (layer === "medium") {
+    for (const key of identity.filter(k => k in before)) check(before, after, key);
+  } else {
+    for (const key of identity) {
+      if (key in after) fail(layer + " left " + key + " in " + rel);
+    }
+  }
+  if (rel === ".claude/.claude.json") {
+    const expectedCount = markers.length + 2 + (layer === "medium" ? 1 : 0);
+    if (Object.keys(after).length !== expectedCount) fail(layer + " left unexpected legacy config keys");
+  }
 }
-if (Object.keys(old).length !== 3) fail("the legacy .claude.json has " + JSON.stringify(Object.keys(old)));
-ok("the legacy .claude/.claude.json loses its medium keys and keeps the migration markers");
+console.log("ok: " + layer + " preserved the MCP values and eight migration markers in both config files");
 JS
+}
 
-for rel in .claude/settings.json .claude/settings.local.json .claude/CLAUDE.md .claude/keybindings.json .claude/skills/demo/SKILL.md .claude/plugins/demo/plugin.json .claude/hooks/hooks.json .claude/agents/user.md .claude/commands/demo.md .claude/rules/demo.md .claude/output-styles/demo.md .claude/workflows/demo.md .claude/themes/demo.json; do
-  [ -e "$fake_home/$rel" ] || fail "protected path $rel is missing after apply"
-  now=$(sha_file "$fake_home/$rel")
-  was=$(baseline_sha "$rel")
-  [ "$now" = "$was" ] || fail "protected path $rel changed after apply"
-done
-ok "every one of the 13 protected paths is byte-for-byte unchanged after apply"
+assert_protected_json medium
+assert_protected_files medium
 
 if [ "$goos" != "darwin" ]; then
   printf '{"claudeAiOauth":{"accessToken":"fake"}}\n' > "$fake_home/.claude/.credentials.json"
   chmod 600 "$fake_home/.claude/.credentials.json" 2>/dev/null || true
 fi
 
-"$rk" claude-clean apply --level high --apply --yes --json > "$tmp/apply-high.json"
+"$rk" claude-clean apply --level high --apply --yes --data "$(native "$protected_data")" \
+  --json < <(printf '') > "$tmp/apply-high.json"
 
 node - "$(native "$tmp/apply-high.json")" "$goos" <<'JS'
 const fs = require("fs");
+const path = require("path");
 const [file, goos] = process.argv.slice(2);
 function fail(m) { console.error("::error::" + m); process.exit(1); }
 function ok(m) { console.log("ok: " + m); }
@@ -499,38 +698,13 @@ if (goos !== "darwin") {
     fail("high layer did not delete the credential file");
   }
 }
-if (!deleted.some((s) => s.old_backup === true)) fail("the high layer did not delete the legacy backup batch");
-ok("high layer removed the identity fields and the legacy backup batch");
+const batches = deleted.filter(s => s.old_backup === true).map(s => path.basename(s.resolved)).sort().join(",");
+if (batches !== "20261211T194812Z,20261211T194812Z.1") fail("high did not delete exactly the two valid legacy batches");
+ok("high layer removed the identity fields and both valid legacy backup batches");
 JS
 
-node - "$(native "$fake_home/.claude.json")" <<'JS'
-const fs = require("fs");
-const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-function fail(m) { console.error("::error::" + m); process.exit(1); }
-function ok(m) { console.log("ok: " + m); }
-for (const gone of ["userID", "machineID", "numStartups", "firstStartTime", "firstStartVersion", "oauthAccount"]) {
-  if (gone in d) fail("after apply, .claude.json still holds " + gone);
-}
-if (!d.mcpServers || !d.mcpServers.global) fail("apply dropped the global MCP servers");
-if (!("migrationVersion" in d)) fail("apply dropped the migration marker");
-const project = d.projects && d.projects["/work/with-mcp"];
-if (!project) fail("a high-layer apply dropped the projects object");
-if (!project.mcpServers || !project.mcpServers.demo) fail("a high-layer apply dropped the project MCP servers");
-ok("apply removed the high-layer fields and kept the MCP servers and migration marker");
-JS
-
-node - "$(native "$fake_home/.claude/.claude.json")" <<'JS'
-const fs = require("fs");
-const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-function fail(m) { console.error("::error::" + m); process.exit(1); }
-function ok(m) { console.log("ok: " + m); }
-if ("userID" in d) fail("the high layer left userID in the legacy .claude.json");
-const keys = Object.keys(d).sort();
-if (keys.join(",") !== "migrationVersion,opusProMigrationComplete") {
-  fail("the legacy .claude.json is " + JSON.stringify(keys) + ", want the two migration markers");
-}
-ok("the high layer removed userID from the legacy .claude.json and left the migration markers");
-JS
+assert_protected_json high
+assert_protected_files high
 
 if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude/config.json" ]; then
   fail "the Claude Desktop data directory survived a high-layer apply"
@@ -540,8 +714,10 @@ if [ "$goos" != "darwin" ] && [ -e "$fake_home/.claude/.credentials.json" ]; the
   fail "the credential file survived a high-layer apply"
 fi
 
-[ ! -e "$fake_home/route-kit-backups/20261211T194812Z" ] || fail "the legacy backup batch survived a high-layer apply"
-ok "the legacy backup batch is gone"
+awk '$2 !~ /^20261211T194812Z(\.1)?(\/|$)/' "$tmp/batches-baseline.txt" > "$tmp/batches-expected.txt"
+snapshot "$fake_home/route-kit-backups" "$tmp/batches-after-high.txt"
+cmp "$tmp/batches-expected.txt" "$tmp/batches-after-high.txt" || fail "high did not preserve exactly the unrelated and corrupt batch fixtures"
+ok "only the valid legacy batches are gone"
 
 alt_dir="$tmp/alt-config"
 mkdir -p "$alt_dir/cache" "$alt_dir/projects/alt/memory" "$alt_dir/skills/demo" "$alt_dir/state"
@@ -572,7 +748,8 @@ for (const s of plan.steps) {
 ok("--config-dir is reported as the source and nothing outside it is planned");
 JS
 
-"$rk" claude-clean apply --level medium --apply --yes --config-dir "$(native "$alt_dir")" --json > "$tmp/apply-alt.json"
+"$rk" claude-clean apply --level medium --apply --yes --config-dir "$(native "$alt_dir")" \
+  --json < <(printf '') > "$tmp/apply-alt.json"
 
 node - "$(native "$tmp/apply-alt.json")" <<'JS'
 const fs = require("fs");
@@ -635,8 +812,7 @@ JS
 grep -q "config dir: .*alt-config (from --config-dir)" "$tmp/plan-alt.txt" || fail "the text plan does not print the config dir and its source"
 ok "the text plan prints the config dir and where it came from"
 
-mkdir -p "$fake_src"
-cat > "$fake_src/main.go" <<'GO'
+cat > "$tmp/fake-claude.go" <<'GO'
 package main
 
 import "time"
@@ -645,7 +821,7 @@ func main() {
 	time.Sleep(2 * time.Minute)
 }
 GO
-go build -trimpath -o "$bin_dir/claude$suffix" ./e2e-claude-fake
+go build -trimpath -o "$(native "$bin_dir/claude$suffix")" "$(native "$tmp/fake-claude.go")"
 "$bin_dir/claude$suffix" < "$fake_home/.claude/telemetry/events.log" > /dev/null 2> "$tmp/fake.err" &
 fake_pid=$!
 sleep 2
@@ -654,7 +830,7 @@ if [ -s "$tmp/fake.err" ]; then
 fi
 echo "simulated a running Claude as $bin_dir/claude$suffix"
 expect_fail "Claude is running" "apply refuses to run while Claude is running" \
-  "$rk" claude-clean apply --level low --apply --yes
+  "$rk" claude-clean apply --level low --apply --yes < <(printf '')
 
 stop_fake
 
