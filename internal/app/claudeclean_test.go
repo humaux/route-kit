@@ -445,6 +445,62 @@ func TestClaudePlanWithoutSettings(t *testing.T) {
 	if result.CleanupPeriodDays != nil || result.DesktopSessionCleanupPeriodDays != nil {
 		t.Fatalf("cleanup hints = %v/%v, want nil", result.CleanupPeriodDays, result.DesktopSessionCleanupPeriodDays)
 	}
+	if len(result.Plan.Warnings) != 0 {
+		t.Fatalf("missing settings file produced warnings: %v", result.Plan.Warnings)
+	}
+}
+
+func TestClaudePlanKeepsValidRetentionPeriod(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ body, invalid string }{
+		{`{"cleanupPeriodDays":7,"desktopSessionCleanupPeriodDays":"private-fixture"}`, "desktopSessionCleanupPeriodDays"},
+		{`{"cleanupPeriodDays":null,"desktopSessionCleanupPeriodDays":7}`, "cleanupPeriodDays"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res, err := ClaudePlan(t.Context(), newFakeClaude().ports(), ClaudeOptions{ConfigDir: dir})
+		valid, invalid := res.CleanupPeriodDays, res.DesktopSessionCleanupPeriodDays
+		if tc.invalid == "cleanupPeriodDays" {
+			valid, invalid = invalid, valid
+		}
+		want := []string{"settings.json contains an invalid " + tc.invalid + ". Its value is unknown."}
+		if err != nil || valid == nil || *valid != 7 || invalid != nil || !reflect.DeepEqual(res.Plan.Warnings, want) {
+			t.Errorf("expected only %s to be unknown, got %+v, %v", tc.invalid, res, err)
+		}
+	}
+}
+
+func TestClaudePlanUnavailableSettings(t *testing.T) {
+	for name, body := range map[string]string{
+		"malformed":     `{"private-fixture":`,
+		"wrong type":    `{"desktopSessionCleanupPeriodDays":"private-fixture"}`,
+		"not an object": "null",
+		"null period":   `{"cleanupPeriodDays":null}`,
+		"directory":     "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			if body == "" {
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f := newFakeClaude(dirEntry("~/.claude/cache", claudeclean.LevelLow, 10))
+			f.inv.inv.Warnings = []string{"existing warning"}
+			result, err := ClaudePlan(t.Context(), f.ports(), ClaudeOptions{ConfigDir: dir})
+			if err != nil || len(result.Plan.Steps) != 1 || result.CleanupPeriodDays != nil || result.DesktopSessionCleanupPeriodDays != nil {
+				t.Fatalf("expected the remaining plan with unknown periods, got %+v, %v", result, err)
+			}
+			want := []string{"existing warning", "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."}
+			if !reflect.DeepEqual(result.Plan.Warnings, want) {
+				t.Fatalf("expected a fixed, redacted warning, got %q", result.Plan.Warnings)
+			}
+		})
+	}
 }
 
 func TestClaudePlanMarksEveryPlanIrreversible(t *testing.T) {

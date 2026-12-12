@@ -48,6 +48,7 @@ type ClaudePlanResult struct {
 	SkipPromptHistory               bool             `json:"skip_prompt_history"`
 	CleanupPeriodDays               *int             `json:"cleanup_period_days"`
 	DesktopSessionCleanupPeriodDays *int             `json:"desktop_session_cleanup_period_days"`
+	SettingsUnavailable             bool             `json:"-"`
 }
 
 type ClaudeApplyResult struct {
@@ -72,13 +73,23 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
-	cleanup, desktop := settingsCleanupDays(opts.ConfigDir)
+	cleanup, desktop, unavailable := settingsCleanupDays(opts.ConfigDir)
+	if unavailable {
+		warning := "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."
+		if cleanup != nil {
+			warning = "settings.json contains an invalid desktopSessionCleanupPeriodDays. Its value is unknown."
+		} else if desktop != nil {
+			warning = "settings.json contains an invalid cleanupPeriodDays. Its value is unknown."
+		}
+		plan.Warnings = append(plan.Warnings, warning)
+	}
 	return ClaudePlanResult{
 		Plan:                            plan,
 		Telemetry:                       telemetryState(),
 		SkipPromptHistory:               os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
 		CleanupPeriodDays:               cleanup,
 		DesktopSessionCleanupPeriodDays: desktop,
+		SettingsUnavailable:             unavailable,
 	}, nil
 }
 
@@ -167,20 +178,33 @@ func telemetryState() map[string]bool {
 	return out
 }
 
-func settingsCleanupDays(configDir string) (*int, *int) {
+func settingsCleanupDays(configDir string) (cleanup, desktop *int, unavailable bool) {
 	if configDir == "" {
-		return nil, nil
+		return nil, nil, false
 	}
 	raw, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
 	if err != nil {
-		return nil, nil
+		return nil, nil, !errors.Is(err, os.ErrNotExist)
 	}
-	var settings struct {
-		CleanupPeriodDays               *int `json:"cleanupPeriodDays"`
-		DesktopSessionCleanupPeriodDays *int `json:"desktopSessionCleanupPeriodDays"`
+	var settings *struct {
+		CleanupPeriodDays               json.RawMessage `json:"cleanupPeriodDays"`
+		DesktopSessionCleanupPeriodDays json.RawMessage `json:"desktopSessionCleanupPeriodDays"`
 	}
-	if err := json.Unmarshal(raw, &settings); err != nil {
-		return nil, nil
+	if err := json.Unmarshal(raw, &settings); err != nil || settings == nil {
+		return nil, nil, true
 	}
-	return settings.CleanupPeriodDays, settings.DesktopSessionCleanupPeriodDays
+	// An omitted key uses the client default. An explicit null is not a day count.
+	parseDays := func(value json.RawMessage) (*int, bool) {
+		if value == nil {
+			return nil, true
+		}
+		var days *int
+		if err := json.Unmarshal(value, &days); err != nil || days == nil {
+			return nil, false
+		}
+		return days, true
+	}
+	cleanup, cleanupOK := parseDays(settings.CleanupPeriodDays)
+	desktop, desktopOK := parseDays(settings.DesktopSessionCleanupPeriodDays)
+	return cleanup, desktop, !cleanupOK || !desktopOK
 }

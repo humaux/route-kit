@@ -117,6 +117,10 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
 | Windows（ARM64） | `route-kit-__TAG__-windows-arm64.exe` |
 | Linux（x86_64 / ARM64） | `route-kit-__TAG__-linux-amd64` / `route-kit-__TAG__-linux-arm64` |
 
+### 从旧版迁移 Claude 清理命令
+
+`route-kit claude-clean apply --apply` 直接删除，不再创建备份，删除后无法恢复。旧脚本中的 `claude-clean restore` 和 `claude-clean purge-backup` 已移除。执行前请用 `route-kit claude-clean plan --level high` 核对旧版留下的备份批次。自定义备份目录需在预览和执行时分别用 `--old-backups <dir>` 指定，可重复传入。通过核验的批次会在执行 `high` 或 `all` 时删除。`route-kit posture restore` 仍可从备份恢复系统设置。
+
 ## 校验下载文件
 
 ```sh
