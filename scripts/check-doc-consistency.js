@@ -49,6 +49,30 @@ for (const file of orderFiles) {
   }
 }
 
+const clientAssets = [
+  "route-kit-mihomo.js", "route-kit-flclash.js", "route-kit-shadowrocket.conf",
+  "route-kit-surge.sgmodule", "route-kit-v2rayn-routing.json", "route-kit-geosite.dat", "route-kit-geoip.dat"
+];
+for (const [file, channel] of [["README.md", "latest/download"], [".github/release-notes.md", "download/__TAG__"]]) {
+  const doc = read(file);
+  const base = "https://github.com/humaux/route-kit/releases/" + channel + "/";
+  for (const asset of clientAssets) {
+    if (!doc.includes(base + asset)) report(file, 0, "missing client URL for " + asset);
+  }
+  const example = [...doc.matchAll(/```json\r?\n([\s\S]*?)```/g)].find((m) => m[1].includes("sing-box-"));
+  if (!example) {
+    report(file, 0, "missing sing-box route example");
+    continue;
+  }
+  const { route } = JSON.parse(example[1]);
+  const [source] = route.rule_set;
+  if (source.type !== "remote" || source.url !== base + "sing-box-{tag}.srs" ||
+      !Array.isArray(source.tag) || source.tag.join(",") !== setIDs.join(",") ||
+      route.rules.map((rule) => rule.rule_set).join(",") !== setIDs.join(",")) {
+    report(file, 0, "sing-box example must load and route all sets in order");
+  }
+}
+
 const readmeLines = read("README.md").split("\n");
 const ciLines = read(".github/workflows/ci.yml").split("\n");
 for (const command of ["build", "verify", "doctor"]) {
