@@ -9,9 +9,11 @@ const sites = [
   "https://github.com/humaux/route-kit", "https://www.wikipedia.org/", "https://developer.mozilla.org/"
 ];
 
-async function readPage(page) {
-  const metric = await page.evaluate(() => {
+async function readPage(page, responseURL, timeOrigin) {
+  const metric = await page.evaluate(({ expected, start }) => {
     const nav = performance.getEntriesByType("navigation")[0];
+    if (expected && (nav?.name !== expected || location.origin !== new URL(expected).origin ||
+        (start !== undefined && performance.timeOrigin !== start))) return { status: "unverified" };
     const text = document.body?.innerText.trim() || "";
     const restricted = /验证码|安全验证|访问受限|请先登录|just a moment|verify you are human|captcha/i.test(document.title + " " + text.slice(0, 280));
     const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime;
@@ -20,10 +22,10 @@ async function readPage(page) {
       ttfb: nav?.responseStart ? Math.round(nav.responseStart) : null,
       fcp: fcp ? Math.round(fcp) : null, lcp: window.observedPaint || null
     };
-  });
+  }, { expected: responseURL, start: timeOrigin });
   // Page-owned values must never supply text to the workflow log.
   const ms = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
-  const status = ["observed", "restricted"].includes(metric.status) ? metric.status : "insufficient-content";
+  const status = ["observed", "restricted", "unverified"].includes(metric.status) ? metric.status : "insufficient-content";
   return { status, ttfb: ms(metric.ttfb), fcp: ms(metric.fcp), lcp: ms(metric.lcp) };
 }
 
@@ -73,14 +75,15 @@ async function main() {
         for (const visit of ["first", "repeat"]) {
           const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 13000 });
           const http = response?.status();
-          if (!response?.ok() || new URL(page.url()).hostname !== host) {
+          if (!response?.ok() || new URL(response.url()).origin !== new URL(url).origin) {
             console.log(JSON.stringify({ host, visit, http, status: [401,403,429,461,471].includes(http) ? "restricted" : "unverified" }));
             break;
           }
+          const start = await page.evaluate(() => performance.timeOrigin);
           await page.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
           // A bounded paint sample, not a final field LCP.
           await page.waitForTimeout(1000);
-          const metric = await readPage(page);
+          const metric = await readPage(page, response.url(), start);
           console.log(JSON.stringify({ host, visit, http, ...metric }));
           if (metric.status !== "observed") break;
           if (visit === "first") await page.goto("about:blank");

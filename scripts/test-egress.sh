@@ -5,17 +5,20 @@ set -euo pipefail
 curl() {
   case "${SCENARIO}" in
     timeout) return 28 ;;
-    empty) return 0 ;;
-    invalid) echo '<html>no connection</html>' ;;
-    nonpublic) echo '192.0.2.5' ;;
+    empty) printf '\n200' ;;
+    invalid) printf '<html>no connection</html>\n200' ;;
+    nonpublic) printf '192.0.2.5\n200' ;;
+    redirect) printf '192.0.2.5\n302' ;;
   esac
 }
 export -f curl
-for scenario in timeout empty invalid nonpublic; do
-  if SCENARIO="$scenario" bash scripts/check-egress.sh >/dev/null 2>&1; then
-    echo "::error::egress gate accepted $scenario"
+for scenario in timeout empty invalid nonpublic redirect; do
+  status=0
+  output=$(SCENARIO="$scenario" bash scripts/check-egress.sh 2>&1) || status=$?
+  if [[ $status != 1 || $output != '::error::proxy egress check failed (request failed or invalid address)' ]]; then
+    echo "::error::unexpected egress result for $scenario"
     exit 1
   fi
 done
 # The positive check uses the actual HTTPS service in the protected main job.
-echo "Verified simulated timeout, empty body, malformed and non-public egress"
+echo "Verified simulated timeout, empty body, malformed, non-public and redirected egress"

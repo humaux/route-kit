@@ -275,7 +275,7 @@ route-kit has no override layer. Put your own rules in your client config **befo
 
 Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go build` or `go test` locally; see [AGENTS.md](AGENTS.md).
 
-The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. This test leaves the VPN off. On `main`, CI checks public release links separately from the current build. Only the protected subscription job runs live proxy requests and browser visits. Compare timings within the same runner and site. A desktop result cannot predict phone latency.
+The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Compare timings within the same runner and site. A desktop result cannot predict phone latency.
 
 ## 简介（中文）
 
@@ -353,7 +353,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 ### 怎样看 CI 的客户端测试结果
 
 - `native` 用回环接收端验证三个内核的实际出口。`android-clients` 在模拟器上启动 FlClash 和 v2rayNG，并核对 v2rayNG 导入和导出的 10 条规则及顺序。模拟器未启用 VPN。
-- 主线分别检查已发布的下载链接和本次构建的规则。`subscription-wiring` 通过 Mihomo 访问公开站点，记录命中策略、请求耗时与浏览器首访和复访。`connects=0` 表示成功请求复用了连接。受限和失败请求不计入速度对比。
+- 主线和手动触发的 CI 分别检查已发布的下载链接和本次构建的规则。`subscription-wiring` 通过 Mihomo 访问公开站点，记录命中策略、请求耗时与浏览器首访和复访。`connects=0` 表示成功请求复用了连接。受限和失败请求不计入速度对比。
 - 比较同一台机器、同一网站的结果。手机与电脑可以共用规则，首次连接、页面绘制和应用流畅度仍要分设备测量。
 
 ### 代理网页首次打开慢

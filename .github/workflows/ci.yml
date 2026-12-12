@@ -96,7 +96,7 @@ jobs:
           grep -F 'latest route-kit-mihomo.js checksum mismatch' corrupt.log
           node scripts/test-public-downloads.js --self-test
       - name: Verify public release downloads
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
         timeout-minutes: 4
         run: node scripts/test-public-downloads.js
       - &browser-tools
