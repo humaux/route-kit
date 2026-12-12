@@ -9,7 +9,7 @@ on:
         default: ""
         type: string
       auto_suffix:
-        description: Use the bare UTC date if unused, otherwise increment the highest numeric suffix (default 0)
+        description: Use the bare UTC date only if no tag for that date exists. Otherwise use .1 or increment the highest numeric suffix.
         required: false
         default: false
         type: boolean

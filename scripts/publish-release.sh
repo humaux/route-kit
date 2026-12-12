@@ -23,11 +23,19 @@ next_tag() {
 }
 
 is_tag_conflict() {
-  local error="$1" candidate="$2"
-  case "${error}" in
-    "HTTP 422: Validation Failed"$'\n'*) error="${error#*$'\n'}" ;;
-    "HTTP 422: "*) error="${error#HTTP 422: }" ;;
-  esac
+  local error="$1" candidate="$2" header url="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases"
+  # gh includes the request URL for both draft creation and publication.
+  if [[ ${error} == *$'\n'* ]]; then
+    header="${error%%$'\n'*}"
+    if [[ ${header} != "HTTP 422: Validation Failed" &&
+          ${header} != "HTTP 422: Validation Failed (${url})" &&
+          ! ${header} =~ ^"HTTP 422: Validation Failed (${url}/"[0-9]+")"$ ]]; then
+      return 1
+    fi
+    error="${error#*$'\n'}"
+  else
+    error="${error#HTTP 422: }"
+  fi
   case "${error}" in
     "tag_name was used by an immutable release") return 0 ;;
     "tag_name already_exists"|"tag_name already exists"|"Release.tag_name already_exists"|"Release.tag_name already exists") return 0 ;;
