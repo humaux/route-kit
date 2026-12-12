@@ -18,6 +18,14 @@ var code = std.loadFile(scriptPath);
 if (!code) {
   fail("cannot read " + scriptPath);
 }
+var nativeDecodes = 0;
+var decode = Uint8Array.prototype.setFromBase64;
+if (scriptArgs[2]) {
+  Uint8Array.prototype.setFromBase64 = function (data) {
+    nativeDecodes++;
+    return decode.call(this, data);
+  };
+}
 var started = Date.now();
 std.evalScript(code);
 if (typeof globalThis.main !== "function") {
@@ -40,11 +48,14 @@ var sample = {
     { name: "node-b", type: "ss", server: "198.51.100.11", port: 8388 }
   ],
   "proxy-groups": [
-    { name: "Auto", type: "url-test", proxies: ["node-a", "node-b"] }
+    { name: "Manual", type: "select", proxies: ["node-b", "node-a"] },
+    { name: "Auto", type: "url-test", proxies: ["node-a", "node-b"], url: "https://example.com/", tolerance: 50, lazy: true },
+    { name: "Regional", type: "url-test", proxies: ["node-b"] }
   ],
   rules: ["MATCH,DIRECT"]
 };
 
+var originalGroups = JSON.stringify(sample["proxy-groups"]);
 var res = globalThis.main(sample);
 var elapsed = Date.now() - started;
 var expectedProviders = [
@@ -72,14 +83,18 @@ for (var i = 0; i < expectedProviders.length; i++) {
   }
 }
 if (scriptArgs[2]) {
+  Uint8Array.prototype.setFromBase64 = decode;
+  assertEq(nativeDecodes, expectedProviders.length, "native Base64 decodes");
   std.out.puts("QuickJS: nine inline lists verified, eval + main " + elapsed + " ms\n");
   if (elapsed >= 10000) fail("FlClash execution budget exceeded");
 }
+assertEq(JSON.stringify(res["proxy-groups"].slice(2)), originalGroups, "subscription groups");
+assertEq(res["proxy-groups"][0].type, "select", "manual selection");
 assertEq(res["proxy-groups"][0].name, "route-kit", "first group");
-assertEq(res["proxy-groups"][0].proxies, ["Auto", "node-a", "node-b"], "route-kit proxies");
+assertEq(res["proxy-groups"][0].proxies, ["Manual", "Auto", "Regional", "node-a", "node-b"], "route-kit proxies");
 assertEq(res["proxy-groups"][1].name, "route-kit-ai", "second group");
 assertEq(res["proxy-groups"][1].type, "select", "route-kit-ai type");
-assertEq(res["proxy-groups"][1].proxies, ["route-kit", "Auto", "node-a", "node-b"], "route-kit-ai proxies");
+assertEq(res["proxy-groups"][1].proxies, ["route-kit", "Manual", "Auto", "Regional", "node-a", "node-b"], "route-kit-ai proxies");
 assertEq(res.rules, [
   "RULE-SET,rk-private,DIRECT",
   "RULE-SET,rk-webrtc-guard,REJECT",
