@@ -80,8 +80,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
 | Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
-| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 命令行加载 9 个本地规则集，按 §2.3 配置路由 | AI 跟随代理和单独选路各 42/42。远程更新未实测 |
-| v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 42/42 个出站标签符合预期，AI 共用 `proxy`。GUI 导入未实测 |
+| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 命令行加载 9 个本地规则集，按 §2.3 配置路由 | AI 跟随代理和单独选路两种配置下，42 条样本均命中预期规则。远程更新未实测 |
+| v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 42 条样本均命中预期出站标签（`block` 13 条、`proxy` 20 条、`direct` 9 条）。AI 共用 `proxy`。GUI 导入未实测 |
 | v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
 
 2026-12-09 的手动记录仅适用于 `v2026.12.09.3`（7 个规则集、8 条规则）。2026-12-12 的 Windows 实测使用 [`v2026.12.11.2`](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.2) 的 9 个规则集与 10 条规则，按 `SHA256SUMS` 核对文件。
