@@ -14,7 +14,7 @@
 | Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
 | sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
 | v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
-| v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条路由规则导入、导出及顺序，客户端内下载 dat 和 VPN 未测 |
+| v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条规则往返、锁定规则保序及未锁定规则替换。客户端内下载 dat 和 VPN 未测 |
 
 表内 55 条样本使用 `v2026.12.12` 的发布资源和回环测试出口。Windows 测的是随附内核，未验证客户端界面、真实代理网速或后续版本。详见 [客户端实测表](https://github.com/humaux/route-kit/blob/__TAG__/docs/adr/0002-client-distribution.md#4-客户端实测表)。
 

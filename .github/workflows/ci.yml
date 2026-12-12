@@ -115,6 +115,18 @@ jobs:
           node scripts/test-live-routes.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1
           exit "$status"
+      - name: Compare public pages without a subscription
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          for path in /robots.txt /; do
+            status=0
+            code=$(curl -qs --noproxy '*' --max-time 8 --max-filesize 1048576 \
+              -o /dev/null -w '%{http_code}' "https://news.qq.com${path}") || status=$?
+            echo "Public news.qq.com${path} HTTP=${code} curl=${status}"
+          done
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --public
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail
