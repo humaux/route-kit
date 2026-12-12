@@ -43,12 +43,13 @@ type ClaudeOptions struct {
 }
 
 type ClaudePlanResult struct {
-	Plan                            claudeclean.Plan `json:"plan"`
-	Telemetry                       map[string]bool  `json:"telemetry"`
-	SkipPromptHistory               bool             `json:"skip_prompt_history"`
-	CleanupPeriodDays               *int             `json:"cleanup_period_days"`
-	DesktopSessionCleanupPeriodDays *int             `json:"desktop_session_cleanup_period_days"`
-	SettingsUnavailable             bool             `json:"-"`
+	Plan                               claudeclean.Plan `json:"plan"`
+	Telemetry                          map[string]bool  `json:"telemetry"`
+	SkipPromptHistory                  bool             `json:"skip_prompt_history"`
+	CleanupPeriodDays                  *int             `json:"cleanup_period_days"`
+	DesktopSessionCleanupPeriodDays    *int             `json:"desktop_session_cleanup_period_days"`
+	CleanupPeriodUnknown               bool             `json:"-"`
+	DesktopSessionCleanupPeriodUnknown bool             `json:"-"`
 }
 
 type ClaudeApplyResult struct {
@@ -73,24 +74,13 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	if err != nil {
 		return ClaudePlanResult{}, err
 	}
-	cleanup, desktop, unavailable := settingsCleanupDays(opts.ConfigDir)
-	if unavailable {
-		warning := "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."
-		if cleanup != nil {
-			warning = "settings.json contains an invalid desktopSessionCleanupPeriodDays. Its value is unknown."
-		} else if desktop != nil {
-			warning = "settings.json contains an invalid cleanupPeriodDays. Its value is unknown."
-		}
-		plan.Warnings = append(plan.Warnings, warning)
+	result := ClaudePlanResult{
+		Plan:              plan,
+		Telemetry:         telemetryState(),
+		SkipPromptHistory: os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
 	}
-	return ClaudePlanResult{
-		Plan:                            plan,
-		Telemetry:                       telemetryState(),
-		SkipPromptHistory:               os.Getenv("CLAUDE_CODE_SKIP_PROMPT_HISTORY") != "",
-		CleanupPeriodDays:               cleanup,
-		DesktopSessionCleanupPeriodDays: desktop,
-		SettingsUnavailable:             unavailable,
-	}, nil
+	result.readCleanupDays(opts.ConfigDir)
+	return result, nil
 }
 
 func processCheck(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (port.ProcessCheck, error) {
@@ -178,33 +168,35 @@ func telemetryState() map[string]bool {
 	return out
 }
 
-func settingsCleanupDays(configDir string) (cleanup, desktop *int, unavailable bool) {
+func (result *ClaudePlanResult) readCleanupDays(configDir string) {
 	if configDir == "" {
-		return nil, nil, false
+		return
 	}
 	raw, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
-	if err != nil {
-		return nil, nil, !errors.Is(err, os.ErrNotExist)
+	if errors.Is(err, os.ErrNotExist) {
+		return
 	}
 	var settings *struct {
 		CleanupPeriodDays               json.RawMessage `json:"cleanupPeriodDays"`
 		DesktopSessionCleanupPeriodDays json.RawMessage `json:"desktopSessionCleanupPeriodDays"`
 	}
-	if err := json.Unmarshal(raw, &settings); err != nil || settings == nil {
-		return nil, nil, true
+	if err != nil || json.Unmarshal(raw, &settings) != nil || settings == nil {
+		result.CleanupPeriodUnknown = true
+		result.DesktopSessionCleanupPeriodUnknown = true
+		result.Plan.Warnings = append(result.Plan.Warnings, "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown.")
+		return
 	}
 	// An omitted key uses the client default. An explicit null is not a day count.
-	parseDays := func(value json.RawMessage) (*int, bool) {
+	parseDays := func(key string, value json.RawMessage) (days *int, unknown bool) {
 		if value == nil {
-			return nil, true
-		}
-		var days *int
-		if err := json.Unmarshal(value, &days); err != nil || days == nil {
 			return nil, false
 		}
-		return days, true
+		if err := json.Unmarshal(value, &days); err != nil || days == nil {
+			result.Plan.Warnings = append(result.Plan.Warnings, "settings.json contains an invalid "+key+". Its value is unknown.")
+			return nil, true
+		}
+		return days, false
 	}
-	cleanup, cleanupOK := parseDays(settings.CleanupPeriodDays)
-	desktop, desktopOK := parseDays(settings.DesktopSessionCleanupPeriodDays)
-	return cleanup, desktop, !cleanupOK || !desktopOK
+	result.CleanupPeriodDays, result.CleanupPeriodUnknown = parseDays("cleanupPeriodDays", settings.CleanupPeriodDays)
+	result.DesktopSessionCleanupPeriodDays, result.DesktopSessionCleanupPeriodUnknown = parseDays("desktopSessionCleanupPeriodDays", settings.DesktopSessionCleanupPeriodDays)
 }
