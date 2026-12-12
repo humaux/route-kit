@@ -119,6 +119,16 @@ done
 for input in "${FAKE_FIXED}"/*; do
   cmp "${input}" "$(basename "${input}")"
 done
+cache="route-kit-flclash-${tag}.zip"
+[[ -s ${cache} ]] || { echo "missing FlClash cache for ${tag}" >&2; exit 65; }
+[[ $(unzip -Z1 "${cache}" | wc -l) -eq 9 ]]
+for id in private webrtc-guard ai-block ai ai-ip reject proxy direct cn-ip; do
+  file="mihomo-${id}.mrs"
+  if [[ ${id} == webrtc-guard ]]; then file="mihomo-${id}.list"; fi
+  url="https://github.com/humaux/route-kit/releases/download/${tag}/${file}"
+  key="$(printf 'rk-%s@%s' "${id}" "${url}" | md5sum | cut -c1-32)"
+  unzip -p "${cache}" "${key}" | cmp - "${file}"
+done
 sha256sum --check --strict SHA256SUMS > /dev/null
 diff -u <(printf '%s\n' * | grep -vx SHA256SUMS | sort) <(cut -c67- SHA256SUMS | sort)
 [[ $(ls route-kit-*-{darwin,linux,windows}-* | wc -l) -eq 6 ]]
