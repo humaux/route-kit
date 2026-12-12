@@ -46,6 +46,10 @@ async function main() {
       const observation = await readPage(page);
       assert.equal(observation.status, "observed");
       assert.equal(observation.lcp, null);
+      console.log("Checking that a long login page is excluded from Chrome timing pairs");
+      await page.setContent("<title>登录</title>" + "fixture ".repeat(30));
+      assert.equal((await readPage(page)).status, "restricted");
+      console.log("Chrome rejected the login page");
       // A late redirect must never credit the destination's content to the first site.
       await page.route("https://*.invalid/**", route => route.fulfill({
         contentType: "text/html", body: "<body>" + "fixture ".repeat(30) + "</body>"
