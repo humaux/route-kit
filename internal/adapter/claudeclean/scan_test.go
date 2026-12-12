@@ -2,9 +2,13 @@ package claudeclean
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -709,7 +713,9 @@ func TestScanCollectsTheWholeProjectsDir(t *testing.T) {
 }
 
 func TestScanExpandsTheScratchToken(t *testing.T) {
-	t.Setenv("CLAUDE_CODE_TMPDIR", t.TempDir())
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("CLAUDE_CODE_TMPDIR", tmp)
 	home := t.TempDir()
 	data := Data{
 		Paths: []PathEntry{
@@ -717,8 +723,11 @@ func TestScanExpandsTheScratchToken(t *testing.T) {
 		},
 		Protected: []ProtectedEntry{{Platform: "all", Kind: "dir", Path: "~/.claude/skills"}},
 	}
-	scanner := &Scanner{Home: home, GOOS: "linux", Data: data}
-	scratch := scanner.scratchDir()
+	scanner := &Scanner{Home: home, GOOS: runtime.GOOS, Data: data}
+	scratch := filepath.Join(tmp, "claude-"+strconv.Itoa(os.Getuid()))
+	if runtime.GOOS == "windows" {
+		scratch = filepath.Join(tmp, "claude")
+	}
 	writeFile(t, filepath.Join(scratch, "session", "image.png"), 10)
 
 	inv, err := scanner.Scan(context.Background())
@@ -730,6 +739,76 @@ func TestScanExpandsTheScratchToken(t *testing.T) {
 	}
 	if inv.Entries[0].Resolved != scratch {
 		t.Fatalf("resolved = %q, want %q", inv.Entries[0].Resolved, scratch)
+	}
+	if inv.Entries[0].Level != claudeclean.LevelMedium || inv.Entries[0].Bytes != 10 {
+		t.Fatalf("scratch entry = %+v, want medium and 10 bytes", inv.Entries[0])
+	}
+}
+
+func TestScratchPaths(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("CLAUDE_CODE_TMPDIR", "")
+	t.Setenv("TMPDIR", base)
+	leaf := "claude-" + strconv.Itoa(currentUID())
+	for platform, name := range map[string]string{"darwin": leaf, "linux": leaf, "windows": "claude"} {
+		scanner := Scanner{GOOS: platform}
+		if got, want := scanner.scratchDir(), filepath.Join(base, name); got != want {
+			t.Errorf("%s TMPDIR: got %q, want %q", platform, got, want)
+		}
+	}
+	t.Setenv("TMPDIR", "")
+	if runtime.GOOS == "windows" {
+		t.Setenv("TEMP", base)
+	}
+	defaults := map[string]string{
+		"darwin":  filepath.Join("/private/tmp", leaf),
+		"linux":   filepath.Join("/tmp", leaf),
+		"windows": filepath.Join(os.TempDir(), "claude"),
+	}
+	for platform, want := range defaults {
+		scanner := Scanner{GOOS: platform}
+		if got := scanner.scratchDir(); got != want {
+			t.Errorf("%s default: got %q, want %q", platform, got, want)
+		}
+	}
+}
+
+func TestScanRejectsScratchFileAndSymlink(t *testing.T) {
+	for _, link := range []bool{false, true} {
+		name := "file"
+		if link {
+			name = "symlink"
+		}
+		t.Run(name, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("CLAUDE_CODE_TMPDIR", tmp)
+			scratch := filepath.Join(tmp, "claude-"+strconv.Itoa(os.Getuid()))
+			if runtime.GOOS == "windows" {
+				scratch = filepath.Join(tmp, "claude")
+			}
+			if link {
+				symlinkFixture(t, t.TempDir(), scratch)
+			} else {
+				writeFile(t, scratch, 4)
+			}
+			scanner := &Scanner{Home: t.TempDir(), GOOS: runtime.GOOS, Data: Data{
+				Paths: []PathEntry{{Platform: "all", Layer: "medium", Kind: "dir", Path: "{scratch}"}},
+			}}
+			inv, err := scanner.Scan(context.Background())
+			if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) == 0 {
+				t.Fatalf("unsafe scratch %s should be skipped with a warning: %+v, %v", name, inv, err)
+			}
+		})
+	}
+}
+
+func symlinkFixture(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" && (os.IsPermission(err) || strings.Contains(err.Error(), "privilege is not held")) {
+			t.Skipf("fixture symlink unavailable: %v", err)
+		}
+		t.Fatal(err)
 	}
 }
 
@@ -761,9 +840,15 @@ func TestScanKeepsChildLogsUnderHomeWhenConfigDirChanges(t *testing.T) {
 func TestScanCollectsLegacyBackupBatches(t *testing.T) {
 	home := t.TempDir()
 	root := filepath.Join(home, "route-kit-backups")
-	batch := filepath.Join(root, "20261211T194812Z")
-	writeFile(t, filepath.Join(batch, "manifest.json"), 10)
+	const stamp = "20261211T194812Z"
+	batch := filepath.Join(root, stamp)
+	manifest := legacyManifestFixture(t, batch)
+	writeJSON(t, filepath.Join(batch, "manifest.json"), manifest)
 	writeFile(t, filepath.Join(batch, "0001-.claude.json"), 20)
+	empty := `{"created_at":"2026-12-11T19:48:12.123Z","retain_days":0,"process_check":"","items":null}`
+	for _, suffix := range []string{".1", ".99"} {
+		writeJSON(t, filepath.Join(root, stamp+suffix, "manifest.json"), empty)
+	}
 	writeFile(t, filepath.Join(root, "not-a-batch"), 10)
 	data := Data{
 		Paths: []PathEntry{
@@ -777,21 +862,83 @@ func TestScanCollectsLegacyBackupBatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	var legacy []string
-	for _, e := range inv.Entries {
-		if e.LegacyBackup {
-			legacy = append(legacy, e.Resolved)
-		}
-	}
-	if len(legacy) != 1 {
-		t.Fatalf("legacy batches = %v, want exactly one", legacy)
-	}
-	if legacy[0] != batch {
-		t.Fatalf("legacy batch = %q, want %q", legacy[0], batch)
+	want := map[string]int64{batch: int64(len(manifest) + 20)}
+	for _, suffix := range []string{".1", ".99"} {
+		want[filepath.Join(root, stamp+suffix)] = int64(len(empty))
 	}
 	for _, e := range inv.Entries {
-		if e.LegacyBackup && e.Level != claudeclean.LevelHigh {
-			t.Fatalf("legacy batch %q has level %s, want high", e.Path, e.Level)
+		bytes, ok := want[e.Resolved]
+		if !ok || !e.LegacyBackup || e.Level != claudeclean.LevelHigh || e.Bytes != bytes {
+			t.Errorf("unexpected legacy backup entry: %+v", e)
 		}
+		delete(want, e.Resolved)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing legacy backup entries: %v", want)
+	}
+}
+
+func legacyManifestFixture(t *testing.T, batch string) string {
+	t.Helper()
+	resolved, err := json.Marshal(filepath.Join(filepath.Dir(batch), "fixture", ".claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := json.Marshal(filepath.Join(batch, "0001-.claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf(`{"created_at":"2026-12-11T19:48:12.123Z","retain_days":7,"process_check":"ps","items":[{"action":"remove-json-field","path":"~/.claude.json","resolved":%s,"backup":%s,"field":"userID","bytes":0}]}`, resolved, backup)
+}
+
+func TestScanLeavesUnprovenLegacyBackupsAlone(t *testing.T) {
+	const stamp = "20261211T194812Z"
+	const empty = `{"created_at":"2026-12-11T19:48:12Z","retain_days":0,"process_check":"","items":null}`
+	for _, tc := range []struct {
+		name, batch, manifest            string
+		payload, manifestLink, batchLink bool
+	}{
+		{name: "bare name", batch: stamp},
+		{name: "unrelated directory", batch: "other", manifest: empty},
+		{name: "invalid calendar date", batch: "20260230T194812Z", manifest: empty},
+		{name: "zero suffix", batch: stamp + ".0", manifest: empty},
+		{name: "padded suffix", batch: stamp + ".01", manifest: empty},
+		{name: "outside collision range", batch: stamp + ".100", manifest: empty},
+		{name: "stamp contains fractional seconds", batch: "20261211T194812.5Z", manifest: empty},
+		{name: "corrupt", batch: stamp, manifest: "broken JSON"},
+		{name: "created-at only", batch: stamp, manifest: `{"created_at":"2026-12-11T19:48:12Z"}`},
+		{name: "wrong second", batch: stamp, manifest: strings.Replace(empty, "19:48:12", "19:48:13", 1)},
+		{name: "foreign payload", batch: stamp, manifest: empty, payload: true},
+		{name: "manifest symlink", batch: stamp, manifest: empty, manifestLink: true},
+		{name: "batch symlink", batch: stamp, manifest: empty, batchLink: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			batch := filepath.Join(root, tc.batch)
+			if tc.batchLink {
+				target := t.TempDir()
+				writeJSON(t, filepath.Join(target, "manifest.json"), tc.manifest)
+				symlinkFixture(t, target, batch)
+			} else if tc.manifestLink {
+				target := filepath.Join(t.TempDir(), "manifest.json")
+				writeJSON(t, target, tc.manifest)
+				if err := os.Mkdir(batch, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				symlinkFixture(t, target, filepath.Join(batch, "manifest.json"))
+			} else if tc.manifest != "" {
+				writeJSON(t, filepath.Join(batch, "manifest.json"), tc.manifest)
+			} else if err := os.Mkdir(batch, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.payload {
+				writeFile(t, filepath.Join(batch, "0001-unrelated"), 20)
+			}
+			scanner := &Scanner{Home: t.TempDir(), GOOS: runtime.GOOS, LegacyBackupRoots: []string{root}}
+			inv, err := scanner.Scan(context.Background())
+			if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) == 0 {
+				t.Fatalf("unproven batch should be skipped with a warning: %+v, %v", inv, err)
+			}
+		})
 	}
 }
