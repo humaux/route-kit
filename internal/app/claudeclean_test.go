@@ -171,7 +171,7 @@ func TestClaudeApplyNeedsConfirmForEveryLayer(t *testing.T) {
 
 func TestClaudeApplyRefusesWhenConfirmIsRejected(t *testing.T) {
 	f := newFakeClaude(dirEntry("~/.claude/cache", claudeclean.LevelLow, 10))
-	_, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{
+	result, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{
 		Level:   claudeclean.LevelAll,
 		Confirm: func(claudeclean.Plan) error { return errors.New("input did not match CONFIRM") },
 	})
@@ -180,6 +180,9 @@ func TestClaudeApplyRefusesWhenConfirmIsRejected(t *testing.T) {
 	}
 	if len(f.remover.deleted) != 0 {
 		t.Fatalf("deleted %v although CONFIRM was rejected", f.remover.deleted)
+	}
+	if result.Failure != nil || len(result.Deleted) != 0 {
+		t.Fatalf("confirmation rejection reported execution: %+v", result)
 	}
 }
 
@@ -342,9 +345,12 @@ func TestClaudeApplySkipProcessCheckIsRecorded(t *testing.T) {
 func TestClaudeApplyRefusesWhenTheProcessCheckIsUnavailable(t *testing.T) {
 	f := newFakeClaude(dirEntry("~/.claude/cache", claudeclean.LevelLow, 10))
 	f.procs = fakeProcesses{err: port.ErrProcessCheckUnavailable}
-	_, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{Level: claudeclean.LevelAll})
+	result, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{Level: claudeclean.LevelAll})
 	if !errors.Is(err, port.ErrProcessCheckUnavailable) {
 		t.Fatalf("err = %v, want ErrProcessCheckUnavailable", err)
+	}
+	if result.Failure != nil || len(result.Deleted) != 0 {
+		t.Fatalf("preflight rejection reported execution: %+v", result)
 	}
 }
 

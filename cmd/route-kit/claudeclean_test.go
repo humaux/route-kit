@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/app"
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
+	"github.com/humaux/route-kit/internal/port"
 )
 
 func TestClaudeConfirmRejectsNullDevice(t *testing.T) {
@@ -32,8 +36,158 @@ func TestClaudeConfirmRejectsNullDevice(t *testing.T) {
 			t.Errorf("skip = %v, err = %v, want non-terminal refusal", skip, err)
 		}
 	}
+	if err := claudeConfirm(true, false)(claudeclean.Plan{}); err != nil {
+		t.Fatalf("explicit --yes with the null device: %v", err)
+	}
 	if info, err := stderr.Stat(); err != nil || info.Size() != 0 {
 		t.Fatalf("null device wrote a confirmation prompt: stat = %v, err = %v", info, err)
+	}
+}
+
+type claudeInputFunc func([]byte) (int, error)
+
+func (f claudeInputFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestClaudeConfirmTerminalPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		input               string
+		terminal, yes, skip bool
+		accept              bool
+	}{
+		{name: "interactive yes rejects cancel", input: "cancel\n", terminal: true, yes: true},
+		{name: "interactive yes accepts exact", input: "CONFIRM\n", terminal: true, yes: true, accept: true},
+		{name: "interactive rejects lower case", input: "confirm\n", terminal: true},
+		{name: "interactive rejects leading space", input: " CONFIRM\n", terminal: true},
+		{name: "interactive rejects extra CR", input: "CONFIRM\r\r\n", terminal: true},
+		{name: "interactive rejects EOF", terminal: true, yes: true},
+		{name: "interactive rejects incomplete confirmation", input: "CONFIRM", terminal: true, yes: true},
+		{name: "skip accepts terminal CRLF", input: "CONFIRM\r\n", terminal: true, skip: true, accept: true},
+		{name: "skip rejects redirected input", input: "CONFIRM\n", skip: true},
+		{name: "nonterminal without yes rejects confirmation", input: "CONFIRM\n"},
+		{name: "nonterminal with explicit yes", yes: true, accept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := claudeclean.Plan{
+				Irreversible: true,
+				TotalBytes:   24,
+				Steps: []claudeclean.Step{{
+					Path: "fixture.json", Field: "projects", Subfields: []string{"mcpServers"},
+					Level: claudeclean.LevelMedium, Kind: claudeclean.KindJSONSubfield,
+					Action: claudeclean.ActionPruneJSONObject, Bytes: 24,
+				}},
+			}
+			var stderr bytes.Buffer
+			input := strings.NewReader(tc.input)
+			stdin := claudeInputFunc(func(p []byte) (int, error) {
+				if !tc.terminal {
+					t.Fatal("read non-terminal confirmation input")
+				}
+				for _, want := range []string{"cannot be undone", "medium", "24 B", "fixture.json → projects", "keep subkeys: mcpServers", "type CONFIRM"} {
+					if !strings.Contains(stderr.String(), want) {
+						t.Errorf("before first read, preview missing %q", want)
+					}
+				}
+				return input.Read(p)
+			})
+			err := confirmClaude(plan, stdin, &stderr, tc.terminal, tc.yes, tc.skip)
+			if tc.accept && err != nil || !tc.accept && !errors.Is(err, app.ErrConfirmRequired) {
+				t.Fatalf("confirm for accept = %v returned %v", tc.accept, err)
+			}
+			if tc.terminal && tc.skip && !strings.Contains(stderr.String(), "process check: skipped") {
+				t.Fatal("missing skipped process check warning")
+			}
+			if !tc.terminal && stderr.Len() != 0 {
+				t.Fatal("printed a terminal prompt for redirected input")
+			}
+		})
+	}
+}
+
+func TestReportClaudeApplyFailure(t *testing.T) {
+	steps := []claudeclean.Step{
+		{Path: "fixture-cache", Level: claudeclean.LevelLow, Action: claudeclean.ActionDelete, Bytes: 12},
+		{Path: "fixture.json", Field: "projects", Subfields: []string{"mcpServers"}, Level: claudeclean.LevelMedium,
+			Action: claudeclean.ActionPruneJSONObject},
+		{Path: "fixture-log", Level: claudeclean.LevelHigh, Action: claudeclean.ActionDelete, Bytes: 20},
+	}
+	const jsonTarget = "fixture.json → projects (keep subkeys: mcpServers)"
+	const failed = "failed (the step may have made partial changes):"
+	for _, tc := range []struct {
+		name      string
+		index     int
+		wantText  []string
+		completed []string
+		remaining []string
+	}{
+		{"first", 0, []string{"completed (0 item(s), cannot be restored):", failed, "fixture-cache",
+			"unexecuted (2 item(s)):", jsonTarget, "fixture-log"}, nil, []string{"fixture.json", "fixture-log"}},
+		{"middle", 1, []string{"completed (1 item(s), cannot be restored):", "fixture-cache", failed, jsonTarget,
+			"unexecuted (1 item(s)):", "fixture-log"}, []string{"fixture-cache"}, []string{"fixture-log"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := app.ClaudeApplyResult{
+				Plan:         claudeclean.Plan{Steps: steps},
+				ProcessCheck: "ps",
+				Deleted:      steps[:tc.index],
+				Failure:      &app.ClaudeApplyFailure{Step: steps[tc.index], Unexecuted: steps[tc.index+1:]},
+			}
+			err := errors.New("operation failed")
+			var stdout, stderr bytes.Buffer
+			if status := reportClaudeApply(&stdout, &stderr, false, result, err); status != 1 || stdout.Len() != 0 {
+				t.Fatalf("text exit status = %d, stdout = %q", status, stdout.String())
+			}
+			body := stderr.String()
+			for _, want := range tc.wantText {
+				_, after, found := strings.Cut(body, want)
+				if !found {
+					t.Fatalf("missing or out of order: %q in %q", want, stderr.String())
+				}
+				body = after
+			}
+			stderr.Reset()
+			if status := reportClaudeApply(&stdout, &stderr, true, result, err); status != 1 {
+				t.Fatalf("JSON exit status = %d", status)
+			}
+			var report struct {
+				Deleted []struct{ Path string }
+				Failure *struct {
+					Step       struct{ Path, Field string }
+					Unexecuted []struct{ Path string }
+				}
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+				t.Fatalf("stdout must contain a single JSON document: %v", err)
+			}
+			if report.Failure == nil || report.Failure.Step.Path != steps[tc.index].Path ||
+				report.Failure.Step.Field != steps[tc.index].Field {
+				t.Fatalf("incorrect failed step in %s", stdout.String())
+			}
+			var completed, remaining []string
+			for _, step := range report.Deleted {
+				completed = append(completed, step.Path)
+			}
+			for _, step := range report.Failure.Unexecuted {
+				remaining = append(remaining, step.Path)
+			}
+			if !slices.Equal(completed, tc.completed) || !slices.Equal(remaining, tc.remaining) {
+				t.Fatalf("incorrect failure partitions in %s", stdout.String())
+			}
+			if !strings.Contains(stderr.String(), err.Error()) {
+				t.Fatalf("stderr = %q, want the failure diagnostic", stderr.String())
+			}
+		})
+	}
+}
+
+func TestReportClaudeApplyRejectionIsNotPartialExecution(t *testing.T) {
+	for _, cause := range []error{app.ErrConfirmRequired, port.ErrProcessCheckUnavailable} {
+		var stdout, stderr bytes.Buffer
+		result := app.ClaudeApplyResult{Plan: claudeclean.Plan{Steps: []claudeclean.Step{{Path: "fixture-cache"}}}}
+		if status := reportClaudeApply(&stdout, &stderr, true, result, cause); status != 1 ||
+			stdout.Len() != 0 || strings.Contains(stderr.String(), "unexecuted") {
+			t.Fatalf("exit status = %d, stdout = %q, stderr = %q", status, stdout.String(), stderr.String())
+		}
 	}
 }
 

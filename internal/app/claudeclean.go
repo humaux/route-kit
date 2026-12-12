@@ -15,6 +15,7 @@ import (
 var (
 	ErrClaudeRunning   = errors.New("claudeclean: Claude is running")
 	ErrConfirmRequired = errors.New("claudeclean: every layer needs the CONFIRM prompt")
+	errCredentialFiles = errors.New("credential files are not supported on this platform")
 )
 
 var telemetryVars = []string{
@@ -50,10 +51,16 @@ type ClaudePlanResult struct {
 }
 
 type ClaudeApplyResult struct {
-	Plan         claudeclean.Plan   `json:"plan"`
-	ProcessCheck string             `json:"process_check"`
-	Deleted      []claudeclean.Step `json:"deleted"`
-	DeletedBytes int64              `json:"deleted_bytes"`
+	Plan         claudeclean.Plan    `json:"plan"`
+	ProcessCheck string              `json:"process_check"`
+	Deleted      []claudeclean.Step  `json:"deleted"`
+	DeletedBytes int64               `json:"deleted_bytes"`
+	Failure      *ClaudeApplyFailure `json:"failure,omitempty"`
+}
+
+type ClaudeApplyFailure struct {
+	Step       claudeclean.Step   `json:"step"`
+	Unexecuted []claudeclean.Step `json:"unexecuted"`
 }
 
 func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (ClaudePlanResult, error) {
@@ -112,8 +119,13 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 	}
 	for i, step := range planned.Plan.Steps {
 		if err := applyStep(ctx, ports, step); err != nil {
-			return result, fmt.Errorf("claudeclean: step %d (%s %s): %w (deleted %d of %d)",
-				i+1, step.Action, step.Path, err, len(result.Deleted), len(planned.Plan.Steps))
+			result.Failure = &ClaudeApplyFailure{Step: step, Unexecuted: planned.Plan.Steps[i+1:]}
+			// Adapter errors can contain credential tool output or configuration contents.
+			reason := "operation failed"
+			if errors.Is(err, errCredentialFiles) {
+				reason = errCredentialFiles.Error()
+			}
+			return result, fmt.Errorf("step %d (%s): %s", i+1, step.Action, reason)
 		}
 		result.Deleted = append(result.Deleted, step)
 		result.DeletedBytes += step.Bytes
@@ -135,7 +147,7 @@ func applyStep(ctx context.Context, ports ClaudePorts, step claudeclean.Step) er
 	case claudeclean.ActionDeleteCredential:
 		if step.Kind == claudeclean.KindCredentialFile {
 			if ports.CredentialFiles == nil {
-				return fmt.Errorf("claudeclean: credential files are not supported on this platform")
+				return errCredentialFiles
 			}
 			return ports.CredentialFiles.Delete(step.Resolved)
 		}
