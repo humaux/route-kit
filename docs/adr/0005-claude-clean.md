@@ -96,13 +96,13 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 1. **Claude 正在运行时拒绝执行**：检测到 Claude Code 或 Claude Desktop 的进程就退出，并告诉用户先关掉哪些进程。程序不会自己结束进程。进程名在各平台适配器里核实后写定。
    - **检测方法（2026-12-11 补充，Owner 决定）**：先用 `ps` 按进程名查找；`ps` 不能用时（例如被系统拒绝），自动改用 `lsof` 检查 `~/.claude` 和 Claude Desktop 数据目录下是否有被打开的文件；设了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 换成了那个目录，`lsof` 检查的是它。两种方法都能用时，只要有一种发现 Claude 在运行就拒绝。
    - **两种都不能用时**：报错并写明原因，比如“ps 和 lsof 都不能用”，同时告诉用户：先手动退出 Claude Code 和 Claude Desktop，再加 `--skip-process-check` 重新运行。
-   - **`--skip-process-check` 的限制**：只在用户显式传入时才跳过检测；终端输出和备份 manifest 里都要标注 `process_check: skipped`；无论计划包含哪一层，都**必须在终端输入 `CONFIRM`**；**不能和 `--yes` 一起用**，同时传入就报错退出。
+   - **`--skip-process-check`** 只能显式传入。终端提示检查已跳过，执行结果的 `process_check` 为 `skipped`。所有层都必须在终端输入 `CONFIRM`，与 `--yes` 同时传入就报错退出。
 2. **直接删除，不备份**：`apply` 把目录和文件直接删掉，不进备份目录、不放废纸篓。`~/.claude.json` 在同一目录写临时文件（0600）再原子替换，不留旧版本。没有 `restore`，也没有 `purge-backup`。删除只是从文件系统移除，不是安全擦除，README 建议开启 FileVault（macOS）或 BitLocker（Windows）。
 3. **登录凭据直接删除**：钥匙串和凭据文件里是登录密钥，删掉后需要重新登录，plan 里会写明“不可恢复，需要重新登录”。
-4. **清掉旧备份**：发现以前 route-kit 版本留下的备份批次（`route-kit-backups/` 或 `os.UserConfigDir()/route-kit/claude-clean/` 下，以实际位置为准）时，plan 把它们作为 high 层的“旧备份”条目列出（显示路径和大小），apply 时一并删除。可以用 `--old-backups <dir>` 追加其它位置。
-4b. **所有层都要确认（取代 O-18）**：因为删了就不能恢复，low、medium、high 三层都必须在终端输入 `CONFIRM`（区分大小写）才执行。输入不是终端（例如管道）时直接拒绝，除非带 `--yes`。不接受从参数或环境变量传入确认词。`--skip-process-check` 仍然不能和 `--yes` 一起用。
+4. **核验旧备份**。扫描 `~/route-kit-backups/`、`os.UserConfigDir()/route-kit/claude-clean/` 和 `--old-backups <dir>` 追加的位置。旧版批次目录以 UTC 秒命名，同秒冲突时追加 `.1` 到 `.99`。只有目录名、原版 `manifest.json` 的创建时间及记录、实际目录内容都吻合时，才列入 high 层。符号链接、同名但缺少清单、清单损坏或内容不符的候选保留并提示。清单内的路径只用于核对，不作为删除目标。
+4b. **所有层都要确认（取代 O-18）**。标准输入为终端时，即使带了 `--yes`，也要先显示不可恢复警告和每步的目标、层级、大小，再读取区分大小写的 `CONFIRM`。取消或输入中断时不执行任何步骤。标准输入为管道或文件时必须显式传入 `--yes`。提示写入标准错误，避免污染 JSON 输出。
 5. **（作废，见 §7.6）**：原来的“跨卷备份需检查空间”随不备份一起删掉，不再有跨卷移动。
-6. **出错就停**：任何一步失败都立即停止，报告哪些已经完成、哪些没有做（已经删掉的不可恢复）。不会笼统地说“清理成功”。
+6. **出错就停**。执行步骤失败时退出码为 1。文本和 JSON 分别列出已完成步骤（`deleted`）、失败步骤（`failure.step`）和未执行步骤（`failure.unexecuted`）。失败步骤可能已做部分改动，不能计入已完成。预检拒绝和取消不产生部分执行报告。
 7. **不改时区，也不改遥测环境变量**。时区交给 `posture`。plan 里只**提示**遥测相关变量（`DISABLE_TELEMETRY`、`DISABLE_ERROR_REPORTING`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`）当前是否已设置；另外提示 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置和 `cleanupPeriodDays` 的当前值（见 2.2），并统计 `settings.json.bak*` 的个数、列出文件名（不读内容；这些文件可能含 API key）。这些都不改。
 
 ### 2.5 架构
@@ -178,12 +178,13 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 
 1. `plan --json` 列出全部三层、未识别条目和浏览器引导；每个引导步骤都带 `settings_url`（Safari 为空）和 `menu_path`，逐条按官方帮助文档核对过，来源和日期写在 `data/claude-paths.json` 的 `source` 里（浏览器数据只有 macOS 的路径，另外两个平台校验输出为空列表）。plan 的 `irreversible` 为 true，汇总带“不可恢复”警告，旧的 route-kit 备份批次作为 high 层条目列出。
 2. `apply --apply --yes` 后目标全部删除，`deleted` 记下每一步和 `process_check`，保护路径逐字节未变。
-3. `~/.claude.json` 只少该删的键，`mcpServers`、迁移标记、`projects` 里 6 个 MCP 子键的值都和原来一样（逐键比较 JSON）。
-4. 假的旧备份批次（`route-kit-backups/<时间戳>/`）被 high 层删除。
+3. 对 `~/.claude.json` 和 `~/.claude/.claude.json` 分别在 medium、high 执行后逐键核对全局 `mcpServers`、8 个迁移和更新标记及每个项目的 6 个 MCP 子键。只留有 MCP 配置的项目。
+4. 预览或拒绝执行时，临时 HOME、旧批次和临时工作目录的快照保持一致。medium 只清理隔离根下属于当前用户的 scratch，high 只删除有完整清单的原批次和同秒的 `.1` 批次。
 5. 模拟 Claude 正在运行（一个名为 `claude` 的进程）：`apply` 被拒绝。
 6. 非终端、不带 `--yes`：`apply` 被拒绝（low 层也不再无确认直接跑）；`--skip-process-check` 和 `--yes` 同时给会报错。
 7. 另造一个配置目录（`--config-dir` 和 `CLAUDE_CONFIG_DIR` 各跑一次）：只清理这个目录，默认 `~/.claude` 和默认 `~/.claude.json` 逐字节不变；`plan --level high` 指向这个目录时，`.claude.json` 的目标是该目录下的 `.claude.json`。
-8. `~/.claude.json` 里的两个项目：有 MCP 的那个只留 6 个 MCP 子键（`allowedTools`、信任记录、`last*` 都没了），只有使用痕迹的那个整条删掉；`~/.claude/.claude.json` 清完只剩迁移标记；`projects/<p>/<s>/subagents/` 和 `tool-results/` 被删；保护清单的 13 项逐字节不变。
+8. `projects/<p>/<s>/subagents/` 和 `tool-results/` 被删。保护清单里 13 个通用目标逐个验证重叠拒绝和字节不变。macOS 另核对第 14 项 `/Applications/Claude.app` 的平台声明，用临时 HOME 下的应用包替身验证同样的拒绝和字节对照。钥匙串命令由隔离夹具替代。
+9. Linux 和 macOS 通过伪终端执行带 `--yes` 的命令，先看到每步明细再取消，验证文件不变。另一次在确认前破坏测试配置，让第 2 步失败，核对退出码与 JSON 中的三组步骤。
 
 ### 7.3 Linux / Windows 凭据路径的更正（R8-5e 第 1 条）
 
