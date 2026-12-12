@@ -98,8 +98,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Test publish-release.sh retries
-        run: bash scripts/test-publish-release.sh
       - name: Check Claude cleanup path data
         run: node scripts/check-claude-paths.js
       - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}
@@ -239,6 +237,11 @@ jobs:
               echo "converted ${ipset}.mrs"
             fi
           done
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test publish-release.sh retries with the verified mihomo binary
+        run: bash scripts/test-publish-release.sh
       - name: Test route-kit-mihomo.js override script and validate with mihomo -t
         run: |
           set -euo pipefail
