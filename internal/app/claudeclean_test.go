@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +34,7 @@ func (f *fakeRemover) Delete(ctx context.Context, path string) error {
 		return f.err
 	}
 	if f.failOn != "" && path == f.failOn {
-		return errors.New("fake delete failure")
+		return errors.New("fake delete failure with private fixture detail")
 	}
 	f.deleted = append(f.deleted, path)
 	return nil
@@ -226,21 +228,56 @@ func TestClaudeApplyDeletesThenEditsThenCredentials(t *testing.T) {
 }
 
 func TestClaudeApplyStopsOnFirstError(t *testing.T) {
-	f := newFakeClaude(
-		dirEntry("~/.claude/cache", claudeclean.LevelLow, 10),
-		dirEntry("~/.claude/telemetry", claudeclean.LevelLow, 20),
-	)
-	f.remover.failOn = "~/.claude/telemetry"
-	_, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{
-		Level:            claudeclean.LevelAll,
-		SkipProcessCheck: true,
-		Confirm:          func(claudeclean.Plan) error { return nil },
-	})
-	if err == nil || !strings.Contains(err.Error(), "step 2") {
-		t.Fatalf("err = %v, want a step 2 failure", err)
-	}
-	if len(f.remover.deleted) != 1 {
-		t.Fatalf("deleted = %v, want only the first step", f.remover.deleted)
+	for _, tc := range []struct {
+		name   string
+		index  int
+		errMsg string
+	}{
+		{"first", 0, "step 1"},
+		{"middle", 1, "step 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := []string{"fixture/cache", "fixture/logs", "fixture/telemetry"}
+			f := newFakeClaude(
+				dirEntry(paths[2], claudeclean.LevelLow, 30),
+				dirEntry(paths[0], claudeclean.LevelLow, 10),
+				dirEntry(paths[1], claudeclean.LevelLow, 20),
+			)
+			f.remover.failOn = paths[tc.index]
+			result, err := ClaudeApply(context.Background(), f.ports(), ClaudeOptions{
+				Level:   claudeclean.LevelAll,
+				Confirm: func(claudeclean.Plan) error { return nil },
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.errMsg) || strings.Contains(err.Error(), "private fixture detail") {
+				t.Errorf("err = %v, want a safe %s failure", err, tc.errMsg)
+			}
+			if len(f.remover.deleted) != tc.index || len(result.Deleted) != tc.index || result.DeletedBytes != int64(10*tc.index) {
+				t.Fatalf("delete calls = %v, deleted = %v, bytes = %d", f.remover.deleted, result.Deleted, result.DeletedBytes)
+			}
+			body, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Failure *struct {
+					Step       struct{ Path string }
+					Unexecuted []struct{ Path string }
+				}
+			}
+			if err := json.Unmarshal(body, &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Failure == nil || report.Failure.Step.Path != paths[tc.index] {
+				t.Fatalf("failed step missing from %s", body)
+			}
+			var remaining []string
+			for _, step := range report.Failure.Unexecuted {
+				remaining = append(remaining, step.Path)
+			}
+			if !reflect.DeepEqual(remaining, paths[tc.index+1:]) {
+				t.Fatalf("unexecuted = %v, want %v", remaining, paths[tc.index+1:])
+			}
+		})
 	}
 }
 

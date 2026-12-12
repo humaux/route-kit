@@ -2,11 +2,67 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/humaux/route-kit/internal/app"
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
 )
+
+func TestClaudeConfirmRejectsNullDevice(t *testing.T) {
+	input, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	oldInput, oldStderr, oldStdout := os.Stdin, os.Stderr, os.Stdout
+	os.Stdin, os.Stderr, os.Stdout = input, stderr, stderr
+	defer func() { os.Stdin, os.Stderr, os.Stdout = oldInput, oldStderr, oldStdout }()
+	for _, skip := range []bool{false, true} {
+		plan := claudeclean.Plan{Steps: []claudeclean.Step{{Path: "fixture-cache"}}}
+		err := claudeConfirm(false, skip)(plan)
+		if !errors.Is(err, app.ErrConfirmRequired) || !strings.Contains(err.Error(), "stdin is not a terminal") {
+			t.Errorf("skip = %v, err = %v, want non-terminal refusal", skip, err)
+		}
+	}
+	if info, err := stderr.Stat(); err != nil || info.Size() != 0 {
+		t.Fatalf("null device wrote a confirmation prompt: stat = %v, err = %v", info, err)
+	}
+}
+
+func TestClaudeVerbosePlanIdentifiesPreservedJSONSubkeys(t *testing.T) {
+	output, err := os.CreateTemp(t.TempDir(), "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	old := os.Stdout
+	os.Stdout = output
+	defer func() { os.Stdout = old }()
+	printClaudePlan(app.ClaudePlanResult{Plan: claudeclean.Plan{
+		Irreversible: true,
+		Steps: []claudeclean.Step{{
+			Path: "fixture.json", Field: "projects", Subfields: []string{"mcpServers"}, Level: claudeclean.LevelMedium,
+			Action: claudeclean.ActionPruneJSONObject, Kind: claudeclean.KindJSONSubfield, Bytes: 24,
+		}},
+	}}, true)
+	body, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"cannot be undone", "medium", "24 B", "fixture.json → projects", "keep subkeys: mcpServers"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("plan missing %q", want)
+		}
+	}
+}
 
 func TestValidateClaudeFlagsRejectsSkipWithYes(t *testing.T) {
 	skip, yes := true, true
