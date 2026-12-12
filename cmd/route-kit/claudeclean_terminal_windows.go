@@ -6,7 +6,7 @@ import (
 	"syscall"
 )
 
-func isClaudeTerminal(input *os.File) bool {
+func isTerminal(input *os.File) bool {
 	var mode uint32
 	err := syscall.GetConsoleMode(syscall.Handle(input.Fd()), &mode)
 	runtime.KeepAlive(input)

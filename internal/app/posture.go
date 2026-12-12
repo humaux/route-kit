@@ -56,6 +56,23 @@ func PostureApply(ctx context.Context, backupPath string, force bool, ports Post
 	if strings.TrimSpace(state.Timezone) == "" {
 		return plan, errors.New("posture: cannot back up an unknown system timezone")
 	}
+	if ports.Progress == nil {
+		return plan, errors.New("posture: confirmation required")
+	}
+	if err := ports.Progress.Confirm(plan); err != nil {
+		return plan, err
+	}
+	if err := ctx.Err(); err != nil {
+		return plan, err
+	}
+	// A prompt can stay open while someone changes the settings we would back up.
+	current, err := ports.System.Observe(ctx)
+	if err != nil {
+		return plan, fmt.Errorf("posture: recheck settings: %w", err)
+	}
+	if current != state {
+		return plan, errors.New("posture: settings changed during confirmation, review a new plan")
+	}
 	if err := ports.Backup.SaveBackup(backupPath, state, force); err != nil {
 		if !force && errors.Is(err, fs.ErrExist) {
 			return plan, fmt.Errorf("%w: %s (run restore first, or pass --force to overwrite): %w", ErrBackupExists, backupPath, err)
@@ -63,8 +80,12 @@ func PostureApply(ctx context.Context, backupPath string, force bool, ports Post
 		return plan, fmt.Errorf("posture: backup: %w", err)
 	}
 	for _, step := range plan.Steps {
-		if err := ports.System.ApplyStep(ctx, step); err != nil {
-			return plan, fmt.Errorf("posture: step %s: %w", step.Kind, err)
+		stepErr := ports.System.ApplyStep(ctx, step)
+		if err := ports.Progress.ReportStep(step, stepErr); err != nil {
+			return plan, errors.Join(stepErr, fmt.Errorf("posture: log %s: %w", step.Kind, err))
+		}
+		if stepErr != nil {
+			return plan, fmt.Errorf("posture: step %s: %w", step.Kind, stepErr)
 		}
 	}
 	return plan, nil

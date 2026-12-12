@@ -109,6 +109,8 @@ ProjectClash、FlClash 支持按链接导入（见上表）。其余 Clash 系�
 
 ## 命令行工具（`route-kit` CLI）对照
 
+**脚本迁移提醒** `posture apply --apply` 现在会在写备份前列出系统修改并要求输入 `CONFIRM`。非交互脚本请先核对预览，再使用 `posture apply --apply --yes`。`--force` 仅允许覆盖备份。
+
 | 平台 | 文件名 |
 |---|---|
 | Apple 芯片 Mac（M 系列） | `route-kit-__TAG__-darwin-arm64` |

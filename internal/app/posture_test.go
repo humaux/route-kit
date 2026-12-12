@@ -58,6 +58,7 @@ func (f *fakeBackup) LoadBackup(path string) (port.SystemState, error) {
 }
 
 type fakeProgress struct {
+	onConfirm func()
 	cancel    error
 	confirmed *posture.Plan
 	steps     []posture.Step
@@ -67,6 +68,9 @@ type fakeProgress struct {
 
 func (p *fakeProgress) Confirm(plan posture.Plan) error {
 	p.confirmed = &plan
+	if p.onConfirm != nil {
+		p.onConfirm()
+	}
 	return p.cancel
 }
 
@@ -105,6 +109,24 @@ func TestPostureApplyReportsThroughFailure(t *testing.T) {
 	}
 }
 
+func TestPostureApplyStopsIfPlanChangesOrLogFails(t *testing.T) {
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai", AutoTimezone: true}}
+	bak := &fakeBackup{}
+	ui := &fakeProgress{onConfirm: func() { sys.state.Timezone = "Europe/Berlin" }}
+	ports := PosturePorts{
+		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System: sys, Backup: bak, Progress: ui,
+	}
+	if _, err := PostureApply(t.Context(), "fixture", false, ports); err == nil || len(bak.saved) != 0 || len(sys.applied) != 0 {
+		t.Fatalf("changed settings must invalidate confirmation: err=%v saved=%v applied=%v", err, bak.saved, sys.applied)
+	}
+	ui.onConfirm = nil
+	ui.logErr = errors.New("fixture log closed")
+	if _, err := PostureApply(t.Context(), "fixture", false, ports); !errors.Is(err, ui.logErr) || len(sys.applied) != 1 || len(ui.steps) != 1 || bak.saved["fixture"] != sys.state {
+		t.Fatalf("log error must stop remaining steps: err=%v saved=%v applied=%v", err, bak.saved, sys.applied)
+	}
+}
+
 func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
 	sys := &fakeSystem{
 		state: port.SystemState{
@@ -116,6 +138,7 @@ func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
 	}
 	bak := &fakeBackup{}
 	ports := PosturePorts{
+		Progress: &fakeProgress{},
 		GeoIP: fakeGeoIP{obs: []port.EgressObservation{
 			{Source: "ipwho.is", Timezone: "America/Los_Angeles"},
 			{Source: "ipapi.co", Timezone: "America/Los_Angeles"},
@@ -171,6 +194,7 @@ func TestPostureApplyRefusesExistingBackupUnlessForced(t *testing.T) {
 		"/tmp/posture.json": {Timezone: "Europe/Berlin"},
 	}}
 	ports := PosturePorts{
+		Progress: &fakeProgress{},
 		GeoIP: fakeGeoIP{obs: []port.EgressObservation{
 			{Source: "ipwho.is", Timezone: "America/Los_Angeles"},
 			{Source: "ipapi.co", Timezone: "America/Los_Angeles"},
@@ -200,9 +224,10 @@ func TestPostureApplyRequiresOriginalTimezone(t *testing.T) {
 		sys := &fakeSystem{state: port.SystemState{Timezone: zone, AutoTimezone: true}}
 		bak := &fakeBackup{}
 		ports := PosturePorts{
-			GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
-			System: sys,
-			Backup: bak,
+			Progress: &fakeProgress{},
+			GeoIP:    fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+			System:   sys,
+			Backup:   bak,
 		}
 		_, err := PostureApply(t.Context(), filepath.Join(t.TempDir(), "backup.json"), true, ports)
 		if err == nil || len(bak.saved) != 0 || len(sys.applied) != 0 {
@@ -218,9 +243,10 @@ func TestPostureApplyRefusesCollisionAtSave(t *testing.T) {
 	}
 	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
 	ports := PosturePorts{
-		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
-		System: sys,
-		Backup: fs.New(),
+		Progress: &fakeProgress{},
+		GeoIP:    fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System:   sys,
+		Backup:   fs.New(),
 	}
 	_, err := PostureApply(t.Context(), path, false, ports)
 	data, readErr := os.ReadFile(path)
@@ -237,9 +263,10 @@ func TestPostureApplyRejectsDirectory(t *testing.T) {
 	}
 	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
 	ports := PosturePorts{
-		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
-		System: sys,
-		Backup: fs.New(),
+		Progress: &fakeProgress{},
+		GeoIP:    fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System:   sys,
+		Backup:   fs.New(),
 	}
 	if _, err := PostureApply(t.Context(), path, false, ports); !errors.Is(err, ErrBackupExists) {
 		t.Errorf("existing directory: got %v, want ErrBackupExists", err)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -310,7 +309,7 @@ func oldBackupRoots(extra []string) []string {
 
 func claudeConfirm(yes, skip bool) func(claudeclean.Plan) error {
 	return func(plan claudeclean.Plan) error {
-		return confirmClaude(plan, os.Stdin, os.Stderr, isClaudeTerminal(os.Stdin), yes, skip)
+		return confirmClaude(plan, os.Stdin, os.Stderr, isTerminal(os.Stdin), yes, skip)
 	}
 }
 
@@ -339,16 +338,8 @@ func confirmClaude(plan claudeclean.Plan, stdin io.Reader, stderr io.Writer, ter
 	if skip {
 		fmt.Fprintln(&preview, "process check: skipped. Claude Code or Claude Desktop may still be running; quit both before continuing.")
 	}
-	fmt.Fprint(&preview, "type CONFIRM to continue: ")
-	if _, err := io.WriteString(stderr, preview.String()); err != nil {
-		return fmt.Errorf("%w: could not display the confirmation prompt", app.ErrConfirmRequired)
-	}
-	line, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil {
-		return fmt.Errorf("%w: could not read a complete confirmation line", app.ErrConfirmRequired)
-	}
-	if strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") != "CONFIRM" {
-		return fmt.Errorf("%w: input did not match CONFIRM", app.ErrConfirmRequired)
+	if err := confirmChanges(stdin, stderr, preview.String()); err != nil {
+		return fmt.Errorf("%w: %v", app.ErrConfirmRequired, err)
 	}
 	return nil
 }
