@@ -2,18 +2,19 @@
 
 ## 客户端对照
 
-| 客户端 | 平台 | 入口文件（本版本附带） | 导入方式 | 状态 |
+| 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
 |---|---|---|---|---|
-| ProjectClash | macOS | `route-kit-mihomo.js` | **链接导入**（覆写库 → 从链接添加 → 覆写脚本），也可文件导入 | 手动实测于 `v2026.12.09.3` |
-| FlClash | Android | `route-kit-mihomo.js` | **链接导入**（脚本 URL 导入 + 覆写启用） | 手动实测于 `v2026.12.09.3` |
-| FlClash 0.9.5 | Windows 10 x64 | `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 脚本管理 → URL 导入，二选一 | 内置版两种 AI 模式各 55/55，GUI 导入未实测 |
-| Clash Party 2.0.5、Clash Nyanpasu 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 远程覆写 / JavaScript 处理链 | 内置对照和本地规则各 55/55，公网下载曾失败，GUI 未实测 |
-| Clash Verge Rev 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 从链接复制脚本正文到编辑器 | 内置对照和本地规则各 55/55，公网下载曾失败，GUI 未实测 |
-| 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | 配置页从链接添加 | 手动实测于 `v2026.12.09.3` |
-| Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 已核对模块链接及九项资源，客户端未实测 |
-| sing-box | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 1.14.9 公网 HTTP/1 有 3/7 次加载成功，成功时各 55/55，定时刷新未实测 |
-| v2rayN（Xray 内核） | Windows | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 路由 JSON 用链接，dat 手动放入资源目录 | 7.25.6 随附 Xray v26.10.10 出站标签 55/55，GUI 导入未实测 |
-| v2rayNG（Xray 内核） | Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | dat 用资源 URL，路由用剪贴板导入 JSON 正文 | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
+| ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
+| FlClash | 未记录 | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面和内置脚本未测 |
+| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
+| Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | 从 URL 导入 `route-kit-mihomo.js`，选远程 JavaScript | Mihomo 1.19.33 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Verge Rev | 2.4.9（测试机记录） | Windows 10 x64 | 打开 `route-kit-mihomo.js` 链接，复制正文到脚本编辑器 | Mihomo 1.19.26 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| 小火箭（Shadowrocket） | 未记录 | iOS | 配置页添加 `route-kit-shadowrocket.conf` 链接 | 手测于 `v2026.12.09.3`，本版界面未测 |
+| Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
+| sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
+| v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
+| v2rayNG | 2.3.15（源码） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | 已核对源码与资源链接，客户端未测 |
 
 表内 55 条样本使用 `v2026.12.12` 的发布资源和回环测试出口。Windows 测的是随附内核，未验证客户端界面、真实代理网速或后续版本。详见 [客户端实测表](https://github.com/humaux/route-kit/blob/__TAG__/docs/adr/0002-client-distribution.md#4-客户端实测表)。
 
@@ -31,7 +32,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 | 在线版，另行下载九集 | `https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-mihomo.js` | `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js` |
 
 - **ProjectClash** 选在线版。链接导入上限 1 MiB。换版后手动刷新。
-- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。在线版冷启动经常缺集时，可改用内置版。若大脚本超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
+- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。Windows 在线版冷启动经常缺集时，可改用内置版。Android 本轮未验证内置脚本。若大脚本超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
 - **Clash Party 2.0.5** 在覆写页粘贴以 `.js` 结尾的地址，给订阅启用，换版时手动刷新。
 - **Clash Nyanpasu 2.0.1** 导入 URL 时选择远程 JavaScript，加入订阅处理链，可定时更新。
 - **Clash Verge Rev** 未核实直接导入脚本 URL 的入口。打开链接，复制脚本正文到扩展脚本编辑器。更新时替换正文。

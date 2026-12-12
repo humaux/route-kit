@@ -129,7 +129,7 @@ Copy **one** of these URLs into the override script manager. Keep the node subsc
 | Client | Where to add the script | Updating it |
 |---|---|---|
 | ProjectClash (macOS) | Override library → Add from link → Script. Use the small online script. | Refresh the script manually. The reviewed importer limits downloads to 1 MiB. |
-| FlClash 0.9.5 (Windows / Android) | Scripts → Import URL. Attach it to a regular profile. Try the bundled version if external sets fail. | Refresh the remote script or enable resource updates. Custom profiles can skip overrides. |
+| FlClash 0.9.5 (Windows / Android) | Scripts → Import URL. Attach it to a regular profile. On Windows, try the bundled version if external sets fail. The bundled script is untested on Android. | Refresh the remote script or enable resource updates. Custom profiles can skip overrides. |
 | Clash Party 2.0.5 | Paste the URL ending in `.js` on the Overrides page and enable it for your profile. | Refresh the override manually. |
 | Clash Nyanpasu 2.0.1 | Import a remote JavaScript transform and add it to your profile chain. | Refresh manually or schedule remote updates. |
 | Clash Verge Rev | Open the script link and paste its contents into the profile script editor. The subscription field expects YAML. | Replace the script text when upgrading. |
@@ -238,7 +238,7 @@ Merge this route fragment into your profile. Keep existing local rules you need 
 
 ### v2rayN and v2rayNG
 
-Use the same release for all three URLs. Export your rules before replacing them.
+Pin all three URLs to the same release before importing. Replace `latest/download` with the same `download/<tag>` in each URL. Refresh all three together and export your rules before replacing them.
 
 - GeoSite · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geosite.dat`
 - GeoIP · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geoip.dat`
@@ -334,7 +334,7 @@ route-kit 提供四样东西：
 
 ### FlClash 在 Windows 启动或更新后打开国内网页慢
 
-若在线版经常缺集，优先用上面的内置版链接。约 7 MiB 的脚本可能下载超时，保留旧脚本，在网络稳定时重试。成功后只启用一个覆写。内置集不会列在外部下载列表里，请在新连接里查看命中的规则和出口。
+Windows 若经常缺集，优先用上面的内置版链接。Android 的内置脚本尚未实测。约 7 MiB 的脚本可能下载超时，保留旧脚本，在网络稳定时重试。成功后只启用一个覆写。内置集不会列在外部下载列表里，请在新连接里查看命中的规则和出口。
 
 如果继续使用较小的在线版 `route-kit-mihomo.js`，可按下面的方法检查。
 

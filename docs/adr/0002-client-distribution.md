@@ -57,7 +57,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 `ai` 规则指向独立的 AI 组，不支持建组的客户端退回到代理组：
 
 - Mihomo：`rk-ai` → `route-kit-ai` 选择组（默认选中 `route-kit`，可单独切换 AI 节点）。
-- sing-box：`rk-ai` → 名为 `ai` 的 `selector` 出站（默认成员 `proxy`）。
+- sing-box：远程模板的 `ai`、`ai-ip` → 名为 `ai` 的 `selector` 出站（默认成员 `proxy`）。
 - Surge：`ai` 规则使用参数 `{{{ai}}}`（无默认值，必须填写）。
 - 小火箭：暂不支持单独的 AI 组，`ai` 规则仍为 `PROXY`（官方文档未找到可用的策略组正则过滤说明，未验证）。
 - v2rayN / v2rayNG：路由 JSON 只能引用已有的出站 tag，`ai` 规则仍为 `proxy`。
@@ -74,19 +74,19 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 ## 4. 客户端实测表
 
-| 客户端 | 版本 | 平台 | 入口文件 | 实测方式 | 结果 |
-|---|---|---|---|---|---|
-| ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
-| Clash Verge Rev | 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.26 | 公网曾缺集，本地与内置对照各 55/55。GUI 导入未实测 |
-| FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
-| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe`，GUI 导入未实测 | 内置版两种 AI 模式各 55/55，在线版需等待集合就绪 |
-| Clash Party | 2.0.5 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.34 | 公网曾缺集，本地与内置对照各 55/55。GUI 导入未实测 |
-| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 公网曾缺集，本地与内置对照各 55/55。GUI 导入未实测 |
-| 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
-| Surge | | macOS / iOS | `route-kit-surge.sgmodule` | 核对模块和九个目标链接 | 客户端未实测 |
-| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 远程 URL 模板 | 公网 HTTP/1 有 3/7 次载入成功，成功时各 55/55。定时更新未实测 |
-| v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 55 条样本均命中预期出站标签。AI 共用 `proxy`。GUI 导入未实测 |
-| v2rayNG | | Android | dat × 2 + 路由 JSON | 核对资源 URL 和剪贴板导入源码 | 客户端未实测 |
+| 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
+|---|---|---|---|---|
+| ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
+| FlClash | 未记录 | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面和内置脚本未测 |
+| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
+| Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | 从 URL 导入 `route-kit-mihomo.js`，选远程 JavaScript | Mihomo 1.19.33 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Verge Rev | 2.4.9（测试机记录） | Windows 10 x64 | 打开 `route-kit-mihomo.js` 链接，复制正文到脚本编辑器 | Mihomo 1.19.26 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| 小火箭（Shadowrocket） | 未记录 | iOS | 配置页添加 `route-kit-shadowrocket.conf` 链接 | 手测于 `v2026.12.09.3`，本版界面未测 |
+| Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
+| sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
+| v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
+| v2rayNG | 2.3.15（源码） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | 已核对源码与资源链接，客户端未测 |
 
 ### 链接入口与实测边界（2026-12-12）
 
@@ -106,6 +106,10 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 - sing-box 默认传输四次均在拉取时遇到 EOF，仅将规则下载改为 HTTP/1 时，固定版先后三次成功、一次失败，latest 三次均失败。成功时各 55/55。将 README 示例的下载主机换成本机 HTTP 服务，九个请求各取回一个同版文件，55/55。直接加载本地文件亦为 55/55。HTTP/1 只作排查选项，无法保证公网可达。Xray 用同版双 dat 及十条路由核对出站标签，55/55。
 
 ### 历史记录
+
+- ProjectClash（macOS）已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选）
+- FlClash（Android）已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`）
+- 小火箭（iOS）已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT）
 
 2026-12-09 的手动记录仅适用于 `v2026.12.09.3`（7 个规则集、8 条规则）。2026-12-12 的 Windows 实测使用 [`v2026.12.11.2`](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.2) 的 9 个规则集与 10 条规则，按 `SHA256SUMS` 核对文件。
 
