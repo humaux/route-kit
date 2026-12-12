@@ -204,7 +204,13 @@ async function main() {
   }
 }
 
-main().catch(() => {
+main().catch(error => {
+  if (process.argv[2] === "--self-test") {
+    const line = error.stack?.match(/test-client-pages\.js:\d+:\d+/)?.[0];
+    console.error("::error::Chrome offline check failed at " + (line || "startup"));
+    process.exitCode = 1;
+    return;
+  }
   console.error("::error::Chrome observation failed or no usable first/repeat pair");
   process.exitCode = 1;
 });

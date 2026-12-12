@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 11088)
+Total output lines: 381
+
 # route-kit
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
@@ -207,14 +210,7 @@ Manual profile snippet (replace `<your-proxy-group>` with a policy that exists i
 [Rule]
 DOMAIN,my-own-host.example.com,DIRECT
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
-RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
-FINAL,<your-proxy-group>
-```
-
-### sing-box 1.14+
-
-Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
+DOMAIN-SET,https://github.com/huma…88 tokens truncated…`ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
 
 ```json
 {
@@ -355,7 +351,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 - `native` 用回环接收端验证三个内核的实际出口。`android-clients` 在模拟器上启动 FlClash 和 v2rayNG，并核对 v2rayNG 导入和导出的 10 条规则及顺序。重导时再检查两条已锁定规则是否保留在最前，以及未锁定的旧规则是否被替换。模拟器未启用 VPN。
 - 主线和手动 CI 都校验发布链接。手动 CI 还会直接访问 8 个公开站点，单独记录腾讯新闻首页和 `robots.txt` 响应。只有主线的 `subscription-wiring` 会用受保护的订阅通过 Mihomo 实访。
 - 对同一目标，先在一个进程里请求两次，再用新进程建连。第二次成功且 `connects=0` 才算复用。只比较整组 `status=ok` 的结果。腾讯新闻测首页，其他目标仍用小请求，不跨站比较响应大小不同的资源。
-- 浏览器核对网页来源和正文，将登录、验证、跳转、超时和正文不足单列。首字节到首次内容绘制的间隔可以帮助定位首屏等待。绘制前完成的脚本、样式请求数量和最后完成时间只提供排查线索。
+- 浏览器核对网页来源和正文，将登录、验证、跳转、超时和正文不足单列。首字节到首次内容绘制的间隔可以帮助定位首屏等待。脚本和样式只统计此时已完成的请求。若浏览器记录了长动画帧，另列绘制前开始的最长脚本及其强制布局耗时。它可能跨越首次绘制，无记录时留空。
 - 比较同一台机器、同一网站的结果。手机与电脑可以共用规则，首次连接、页面绘制和应用流畅度仍要分设备测量。
 
 ### 代理网页首次打开慢
