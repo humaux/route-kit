@@ -34,6 +34,18 @@ assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].format, "text");
 assert.strictEqual(result["rule-providers"]["rk-cn-ip"].behavior, "ipcidr");
 assert.strictEqual(result["rule-providers"]["rk-cn-ip"].format, "mrs");
 
+const startup = result["rule-providers"]["rk-direct"].payload;
+assert.deepStrictEqual(startup, [
+  "www.douyin.com", "www.xiaohongshu.com", "www.toutiao.com",
+  "game.open-douyin.com", "sns-webpic-qc.xhscdn.com",
+  "p3-sign.toutiaoimg.com", "lf-developer-cdn.open-douyin.com", "lf-cdn-tos.bytescm.com"
+], "rk-direct must cover only the measured hosts before its first download");
+const samples = require("../data/samples/first-match.json");
+for (const host of startup) {
+  assert.ok(samples.some(s => s.host === host && s.action === "DIRECT" && s.set === "direct" && !s.port && !s.ip),
+    "startup host needs a verified domain-only first match: " + host);
+}
+
 const rkGroup = result["proxy-groups"].find((g) => g.name === "route-kit");
 assert.ok(rkGroup, "missing route-kit group");
 assert.strictEqual(rkGroup.type, "select");

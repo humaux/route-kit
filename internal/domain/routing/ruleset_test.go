@@ -8,6 +8,7 @@ func TestResolveFirstMatch(t *testing.T) {
 	adblock := Rule{Set: "reject", Kind: MatchSuffix, Value: "statsig.anthropic.com", Action: ActionReject}
 	exactAPI := Rule{Set: "ai", Kind: MatchExact, Value: "api.anthropic.com", Action: ActionProxy}
 	direct := Rule{Set: "direct", Kind: MatchSuffix, Value: "example.cn", Action: ActionDirect}
+	startup := Rule{Set: "direct", Kind: MatchExact, Value: "www.toutiao.com", Action: ActionDirect}
 	umengLog := Rule{Set: "reject", Kind: MatchExact, Value: "alog.umeng.com", Action: ActionReject}
 	umengDirect := Rule{Set: "direct", Kind: MatchSuffix, Value: "umeng.com", Action: ActionDirect}
 	gemini := Rule{Set: "ai", Kind: MatchSuffix, Value: "gemini.google.com", Action: ActionProxy}
@@ -35,6 +36,8 @@ func TestResolveFirstMatch(t *testing.T) {
 		{"suffix matches apex with case and trailing dot", []Rule{ai}, "ANTHROPIC.COM.", ActionProxy, "ai", false},
 		{"exact does not match subdomain", []Rule{exactAPI}, "x.api.anthropic.com", ActionProxy, "", true},
 		{"direct set wins for its suffix", []Rule{ai, direct}, "www.example.cn", ActionDirect, "direct", false},
+		{"startup host is direct", []Rule{startup}, "www.toutiao.com", ActionDirect, "direct", false},
+		{"startup host excludes subdomains", []Rule{startup}, "other.www.toutiao.com", ActionProxy, "", true},
 		{"empty host falls to final", []Rule{ai}, "", ActionProxy, "", true},
 	}
 	for _, tt := range tests {
