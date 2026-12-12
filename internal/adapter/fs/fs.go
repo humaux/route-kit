@@ -10,8 +10,10 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/humaux/route-kit/internal/domain/routing"
 	"github.com/humaux/route-kit/internal/port"
@@ -258,9 +260,12 @@ func (a *Adapter) SaveBackup(path string, state port.SystemState, force bool) er
 		f, err = os.CreateTemp(dir, ".posture-*")
 	} else {
 		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		// An existing directory can surface as access denied on Windows.
-		if err != nil && !errors.Is(err, os.ErrExist) {
-			if _, statErr := os.Lstat(path); statErr == nil {
+		// Windows may expose a directory collision as EISDIR or access denied.
+		if errors.Is(err, syscall.EISDIR) {
+			return fmt.Errorf("%w: %w", os.ErrExist, err)
+		}
+		if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+			if info, statErr := os.Lstat(path); statErr == nil && info.IsDir() {
 				return fmt.Errorf("%w: %w", os.ErrExist, err)
 			}
 		}
@@ -279,8 +284,9 @@ func (a *Adapter) SaveBackup(path string, state port.SystemState, force bool) er
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
+		return err
 	}
-	return err
+	return syncBackupDir(dir)
 }
 
 func replaceBackup(temp, path string) error {
@@ -342,6 +348,9 @@ func (a *Adapter) LoadBackup(path string) (port.SystemState, error) {
 	}
 	if strings.TrimSpace(raw.Timezone) == "" || raw.AutoTimezone == nil || raw.LocationServices == nil || raw.LocationKnown == nil {
 		return port.SystemState{}, fmt.Errorf("backup: parse %s: missing timezone or boolean field", path)
+	}
+	if !*raw.LocationKnown && *raw.LocationServices {
+		return port.SystemState{}, fmt.Errorf("backup: parse %s: enabled location services require a known location state", path)
 	}
 	return port.SystemState{
 		Timezone:         raw.Timezone,
