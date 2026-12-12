@@ -38,7 +38,7 @@ func TestDoctorReportsFirstMatchInputErrors(t *testing.T) {
 		wantDetail string
 	}{
 		{"incomplete request", "", "--samples"},
-		{"unreadable inputs", "samples.json", ""},
+		{"upstream error", "samples.json", "upstream"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ports := doctorVerifyPorts(nil)
@@ -67,6 +67,14 @@ func TestDoctorReportsFirstMatchInputErrors(t *testing.T) {
 				t.Fatalf("unexpected doctor report: %s", data)
 			}
 		})
+	}
+}
+
+func TestVerifyRejectsEmptySamples(t *testing.T) {
+	ports := doctorVerifyPorts(nil)
+	ports.Samples = &fakeSamplesReader{}
+	if _, err := Verify(VerifyConfig{}, ports); err == nil || !strings.Contains(err.Error(), "at least one sample") {
+		t.Fatalf("empty samples should fail verification, got %v", err)
 	}
 }
 
