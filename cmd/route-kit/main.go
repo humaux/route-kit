@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +59,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: route-kit <version|build|verify|doctor|posture|claude-clean>")
 	fmt.Fprintln(os.Stderr, "  build   --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --out <dir>")
 	fmt.Fprintln(os.Stderr, "  verify  --lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> [--reject-extra <file>] --samples <file>")
-	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
+	fmt.Fprintln(os.Stderr, "  doctor  [--mihomo <url>] [--secret <token>] [--proxy <url>] [--lock <file> --ai <file> [--ai-block <file>] [--ai-ip <file>] --webrtc <file> --samples <file> [--reject-extra <file>]] [--raw] [--json]")
 	fmt.Fprintln(os.Stderr, "  posture <plan|apply|restore> [flags]")
 	fmt.Fprintln(os.Stderr, "  claude-clean <plan|apply|restore|purge-backup> [--level low|medium|high|all] [--data <dir>] [--apply] [--yes] [--json] [--verbose]")
 }
@@ -124,16 +126,7 @@ func runVerify(args []string) {
 	}
 	a := fs.New()
 	cfg := app.VerifyConfig{LockPath: *lock, AIPath: *ai, AIBlockPath: *aiBlock, AIIPPath: *aiIP, WebRTCPath: *webrtc, RejectExtraPath: *rejectExtra, SamplesPath: *samples}
-	ports := app.VerifyPorts{
-		Lock:        a,
-		AI:          a,
-		AIBlock:     a,
-		AIIP:        a,
-		WebRTC:      a,
-		RejectExtra: a,
-		Source:      upstream.New(),
-		Samples:     a,
-	}
+	ports := verifyPorts(a)
 	mismatches, err := app.Verify(cfg, ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "verify:", err)
@@ -171,6 +164,37 @@ func runVerify(args []string) {
 	os.Exit(1)
 }
 
+func verifyPorts(a *fs.Adapter) app.VerifyPorts {
+	return app.VerifyPorts{
+		Lock:        a,
+		AI:          a,
+		AIBlock:     a,
+		AIIP:        a,
+		WebRTC:      a,
+		RejectExtra: a,
+		Source:      upstream.New(),
+		Samples:     a,
+	}
+}
+
+func doctorVerifyFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) {
+	var inputs app.VerifyConfig
+	bind := func(name string, path *string, help string) {
+		flags.Func(name, help, func(value string) error {
+			cfg.Verify = &inputs
+			*path = value
+			return nil
+		})
+	}
+	bind("lock", &inputs.LockPath, "path to upstream.lock for the first-match check")
+	bind("ai", &inputs.AIPath, "path to ai.json for the first-match check")
+	bind("ai-block", &inputs.AIBlockPath, "optional path to ai-block.json")
+	bind("ai-ip", &inputs.AIIPPath, "optional path to ai-ip.json")
+	bind("webrtc", &inputs.WebRTCPath, "path to webrtc-guard.json for the first-match check")
+	bind("reject-extra", &inputs.RejectExtraPath, "optional path to reject-extra.json")
+	bind("samples", &inputs.SamplesPath, "path to first-match.json for the first-match check")
+}
+
 func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
@@ -178,12 +202,8 @@ func runDoctor(args []string) {
 	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
 	dnsHost := fs2.String("dns-host", "api.anthropic.com", "host to probe for DNS / fake-ip resolution")
 	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
-	lock := fs2.String("lock", "", "optional path to upstream.lock for embedded first-match check")
-	ai := fs2.String("ai", "", "optional path to ai.json for embedded first-match check")
-	aiBlock := fs2.String("ai-block", "", "optional path to ai-block.json for embedded first-match check")
-	webrtc := fs2.String("webrtc", "", "optional path to webrtc-guard.json for embedded first-match check")
-	rejectExtra := fs2.String("reject-extra", "", "optional path to reject-extra.json for embedded first-match check")
-	samples := fs2.String("samples", "", "optional path to first-match.json for embedded first-match check")
+	var docCfg app.DoctorConfig
+	doctorVerifyFlags(fs2, &docCfg)
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
 	asJSON := fs2.Bool("json", false, "output report as JSON")
 	mustParse(fs2, args)
@@ -207,12 +227,10 @@ func runDoctor(args []string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	docCfg := app.DoctorConfig{
-		Raw:           *raw,
-		SystemZone:    localTimezone(ctx),
-		DNSHost:       *dnsHost,
-		StunEndpoints: stunEndpoints,
-	}
+	docCfg.Raw = *raw
+	docCfg.SystemZone = localTimezone(ctx)
+	docCfg.DNSHost = *dnsHost
+	docCfg.StunEndpoints = stunEndpoints
 	docPorts := app.DoctorPorts{
 		GeoIP:    geoClient,
 		Mihomo:   mihomoapi.New(*mihomoURL, *secret),
@@ -220,87 +238,82 @@ func runDoctor(args []string) {
 		Stun:     stun.New(),
 		Location: system.NewLocationReader(),
 	}
-	if *lock != "" && *ai != "" && *webrtc != "" && *samples != "" {
-		docCfg.Verify = &app.VerifyConfig{
-			LockPath:        *lock,
-			AIPath:          *ai,
-			AIBlockPath:     *aiBlock,
-			WebRTCPath:      *webrtc,
-			RejectExtraPath: *rejectExtra,
-			SamplesPath:     *samples,
-		}
-		docPorts.Verify = app.VerifyPorts{
-			Lock:        a,
-			AI:          a,
-			AIBlock:     a,
-			WebRTC:      a,
-			RejectExtra: a,
-			Source:      upstream.New(),
-			Samples:     a,
-		}
+	if docCfg.Verify != nil {
+		docPorts.Verify = verifyPorts(a)
 	}
 	rep, err := app.Doctor(ctx, docCfg, docPorts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "doctor:", err)
 		os.Exit(1)
 	}
-	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
-			fmt.Fprintln(os.Stderr, "doctor:", err)
-			os.Exit(1)
-		}
-		return
+	if err := writeDoctorReport(os.Stdout, rep, *raw, *asJSON); err != nil {
+		fmt.Fprintln(os.Stderr, "doctor:", err)
+		os.Exit(1)
 	}
-	fmt.Printf("system_timezone: %s\n", rep.SystemTimezone)
+	if rep.FirstMatchError != "" || (rep.FirstMatchChecked && !rep.FirstMatchPass) {
+		os.Exit(1)
+	}
+}
+
+func writeDoctorReport(w io.Writer, rep app.DoctorReport, raw, asJSON bool) error {
+	if asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rep)
+	}
+	var text bytes.Buffer
+	fmt.Fprintf(&text, "system_timezone: %s\n", rep.SystemTimezone)
 	if rep.TimezoneConflict != "" {
-		fmt.Printf("egress_timezone: conflict (%s)\n", rep.TimezoneConflict)
+		fmt.Fprintf(&text, "egress_timezone: conflict (%s)\n", rep.TimezoneConflict)
 	} else {
-		fmt.Printf("egress_timezone: %s (aligned=%v)\n", rep.EgressTimezone, rep.TimezoneAligned)
+		fmt.Fprintf(&text, "egress_timezone: %s (aligned=%v)\n", rep.EgressTimezone, rep.TimezoneAligned)
 	}
 	for _, o := range rep.Egress {
-		if *raw && o.IP != "" {
-			fmt.Printf("egress[%s]: ip=%s prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.IP, o.Prefix, o.ASN, o.Country, o.Timezone)
+		if raw && o.IP != "" {
+			fmt.Fprintf(&text, "egress[%s]: ip=%s prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.IP, o.Prefix, o.ASN, o.Country, o.Timezone)
 		} else {
-			fmt.Printf("egress[%s]: prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.Prefix, o.ASN, o.Country, o.Timezone)
+			fmt.Fprintf(&text, "egress[%s]: prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.Prefix, o.ASN, o.Country, o.Timezone)
 		}
 	}
 	if rep.DNS != nil {
-		fmt.Printf("dns[%s]: fake_ip=%v err=%q\n", rep.DNS.Host, rep.DNS.FakeIP, rep.DNS.Error)
+		fmt.Fprintf(&text, "dns[%s]: fake_ip=%v err=%q\n", rep.DNS.Host, rep.DNS.FakeIP, rep.DNS.Error)
 	}
 	if rep.IPv6 != nil {
 		if rep.IPv6.Reachable {
-			fmt.Printf("ipv6: reachable prefix=%s\n", rep.IPv6.Prefix)
+			fmt.Fprintf(&text, "ipv6: reachable prefix=%s\n", rep.IPv6.Prefix)
 		} else {
-			fmt.Println("ipv6: unreachable")
+			fmt.Fprintln(&text, "ipv6: unreachable")
 		}
 	}
 	if rep.WebRTC != nil {
-		fmt.Printf("webrtc: status=%s\n", rep.WebRTC.Status)
+		fmt.Fprintf(&text, "webrtc: status=%s\n", rep.WebRTC.Status)
 		for _, c := range rep.WebRTC.Candidates {
 			if c.Error != "" {
-				fmt.Printf("  stun[%s]: err=%q\n", c.Endpoint, c.Error)
-			} else if *raw && c.IP != "" {
-				fmt.Printf("  stun[%s]: ip=%s prefix=%s\n", c.Endpoint, c.IP, c.Prefix)
+				fmt.Fprintf(&text, "  stun[%s]: err=%q\n", c.Endpoint, c.Error)
+			} else if raw && c.IP != "" {
+				fmt.Fprintf(&text, "  stun[%s]: ip=%s prefix=%s\n", c.Endpoint, c.IP, c.Prefix)
 			} else {
-				fmt.Printf("  stun[%s]: prefix=%s\n", c.Endpoint, c.Prefix)
+				fmt.Fprintf(&text, "  stun[%s]: prefix=%s\n", c.Endpoint, c.Prefix)
 			}
 		}
 	}
 	if rep.Location != nil {
-		fmt.Printf("location: known=%v enabled=%v note=%q\n", rep.Location.Known, rep.Location.Enabled, rep.Location.Note)
+		fmt.Fprintf(&text, "location: known=%v enabled=%v note=%q\n", rep.Location.Known, rep.Location.Enabled, rep.Location.Note)
 	}
-	if rep.FirstMatchChecked {
-		fmt.Printf("first_match: pass=%v fails=%d\n", rep.FirstMatchPass, rep.FirstMatchFails)
+	if rep.FirstMatchError != "" {
+		fmt.Fprintf(&text, "first_match: error=%q\n", rep.FirstMatchError)
+	} else if rep.FirstMatchChecked {
+		fmt.Fprintf(&text, "first_match: pass=%v fails=%d\n", rep.FirstMatchPass, rep.FirstMatchFails)
 	}
 	if rep.Mihomo.Reachable {
-		fmt.Printf("mihomo: reachable version=%s mode=%s proxies=%d rules=%d\n", rep.Mihomo.Version, rep.Mihomo.Mode, rep.Mihomo.ProxyCount, rep.Mihomo.RuleCount)
-		fmt.Printf("ai_block: present=%v before_ai=%v\n", rep.Mihomo.AIBlockPresent, rep.Mihomo.AIBlockBeforeAI)
+		fmt.Fprintf(&text, "mihomo: reachable version=%s mode=%s proxies=%d rules=%d\n", rep.Mihomo.Version, rep.Mihomo.Mode, rep.Mihomo.ProxyCount, rep.Mihomo.RuleCount)
+		fmt.Fprintf(&text, "ai_block: present=%v before_ai=%v\n", rep.Mihomo.AIBlockPresent, rep.Mihomo.AIBlockBeforeAI)
 	} else {
-		fmt.Println("mihomo: unreachable")
-		fmt.Println("ai_block: unknown")
+		fmt.Fprintln(&text, "mihomo: unreachable")
+		fmt.Fprintln(&text, "ai_block: unknown")
 	}
+	_, err := text.WriteTo(w)
+	return err
 }
 
 func localTimezone(ctx context.Context) string {
