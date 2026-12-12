@@ -252,8 +252,13 @@ func runClaudePurge(args []string) {
 		removed = []string{*f.batch}
 	} else {
 		var err error
-		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now())
+		removed, err = app.ClaudePurgeBackup(ctx, ports, root, time.Now(), *f.apply)
 		if err != nil {
+			if *f.apply {
+				for _, dir := range removed {
+					fmt.Fprintf(os.Stderr, "claude-clean: removed %s\n", dir)
+				}
+			}
 			fmt.Fprintln(os.Stderr, "claude-clean purge-backup:", err)
 			os.Exit(1)
 		}
@@ -594,7 +599,7 @@ func printClaudeApply(result app.ClaudeApplyResult) {
 			}
 			fmt.Printf("  %s -> %s\n", itemTarget(item), item.Backup)
 		}
-		fmt.Printf("backups are deleted after %d days; restore works until then\n", result.RetainDays)
+		fmt.Printf("backups expire after %d days and are removed on the next cleanup or explicit purge\n", result.RetainDays)
 	}
 	if len(result.Plan.Guided) > 0 {
 		fmt.Println("still to do by hand (the program did not touch any browser):")

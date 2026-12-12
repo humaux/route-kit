@@ -342,7 +342,7 @@ func TestClaudePurgeRemovesOnlyExpired(t *testing.T) {
 		manifest: port.ClaudeBackupManifest{CreatedAt: now.AddDate(0, 0, -8), RetainDays: 7},
 	}
 	ports := ClaudePorts{Backup: backup}
-	removed, err := ClaudePurgeBackup(context.Background(), ports, "/b", now)
+	removed, err := ClaudePurgeBackup(context.Background(), ports, "/b", now, true)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}

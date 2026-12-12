@@ -138,7 +138,7 @@ func ClaudeApply(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cl
 		}
 	}
 
-	result.Purged, err = ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now)
+	result.Purged, err = ClaudePurgeBackup(ctx, ports, opts.BackupRoot, opts.Now, true)
 	if err != nil {
 		return result, err
 	}
@@ -256,7 +256,7 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 		days = DefaultRetainDays
 	}
 	if expiry := manifest.CreatedAt.AddDate(0, 0, days); now.After(expiry) {
-		return result, fmt.Errorf("%w: created %s, retention %d days (run purge-backup to remove it)",
+		return result, fmt.Errorf("%w: created %s, retention %d days (use purge-backup --apply to remove expired batches)",
 			ErrBackupExpired, manifest.CreatedAt.UTC().Format(time.RFC3339), days)
 	}
 	for i := len(manifest.Items) - 1; i >= 0; i-- {
@@ -279,12 +279,12 @@ func ClaudeRestore(ctx context.Context, ports ClaudePorts, batchDir string, now 
 	return result, nil
 }
 
-func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now time.Time) ([]string, error) {
+func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now time.Time, apply bool) ([]string, error) {
 	batches, err := ports.Backup.List(root)
 	if err != nil {
 		return nil, err
 	}
-	removed := []string{}
+	expired := []string{}
 	for _, batch := range batches {
 		manifest, err := ports.Backup.Load(batch.Dir)
 		if err != nil {
@@ -298,14 +298,16 @@ func ClaudePurgeBackup(ctx context.Context, ports ClaudePorts, root string, now 
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return removed, err
+			return expired, err
 		}
-		if err := ports.Backup.Remove(batch.Dir); err != nil {
-			return removed, err
+		if apply {
+			if err := ports.Backup.Remove(batch.Dir); err != nil {
+				return expired, err
+			}
 		}
-		removed = append(removed, batch.Dir)
+		expired = append(expired, batch.Dir)
 	}
-	return removed, nil
+	return expired, nil
 }
 
 func retainDays(opts ClaudeOptions) int {
