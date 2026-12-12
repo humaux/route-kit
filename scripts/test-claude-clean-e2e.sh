@@ -123,6 +123,64 @@ expect_fail() {
   ok "refused: $desc"
 }
 
+# A pipe cannot exercise the terminal policy. Use a real PTY and a disposable config.
+if [ "$goos" != "windows" ]; then
+  python3 - "$rk" "$tmp/tty-config" <<'PY'
+import json, os, select, subprocess, sys
+from pathlib import Path
+
+config = Path(sys.argv[2])
+cache, prefs = config / "cache", config / ".claude.json"
+cache.mkdir(parents=True)
+sentinel = cache / "sentinel"
+sentinel.write_bytes(b"abc")
+fields = ["cachedChromeExtensionInstalled", "cachedExperimentData"]
+original = json.dumps(dict.fromkeys(fields, "fixture"))
+prefs.write_text(original)
+cmd = [sys.argv[1], "claude-clean", "apply", "--apply", "--level", "low",
+       "--config-dir", str(config), "--yes", "--json"]
+for reply in (b"cancel\n", b"CONFIRM\n"):
+    master, slave = os.openpty()
+    p = subprocess.Popen(cmd, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        preview = b""
+        while b"type CONFIRM" not in preview:
+            if not select.select([p.stderr], [], [], 20)[0]:
+                raise SystemExit("::error::timed out waiting for the terminal prompt")
+            chunk = os.read(p.stderr.fileno(), 4096)
+            if not chunk:
+                raise SystemExit("::error::terminal --yes exited without prompting, cache present: " + str(sentinel.exists()))
+            preview += chunk
+        before = preview.split(b"type CONFIRM")[0].decode()
+        for detail in ["cannot be undone", "low", "3 B", str(cache), *fields]:
+            if detail not in before:
+                raise SystemExit("::error::missing before confirmation: " + detail)
+        if reply == b"CONFIRM\n":
+            prefs.write_text("{")  # Make the second of three planned steps fail.
+        os.write(master, reply)
+        output, _ = p.communicate(timeout=20)
+    finally:
+        os.close(slave)
+        os.close(master)
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    if p.returncode != 1:
+        raise SystemExit("::error::expected cancellation or step failure to exit 1")
+    if reply == b"cancel\n":
+        if output or sentinel.read_bytes() != b"abc" or prefs.read_text() != original:
+            raise SystemExit("::error::cancel changed files or emitted a partial apply report")
+    else:
+        result = json.loads(output)
+        failed = result["failure"]
+        if (cache.exists() or [s["resolved"] for s in result["deleted"]] != [str(cache)]
+            or failed["step"]["field"] != fields[0]
+            or [s["field"] for s in failed["unexecuted"]] != fields[1:]):
+            raise SystemExit("::error::partial apply misreported completed, failed or remaining steps")
+print("ok: terminal --yes showed every step, honored cancellation and reported a partial apply")
+PY
+fi
+
 mkdir -p "$fake_home/.claude/telemetry" \
   "$fake_home/.claude/cache" \
   "$fake_home/.claude/paste-cache" \
