@@ -13,11 +13,13 @@ function report(file, lineNo, message) {
 }
 
 const setIDs = [];
-const idPattern = /\{ID:\s*"([^"]+)"/g;
+const idPattern = /\{ID:\s*"([^"]+)",\s*Action:\s*Action(\w+)/g;
+const actions = new Map();
 const setsSource = read("internal/domain/routing/sets.go");
 let hit;
 while ((hit = idPattern.exec(setsSource)) !== null) {
   setIDs.push(hit[1]);
+  actions.set(hit[1], hit[2].toLowerCase());
 }
 if (setIDs.length === 0) {
   throw new Error("no rule set IDs found in internal/domain/routing/sets.go");
@@ -47,6 +49,47 @@ for (const file of orderFiles) {
   if (chains === 0) {
     report(file, 0, "no rule order chain found (expected one starting with `private`)");
   }
+}
+
+function clientTable(file) {
+  return read(file).match(/^\| 客户端 \|.*(?:\r?\n\|.*)+/m)?.[0];
+}
+const adrTable = clientTable("docs/adr/0002-client-distribution.md");
+if (!adrTable || adrTable !== clientTable(".github/release-notes.md")) {
+  report(".github/release-notes.md", 0, "client table differs from ADR-0002");
+}
+
+const clientAssets = [
+  "route-kit-mihomo.js", "route-kit-flclash.js", "route-kit-shadowrocket.conf",
+  "route-kit-surge.sgmodule", "route-kit-v2rayn-routing.json", "route-kit-geosite.dat", "route-kit-geoip.dat"
+];
+for (const [file, channel] of [["README.md", "latest/download"], [".github/release-notes.md", "download/__TAG__"]]) {
+  const doc = read(file);
+  const base = "https://github.com/humaux/route-kit/releases/" + channel + "/";
+  for (const asset of clientAssets) {
+    if (!doc.includes("`" + base + asset + "`")) report(file, 0, "missing client URL for " + asset);
+  }
+  const example = [...doc.matchAll(/```json\r?\n([\s\S]*?)```/g)].find((m) => m[1].includes("sing-box-"));
+  if (!example) {
+    report(file, 0, "missing sing-box route example");
+    continue;
+  }
+  const { route } = JSON.parse(example[1]);
+  const [source] = route.rule_set;
+  if (route.rule_set.length !== 1 || source.type !== "remote" || source.url !== base + "sing-box-{tag}.srs" ||
+      JSON.stringify(source.tag) !== JSON.stringify(setIDs) || route.rules.length !== setIDs.length ||
+      route.final !== "proxy") {
+    report(file, 0, "sing-box example needs all remote sets in order and a proxy fallback");
+  }
+  setIDs.forEach((id, i) => {
+    const rule = route.rules[i];
+    const reject = actions.get(id) === "reject";
+    const outbound = id === "ai" || id === "ai-ip" ? "ai" : actions.get(id);
+    if (!rule || !Array.isArray(rule.rule_set) || rule.rule_set.length !== 1 || rule.rule_set[0] !== id ||
+        rule.action !== (reject ? "reject" : "route") || rule.outbound !== (reject ? undefined : outbound)) {
+      report(file, 0, "wrong sing-box rule or action for " + id);
+    }
+  });
 }
 
 const readmeLines = read("README.md").split("\n");

@@ -21,13 +21,13 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 | 客户端家族 | 单文件入口 | 状态 |
 |---|---|---|
-| Clash 系（ProjectClash、Clash Verge Rev、FlClash、Clash Party、Clash Nyanpasu） | `route-kit-mihomo.js` | 已发布（P2-9）；其他客户端入口约定待核实（见 R3-1） |
+| Clash 系（ProjectClash、Clash Verge Rev、FlClash、Clash Party、Clash Nyanpasu） | `route-kit-mihomo.js` | 另有 `route-kit-flclash.js` 内置版。按客户端选择链接，见 §4 |
 | 小火箭（Shadowrocket） | `route-kit-shadowrocket.conf` | 已实现（R3-2，main 已合并） |
 | Surge | `route-kit-surge.sgmodule` | 已实现（R3-2，main 已合并） |
 | v2 系（v2rayN、v2rayNG、Xray） | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | 已调研（R3-3a）；已实现并在 CI 用 Xray-core 校验（R3-3b，已合并 main，[PR #31](https://github.com/humaux/route-kit/pull/31)） |
-| sing-box | 暂不做单文件；保留 `sing-box-*.srs` | 下一轮再评估 |
+| sing-box | 暂不做单文件；保留 `sing-box-*.srs` | 1.14+ 可用一个 URL 模板定义九个远程集合 |
 
-2026-12-12 增补。FlClash 0.9.5 Windows 可改用 `route-kit-flclash.js`。它把同一版的 9 份 Mihomo 文本清单写入 [inline 规则集](https://wiki.metacubex.one/config/rule-providers/)，复用在线版的订阅合并、分组与规则顺序。只替换提供器定义。脚本体积和初次解析开销增加，换版要重新下载整个文件。两份脚本不叠加。
+2026-12-12 增补。FlClash 0.9.5 Windows 可改用 `route-kit-flclash.js`。它把同一版的 9 份 Mihomo 文本清单写入 [inline 规则集](https://wiki.metacubex.one/config/rule-providers/)，复用在线版的订阅合并、分组与规则顺序。只替换提供器定义。脚本体积和初次解析开销增加，换版需刷新完整脚本。两份脚本不叠加。
 
 ### 2.2 原始资源永久保留
 
@@ -57,7 +57,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 `ai` 规则指向独立的 AI 组，不支持建组的客户端退回到代理组：
 
 - Mihomo：`rk-ai` → `route-kit-ai` 选择组（默认选中 `route-kit`，可单独切换 AI 节点）。
-- sing-box：`rk-ai` → 名为 `ai` 的 `selector` 出站（默认成员 `proxy`）。
+- sing-box：远程模板的 `ai`、`ai-ip` → 名为 `ai` 的 `selector` 出站（默认成员 `proxy`）。
 - Surge：`ai` 规则使用参数 `{{{ai}}}`（无默认值，必须填写）。
 - 小火箭：暂不支持单独的 AI 组，`ai` 规则仍为 `PROXY`（官方文档未找到可用的策略组正则过滤说明，未验证）。
 - v2rayN / v2rayNG：路由 JSON 只能引用已有的出站 tag，`ai` 规则仍为 `proxy`。
@@ -74,19 +74,42 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 ## 4. 客户端实测表
 
-| 客户端 | 版本 | 平台 | 入口文件 | 实测方式 | 结果 |
-|---|---|---|---|---|---|
-| ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
-| Clash Verge Rev | 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.26 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
-| FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
-| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe`，GUI 导入未实测 | 随附内核使用内置版空缓存启动 3 轮，首请求均正确拦截，两种 AI 模式各 55/55。在线版冷启动仍可能缺集 |
-| Clash Party | 2.0.5 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.34 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
-| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
-| 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
-| Surge | | macOS / iOS | `route-kit-surge.sgmodule` | Owner 手动 | 未实测 |
-| sing-box | 1.14.9 | Windows 10 x64 | `sing-box-*.srs` | 命令行加载 9 个本地规则集，按 §2.3 配置路由 | AI 跟随代理和单独选路两种配置下，42 条样本均命中预期规则。远程更新未实测 |
-| v2rayN | 7.25.6 | Windows 10 x64 | dat × 2 + 路由 JSON | 随附 Xray v26.10.10 的出站日志 | 42 条样本均命中预期出站标签（`block` 13 条、`proxy` 20 条、`direct` 9 条）。AI 共用 `proxy`。GUI 导入未实测 |
-| v2rayNG | | Android | dat × 2 + 路由 JSON | 待定 | 未实测 |
+| 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
+|---|---|---|---|---|
+| ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
+| FlClash | 未记录 | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面和内置脚本未测 |
+| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
+| Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Nyanpasu | 2.0.1 | Windows 10 x64 | 从 URL 导入 `route-kit-mihomo.js`，选远程 JavaScript | Mihomo 1.19.33 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| Clash Verge Rev | 2.4.9（测试机记录） | Windows 10 x64 | 打开 `route-kit-mihomo.js` 链接，复制正文到脚本编辑器 | Mihomo 1.19.26 公网曾缺集，本地及内置各 55/55。GUI 未测 |
+| 小火箭（Shadowrocket） | 未记录 | iOS | 配置页添加 `route-kit-shadowrocket.conf` 链接 | 手测于 `v2026.12.09.3`，本版界面未测 |
+| Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
+| sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
+| v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
+| v2rayNG | 2.3.15（源码） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | 已核对源码与资源链接，客户端未测 |
+
+### 链接入口与实测边界（2026-12-12）
+
+优先在对应的脚本、配置或规则编辑器中粘贴 URL。固定版本不会随刷新跨版。使用 latest 时，客户端要重新获取入口才能看到新版本。节点订阅保持原样。
+
+- [ProjectClash](https://github.com/ProjectClash/Clash-Client/blob/eb1a375f04784a7344566765c15e5021b002b2db/apple/ClashClient/Sources/ConfigUI/ScriptLibrary.swift#L89-L157) 的下载和刷新上限是 1 MiB。使用在线版。该源码快照的限制未在其他版本逐一验证。
+- [FlClash 0.9.5](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/views/config/scripts.dart#L282-L329) 从 URL 添加脚本，普通订阅启用其一。[远程资源更新](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/providers/actions/resources.dart#L112-L132)取决于客户端设置。[下载](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/request.dart#L67-L104)有[超时限制](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/constant.dart#L88)。
+- [Clash Party 2.0.5](https://github.com/mihomo-party-org/clash-party/blob/v2.0.5/src/renderer/src/pages/override.tsx#L48-L58) 在覆写页添加以 `.js` 结尾的 URL 并启用。[Nyanpasu 2.0.1](https://github.com/libnyanpasu/clash-nyanpasu/blob/v2.0.1/frontend/nyanpasu/src/components/profile-import/import-url-dialog.tsx#L160-L215) 选远程 JavaScript 并加入处理链。两者的大脚本导入均未在图形界面验证。
+- [Verge Rev 2.5.10 的订阅入口](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.5.10/src-tauri/src/config/prfitem.rs#L363-L386)要求 YAML。按[扩展脚本说明](https://www.clashverge.dev/guide/script.html)复制正文。测试机记录的 2.4.9 未找到对应官方版本源码，脚本 URL 导入未知。
+- [Shadowrocket](https://apps.apple.com/us/app/shadowrocket/id932747118) 用配置 URL，[Surge](https://manual.nssurge.com/profile/module.html) 用模块 URL。已校验两个入口、各九项引用及下载摘要。自动更新配置或模块的行为未实测。
+- [sing-box 1.14+](https://github.com/SagerNet/sing-box/blob/v1.14.9/docs/configuration/rule-set/index.md#L71-L84) 可将九个集合名传入 `tag` 数组，以 `{tag}` 替换 URL 中的集合名。[HTTP 版本](https://github.com/SagerNet/sing-box/blob/v1.14.9/docs/configuration/shared/http-client.md#L53-L75)仅在远程集合的 `http_client` 设置。
+
+**[v2026.12.12](https://github.com/humaux/route-kit/releases/tag/v2026.12.12) 对照。** Mac 和 Windows 都取得了所测的 43 项发布资源并核对摘要，含重试。Windows 的脚本由 Node.js 执行，随附内核加载输出配置。通过本机回环接收端或出站日志核对 54 条仓内样本和 1 条私有域名样本。未测图形界面、实际代理网速或移动端导入。
+
+- 小脚本 4,474 字节，内置脚本 7,382,471 字节。按 20 秒时限交替用 curl 请求，三次中分别有三次和一次下载完整。这只是同机链路测量。FlClashCore 内置版首请求命中拦截，两种 AI 模式各 55/55。在线版一轮从监听时零集到约 1.94 秒时九集齐全。
+- Verge Rev、Party、Nyanpasu 各做两轮等待约 33 秒的空缓存公网加载，均记录初始下载 EOF。约 33 秒后每轮各 16/55，部分本应拦截的样本落入兜底。三端改读同版已校验的本地规则或内置脚本输出后，六次各 55/55。不能据此确认各自脚本编辑器能直接运行大文件。
+- sing-box 默认传输四次均在拉取时遇到 EOF，仅将规则下载改为 HTTP/1 时，固定版先后三次成功、一次失败，latest 三次均失败。成功时各 55/55。将 README 示例的下载主机换成本机 HTTP 服务，九个请求各取回一个同版文件，55/55。直接加载本地文件亦为 55/55。HTTP/1 只作排查选项，无法保证公网可达。Xray 用同版双 dat 及十条路由核对出站标签，55/55。
+
+### 历史记录
+
+- ProjectClash（macOS）已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选）
+- FlClash（Android）已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`）
+- 小火箭（iOS）已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT）
 
 2026-12-09 的手动记录仅适用于 `v2026.12.09.3`（7 个规则集、8 条规则）。2026-12-12 的 Windows 实测使用 [`v2026.12.11.2`](https://github.com/humaux/route-kit/releases/tag/v2026.12.11.2) 的 9 个规则集与 10 条规则，按 `SHA256SUMS` 核对文件。
 
@@ -114,6 +137,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 ### v2rayN 和 v2rayNG 导入
 
+v2rayN 使用专用规则集的地址栏导入 JSON，两个自定义 dat 仍需保留原名放入资源目录。v2rayNG 的[资源下载逻辑](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/ui/userasset/UserAssetViewModel.kt#L84-L132)支持 URL，备注填对应完整文件名，点云下载后检查各项结果。[编辑已保存的 URL](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/ui/userasset/UserAssetUrlActivity.kt#L87-L118) 可能删除旧文件，先备份。路由用剪贴板导入 JSON 正文。
+
 [v2rayN 7.25.6 的导入逻辑](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/ViewModels/RoutingRuleSettingViewModel.cs#L313-L341)支持追加或替换。[选择「否」](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Resx/ResUI.zh-Hans.resx#L321-L323)会替换当前路由页的全部规则。更新前先导出备份，只替换 route-kit 专用规则集，避免追加后旧的 `0-65535` 兜底规则先命中。[v2rayNG 2.3.15 的剪贴板导入](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt#L90-L122)会保留锁定规则并将其排在新规则前，未锁定的旧规则会被替换。两项均据源码核对，GUI 导入未实测。
 
 改实测表时，同步更新 `.github/release-notes.md` 的客户端对照表，两处状态必须一致。
@@ -126,10 +151,10 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 ## 6. 被否决的方案
 
-第 2.1 节的可选版本保留了 9 个 `rule-provider`，使用 `inline` 类型并共用同一份 `main`。它只适用于愿意手动换版的用户。在线版仍按原定方式分发。
+第 2.1 节的可选版本保留了 9 个 `rule-provider`，使用 `inline` 类型并共用同一份 `main`。更新内置集时刷新整个脚本。在线版仍按原定方式分发。
 
 | 方案 | 否决原因 |
 |---|---|
 | 一个 zip 包含所有客户端文件 | 解压后仍是零散文件，用户还要自己摆放（Owner 判断正确） |
 | 每个客户端一份不同逻辑的脚本 | 维护成本高，规则容易分叉；只允许薄包装调用同一份 `main` |
-| 在覆写脚本里内嵌规则内容而不是 rule-provider | 规则更新要靠换脚本，无法自动跟随 release |
+| 在覆写脚本里内嵌规则内容而不是 rule-provider | 不把内置版设为所有客户端的默认入口。每次需刷新完整脚本，部分客户端有下载上限 |
