@@ -44,6 +44,19 @@ async function main() {
       const observation = await readPage(page);
       assert.equal(observation.status, "observed");
       assert.equal(observation.lcp, null);
+      // A late redirect must never credit the destination's content to the first site.
+      await page.route("https://*.invalid/**", route => route.fulfill({
+        contentType: "text/html", body: "<body>" + "fixture ".repeat(30) + "</body>"
+      }));
+      const initial = await page.goto("https://first.invalid/");
+      assert.equal((await readPage(page, initial.url())).status, "observed");
+      const changed = page.waitForURL("https://second.invalid/");
+      await page.evaluate(() => location.replace("https://second.invalid/"));
+      await changed;
+      if ((await readPage(page, initial.url())).status !== "unverified") {
+        console.error("::error::Chrome credited a different document to the first site");
+        process.exitCode = 1;
+      } else console.log("Chrome rejected a post-load cross-site redirect");
       console.log("Chrome offline content and challenge checks passed");
       return;
     }
