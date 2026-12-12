@@ -21,7 +21,9 @@ if (output) {
 
 function run(path) {
   const sandbox = {};
-  vm.runInNewContext(fs.readFileSync(path, "utf8"), sandbox);
+  // QuickJS exercises native decoding. Also verify all nine lists on older runtimes.
+  vm.runInNewContext("Uint8Array.prototype.setFromBase64 = undefined", sandbox);
+  vm.runInContext(fs.readFileSync(path, "utf8"), sandbox);
   const result = sandbox.main({
     proxies: [{ name: "local", type: "direct" }],
     "rule-providers": { custom: { type: "inline", behavior: "domain", payload: ["custom.example"] } }
