@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -340,13 +341,16 @@ func (s *Scanner) collectUnknownKeys(target string, inv *claudeclean.Inventory) 
 }
 
 func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
-	seen := make(map[string]struct{})
+	var seen []os.FileInfo
 	now := time.Now()
 	for _, root := range s.LegacyBackupRoots {
 		if root == "" {
 			continue
 		}
-		root = filepath.Clean(root)
+		root, err := filepath.Abs(root)
+		if err != nil {
+			return fmt.Errorf("claudeclean: resolve old backup root: %w", err)
+		}
 		st, err := os.Lstat(root)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -358,6 +362,10 @@ func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
 			inv.Warnings = append(inv.Warnings, fmt.Sprintf("old backup root %s left alone: it is not a real directory", s.template(root)))
 			continue
 		}
+		if slices.ContainsFunc(seen, func(prev os.FileInfo) bool { return os.SameFile(prev, st) }) {
+			continue
+		}
+		seen = append(seen, st)
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			return fmt.Errorf("claudeclean: %s: %w", root, err)
@@ -368,17 +376,14 @@ func (s *Scanner) collectLegacyBackups(inv *claudeclean.Inventory) error {
 				continue
 			}
 			dir := filepath.Join(root, ent.Name())
-			if _, ok := seen[dir]; ok {
-				continue
-			}
-			seen[dir] = struct{}{}
 			if !validName || !ent.IsDir() || !isLegacyBackup(dir, stamp) {
 				inv.Warnings = append(inv.Warnings, fmt.Sprintf("old backup candidate %s left alone: its name, manifest or contents do not prove it is a route-kit batch", s.template(dir)))
 				continue
 			}
 			total, cowork, err := walkSize(dir)
 			if err != nil {
-				return fmt.Errorf("claudeclean: %s: %w", dir, err)
+				inv.Warnings = append(inv.Warnings, fmt.Sprintf("old backup candidate %s left alone: could not measure its contents", s.template(dir)))
+				continue
 			}
 			inv.Entries = append(inv.Entries, claudeclean.Entry{
 				Path:         s.template(dir),

@@ -11,6 +11,26 @@ import (
 	"github.com/humaux/route-kit/internal/domain/claudeclean"
 )
 
+func TestClaudeApplyRechecksLegacyMoveSize(t *testing.T) {
+	root := t.TempDir()
+	file, _ := writeLegacyMoveBatch(t, root)
+	scanner := &Scanner{Home: t.TempDir(), LegacyBackupRoots: []string{root}}
+	ports := app.ClaudePorts{Inventory: scanner, Remover: Remover{}}
+	result, err := app.ClaudeApply(t.Context(), ports, app.ClaudeOptions{
+		Level: claudeclean.LevelHigh, SkipProcessCheck: true,
+		Confirm: func(plan claudeclean.Plan) error {
+			if len(plan.Steps) != 1 || plan.Steps[0].Resolved != filepath.Dir(file) {
+				t.Fatal("expected only the disposable batch")
+			}
+			return os.WriteFile(file, []byte("changed"), 0o600)
+		},
+	})
+	got, readErr := os.ReadFile(file)
+	if err == nil || result.Failure == nil || len(result.Deleted) != 0 || readErr != nil || string(got) != "changed" {
+		t.Fatalf("expected changed payload to survive: err=%v, deleted=%d, read=%v", err, len(result.Deleted), readErr)
+	}
+}
+
 func TestClaudeApplyRechecksDirectoriesAfterConfirmation(t *testing.T) {
 	for _, target := range []string{"scratch", "legacy"} {
 		t.Run(target, func(t *testing.T) {

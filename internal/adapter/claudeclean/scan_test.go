@@ -918,6 +918,76 @@ func legacyManifestFixture(t *testing.T, batch string) string {
 	return fmt.Sprintf(`{"created_at":"2026-12-11T19:48:12.123Z","retain_days":7,"process_check":"ps","items":[{"action":"remove-json-field","path":"~/.claude.json","resolved":%s,"backup":%s,"field":"userID","bytes":0}]}`, resolved, backup)
 }
 
+func writeLegacyMoveBatch(t *testing.T, root string) (file, dir string) {
+	t.Helper()
+	batch := filepath.Join(root, "20200102T030405Z")
+	writeJSON(t, filepath.Join(batch, "manifest.json"), `{
+		"created_at":"2020-01-02T03:04:05Z","retain_days":7,"process_check":"ps","items":[
+			{"action":"move","path":"~/history","resolved":"/fixture/history","backup":"20200102T030405Z/0001-history","bytes":3},
+			{"action":"move","path":"~/projects","resolved":"/fixture/projects","backup":"20200102T030405Z/0002-projects","bytes":7},
+			{"action":"prune-json-object","path":"~/.claude.json","resolved":"/fixture/.claude.json","backup":"20200102T030405Z/0003-.claude.json","field":"projects","bytes":0},
+			{"action":"delete-credential","path":"fixture","resolved":"fixture","backup":"","bytes":0}
+		]}`)
+	file = filepath.Join(batch, "0001-history")
+	dir = filepath.Join(batch, "0002-projects")
+	writeFile(t, file, 3)
+	writeFile(t, filepath.Join(dir, "a"), 2)
+	writeFile(t, filepath.Join(dir, "nested", "b"), 5)
+	writeJSON(t, filepath.Join(batch, "0003-.claude.json"), `{"projects":{"fixture":{}}}`)
+	return file, dir
+}
+
+func TestScanLegacyRootAliasesPlanOnce(t *testing.T) {
+	home := t.TempDir()
+	t.Chdir(home)
+	root := filepath.Join(home, "backups")
+	writeLegacyMoveBatch(t, root)
+	scanner := Scanner{Home: home, LegacyBackupRoots: []string{"backups", root, root}}
+	inv, err := scanner.Scan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := claudeclean.NewPlan(inv, claudeclean.LevelHigh)
+	if err != nil || len(plan.Steps) != 1 || !plan.Steps[0].LegacyBackup || len(plan.Warnings) != 0 {
+		t.Fatalf("expected one verified batch: %+v, %v", plan, err)
+	}
+
+	t.Run("symlink root still warns", func(t *testing.T) {
+		link := filepath.Join(home, "link")
+		symlinkFixture(t, root, link)
+		scanner.LegacyBackupRoots = []string{root, link}
+		inv, err := scanner.Scan(t.Context())
+		if err != nil || len(inv.Entries) != 1 || len(inv.Warnings) != 1 || !strings.Contains(inv.Warnings[0], "link") {
+			t.Fatalf("expected the linked root to be rejected: %+v, %v", inv, err)
+		}
+	})
+}
+
+func TestScanRejectsUnverifiedLegacyMoves(t *testing.T) {
+	for _, change := range []string{"file", "directory", "same batch total", "nested symlink"} {
+		t.Run(change, func(t *testing.T) {
+			root := t.TempDir()
+			file, dir := writeLegacyMoveBatch(t, root)
+			switch change {
+			case "file":
+				writeFile(t, file, 4)
+			case "directory":
+				writeFile(t, filepath.Join(dir, "nested", "b"), 4)
+			case "same batch total":
+				writeFile(t, file, 2)
+				writeFile(t, filepath.Join(dir, "extra"), 1)
+			case "nested symlink":
+				symlinkFixture(t, file, filepath.Join(dir, "link"))
+			}
+			scanner := Scanner{Home: t.TempDir(), LegacyBackupRoots: []string{root}}
+			inv, err := scanner.Scan(t.Context())
+			if err != nil || len(inv.Entries) != 0 || len(inv.Warnings) != 1 {
+				t.Fatalf("expected changed batch to be skipped with a warning: %+v, %v", inv, err)
+			}
+		})
+	}
+}
+
 func TestScanLeavesUnprovenLegacyBackupsAlone(t *testing.T) {
 	const stamp = "20261211T194812Z"
 	const empty = `{"created_at":"2026-12-11T19:48:12Z","retain_days":0,"process_check":"","items":null}`
