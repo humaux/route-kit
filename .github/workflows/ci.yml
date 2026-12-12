@@ -255,6 +255,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Verify real Mihomo and sing-box exits with local observers
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          status=0
+          node scripts/test-client-routing.js --inject-wrong-exit >wrong-exit.log 2>&1 || status=$?
+          if [[ $status != 1 ]] || ! grep -Fx 'ROUTE_KIT_WRONG_EXIT' wrong-exit.log; then
+            cat wrong-exit.log
+            exit 1
+          fi
+          node scripts/test-client-routing.js
       - name: Test publish-release.sh retries with the verified mihomo binary
         run: bash scripts/test-publish-release.sh
       - name: Test route-kit-mihomo.js override script and validate with mihomo -t
