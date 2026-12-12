@@ -50,6 +50,7 @@ if [[ $1 == api ]]; then
     exit 1
   fi
   if [[ ${FAKE_GH_MODE} == existing-ref && ${ref} == refs/tags/v2026.12.11 ]]; then echo "${ref}"; fi
+  if [[ ${FAKE_GH_MODE} == race && ${ref} == refs/tags/v2026.12.11 ]] && grep -Fxq build "${FAKE_TRACE}"; then echo "${ref}"; fi
   echo "${ref}.another"
   exit 0
 fi
@@ -101,7 +102,19 @@ diff -u <(printf '%s\n' * | grep -vx SHA256SUMS | sort) <(cut -c67- SHA256SUMS |
 [[ $(ls route-kit-*-{darwin,linux,windows}-* | wc -l) -eq 6 ]]
 
 case "${FAKE_GH_MODE}" in
-  ok|existing-ref|wrong-target) exit 0 ;;
+  ok|existing-ref|race|wrong-target) exit 0 ;;
+  gh-url)
+    case "${count}" in
+      1) printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases)\nRelease.tag_name already exists\n' >&2 ;;
+      2) printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases/123)\ntag_name was used by an immutable release\n' >&2 ;;
+      *) exit 0 ;;
+    esac
+    exit 1
+    ;;
+  asset-url)
+    printf 'HTTP 422: Validation Failed (https://api.github.com/repos/fixture/route-kit/releases/123/assets)\nRelease.tag_name already exists\n' >&2
+    exit 1
+    ;;
   conflict-once)
     if [ "${count}" -eq 1 ]; then
       printf 'tag_name was used by an immutable release\n' >&2
@@ -257,6 +270,12 @@ echo "ok: a conflict followed by failed draft cleanup stops for inspection"
 run multiline "v2026.12.11"
 [[ ${last_status} -eq 0 && ${last_calls} == 2 && ${last_out} == tag=v2026.12.11.1 ]] || fail "exact multiline tag conflict did not retry"
 
+run gh-url "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 3 && ${last_out} == tag=v2026.12.11.2 ]] || fail "gh release URL tag collisions did not retry"
+
+run asset-url "v2026.12.11"
+[[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "an asset URL triggered tag retry or receipt"
+
 run mixed-header "v2026.12.11"
 [[ ${last_status} -ne 0 && ${last_calls} == 1 && -z ${last_out} && -z ${last_summary} ]] || fail "ignored a second error on the validation header"
 
@@ -268,6 +287,9 @@ run existing-ref "v2026.12.11"
 [[ ${last_status} -eq 0 && ${last_calls} == 1 && ${last_out} == tag=v2026.12.11.1 ]] || fail "an existing bare tag was used for a release"
 [[ $(head -n 2 "${case_dir}/trace") == $'refs/tags/v2026.12.11\nrefs/tags/v2026.12.11.1' && $(grep -cx build "${case_dir}/trace") == 6 ]] || fail "expected both lookups before a single six-platform build"
 echo "ok: a pre-existing tag is skipped before the first create call"
+
+run race "v2026.12.11"
+[[ ${last_status} -eq 0 && ${last_calls} == 1 && ${last_out} == tag=v2026.12.11.1 && $(grep -cx build "${case_dir}/trace") == 12 ]] || fail "a tag taken during packaging was not skipped before create"
 
 run lookup-failed "v2026.12.11"
 [[ ${last_status} -ne 0 && ! -s ${case_dir}/calls && -z ${last_out} && -z ${last_summary} ]] || fail "unknown ref state attempted a release"
