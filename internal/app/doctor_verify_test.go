@@ -38,7 +38,7 @@ func TestDoctorReportsFirstMatchInputErrors(t *testing.T) {
 		wantDetail string
 	}{
 		{"incomplete request", "", "--samples"},
-		{"upstream error", "samples.json", "upstream"},
+		{"upstream error", "samples.json", "fetch pinned upstream"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ports := doctorVerifyPorts(nil)
@@ -67,6 +67,32 @@ func TestDoctorReportsFirstMatchInputErrors(t *testing.T) {
 				t.Fatalf("unexpected doctor report: %s", data)
 			}
 		})
+	}
+}
+
+type fakeAIIP struct{}
+
+func (fakeAIIP) ReadAIIP(_ string) ([]routing.Rule, error) {
+	return routing.ParseCIDR("ai-ip", routing.ActionProxy, []byte("192.0.2.0/24"))
+}
+
+func TestDoctorDistinguishesRuleFailures(t *testing.T) {
+	cfg := VerifyConfig{LockPath: "lock", AIPath: "ai", AIIPPath: "ai-ip", WebRTCPath: "webrtc", SamplesPath: "samples"}
+	for _, tc := range []struct{ input, hint string }{
+		{"private-input.example", "could not parse upstream cn-ip"},
+		{"192.0.2.0/25", "--ai-ip overlaps upstream cn-ip"},
+	} {
+		ports := doctorVerifyPorts(nil)
+		ports.Lock = &fakeLockReader{lock: port.Lock{Sources: []port.LockEntry{{ID: "cn-ip"}}}}
+		ports.Source = &fakeSource{data: map[string][]byte{"cn-ip": []byte(tc.input)}}
+		ports.AIIP = fakeAIIP{}
+		rep, err := Doctor(context.Background(), DoctorConfig{Verify: &cfg}, DoctorPorts{Verify: ports})
+		if err != nil || rep.FirstMatchChecked || rep.FirstMatchError != tc.hint {
+			t.Errorf("doctor: got %q, %v, want %q", rep.FirstMatchError, err, tc.hint)
+		}
+		if _, err := Verify(cfg, ports); err == nil || !strings.Contains(err.Error(), tc.input) {
+			t.Errorf("verify lost the original diagnostic: %v", err)
+		}
 	}
 }
 
