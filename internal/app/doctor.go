@@ -44,6 +44,7 @@ type DoctorReport struct {
 	FirstMatchChecked bool                     `json:"first_match_checked,omitempty"`
 	FirstMatchPass    bool                     `json:"first_match_pass,omitempty"`
 	FirstMatchFails   int                      `json:"first_match_fails,omitempty"`
+	FirstMatchError   string                   `json:"first_match_error,omitempty"`
 }
 
 func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorReport, error) {
@@ -112,9 +113,12 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		loc := ports.Location.ReadLocation(ctx)
 		report.Location = &loc
 	}
-	if cfg.Verify != nil {
-		mismatches, err := Verify(*cfg.Verify, ports.Verify)
-		if err == nil {
+	if v := cfg.Verify; v != nil {
+		if v.LockPath == "" || v.AIPath == "" || v.WebRTCPath == "" || v.SamplesPath == "" {
+			report.FirstMatchError = "first-match verification requires --lock, --ai, --webrtc and --samples"
+		} else if mismatches, err := Verify(*v, ports.Verify); err != nil {
+			report.FirstMatchError = "could not verify samples. Check the rule files, sample file and pinned upstreams"
+		} else {
 			report.FirstMatchChecked = true
 			report.FirstMatchFails = len(mismatches)
 			report.FirstMatchPass = len(mismatches) == 0
