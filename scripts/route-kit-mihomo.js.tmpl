@@ -66,6 +66,17 @@ function main(config, profileName) {
     behavior: "domain",
     format: "mrs",
     url: base + "/mihomo-direct.mrs",
+    // Mihomo can match these exact hosts while the first download is pending.
+    payload: [
+      "www.douyin.com",
+      "www.xiaohongshu.com",
+      "www.toutiao.com",
+      "game.open-douyin.com",
+      "sns-webpic-qc.xhscdn.com",
+      "p3-sign.toutiaoimg.com",
+      "lf-developer-cdn.open-douyin.com",
+      "lf-cdn-tos.bytescm.com"
+    ],
     interval: 86400
   };
   providers["rk-cn-ip"] = {
