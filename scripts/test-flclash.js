@@ -6,6 +6,19 @@ const vm = require("node:vm");
 const { expectedProviders } = require("./mihomo-test-providers");
 const [file, standard, prefix, output] = process.argv.slice(2);
 
+// Exercise stored, fixed and dynamic DEFLATE blocks even if upstream lists change.
+if (output) {
+  const { deflateRawSync, constants } = require("node:zlib");
+  const unpackList = require("./flclash-unpack");
+  const sample = '"\\u4e2d\\ud83d\\ude80%\\n' + "domain.example\\n".repeat(1024) + 'last"';
+  for (const [type, opts] of [[0, { level: 0 }], [1, { strategy: constants.Z_FIXED }], [2, { level: 9 }]]) {
+    const data = deflateRawSync(sample, opts);
+    assert.equal((data[0] >>> 1) & 3, type);
+    assert.deepEqual(unpackList(data.toString("base64"), sample.length), JSON.parse(sample).split("\n"));
+    assert.throws(() => unpackList(data.toString("base64"), sample.length + 1), /Incomplete/);
+  }
+}
+
 function run(path) {
   const sandbox = {};
   vm.runInNewContext(fs.readFileSync(path, "utf8"), sandbox);

@@ -32,7 +32,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 | 在线版，另行下载九集 | `https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-mihomo.js` | `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js` |
 
 - **ProjectClash** 选在线版。链接导入上限 1 MiB。换版后手动刷新。
-- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。Windows 在线版冷启动经常缺集时，可改用内置版。Android 本轮未验证内置脚本。若大脚本超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
+- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。Windows 在线版冷启动经常缺集时，可改用内置版。Android 本轮未验证内置脚本。内置脚本不超过 3.25 MiB，首次请求前自动解压九集。若下载超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
 - **Clash Party 2.0.5** 在覆写页粘贴以 `.js` 结尾的地址，给订阅启用，换版时手动刷新。
 - **Clash Nyanpasu 2.0.1** 导入 URL 时选择远程 JavaScript，加入订阅处理链，可定时更新。
 - **Clash Verge Rev** 未核实直接导入脚本 URL 的入口。打开链接，复制脚本正文到扩展脚本编辑器。更新时替换正文。
