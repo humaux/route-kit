@@ -20,7 +20,7 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 	for _, entry := range lock.Sources {
 		data, err := src.Fetch(entry)
 		if err != nil {
-			return nil, fmt.Errorf("%s: fetch %s: %w", prefix, entry.ID, err)
+			return nil, &ruleInputError{hint: "could not fetch pinned upstream from --lock", cause: fmt.Errorf("%s: fetch %s: %w", prefix, entry.ID, err)}
 		}
 		setData[entry.ID] = data
 	}
@@ -43,7 +43,7 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 			}
 			cidrRules, err := routing.ParseCIDR(sd.ID, sd.Action, data)
 			if err != nil {
-				return nil, fmt.Errorf("%s: parse cn-ip: %w", prefix, err)
+				return nil, &ruleInputError{hint: "could not parse upstream cn-ip", cause: fmt.Errorf("%s: parse cn-ip: %w", prefix, err)}
 			}
 			for _, aiRule := range in.AIIP {
 				if aiRule.Kind != routing.MatchCIDR {
@@ -51,7 +51,10 @@ func assembleSetRules(prefix string, lock port.Lock, src port.Source, in setInpu
 				}
 				for _, cnRule := range cidrRules {
 					if cnRule.Kind == routing.MatchCIDR && aiRule.CIDR.Overlaps(cnRule.CIDR) {
-						return nil, fmt.Errorf("%s: ai-ip %s overlaps cn-ip %s", prefix, aiRule.CIDR, cnRule.CIDR)
+						return nil, &ruleInputError{
+							hint:  "--ai-ip overlaps upstream cn-ip",
+							cause: fmt.Errorf("%s: ai-ip %s overlaps cn-ip %s", prefix, aiRule.CIDR, cnRule.CIDR),
+						}
 					}
 				}
 			}
