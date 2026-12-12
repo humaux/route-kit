@@ -11,6 +11,21 @@ import (
 
 const legacyBackup = `{"timezone":"Pacific Standard Time","auto_timezone":false,"location_services":false,"location_known":false}`
 
+func TestBackupCreateAndRejectInvalidReplacement(t *testing.T) {
+	a := New()
+	path := filepath.Join(t.TempDir(), "nested", "backup.json")
+	want := port.SystemState{Timezone: "UTC"}
+	if err := a.SaveBackup(path, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveBackup(path, port.SystemState{Timezone: " "}, true); err == nil {
+		t.Fatal("accepted blank timezone")
+	}
+	if got, err := a.LoadBackup(path); err != nil || got != want {
+		t.Fatalf("original backup: got %+v, %v, want %+v", got, err, want)
+	}
+}
+
 func TestBackupRoundTripAndReplacement(t *testing.T) {
 	a := New()
 	path := filepath.Join(t.TempDir(), "backup.json")
@@ -29,7 +44,7 @@ func TestBackupRoundTripAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = port.SystemState{Timezone: "Asia/Shanghai", AutoTimezone: true, LocationKnown: true}
-	if err := a.SaveBackup(path, want); err != nil {
+	if err := a.SaveBackup(path, want, true); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(path)
@@ -74,11 +89,14 @@ func TestBackupRejectsLinksAndDirectories(t *testing.T) {
 			if _, err := a.LoadBackup(path); err == nil {
 				t.Error("LoadBackup accepted unsafe path")
 			}
-			if err := a.SaveBackup(path, port.SystemState{Timezone: "UTC"}); err == nil {
+			if err := a.SaveBackup(path, port.SystemState{Timezone: "UTC"}, true); err == nil {
 				t.Error("SaveBackup accepted unsafe path")
 			}
 			if data, err := os.ReadFile(target); err != nil || string(data) != legacyBackup {
 				t.Fatalf("target changed: %q, %v", data, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+				t.Fatalf("unexpected files after failed replacement: %v, %v", entries, err)
 			}
 		})
 	}

@@ -116,9 +116,10 @@ type SystemAdapter interface {
 }
 
 type BackupStore interface {
-	SaveBackup(path string, state SystemState) error
+	// SaveBackup must fail with fs.ErrExist on collision unless force is set.
+	SaveBackup(path string, state SystemState, force bool) error
+	// LoadBackup requires all four fields, including explicit false values.
 	LoadBackup(path string) (SystemState, error)
-	BackupExists(path string) (bool, error)
 }
 
 type DNSCheck struct {

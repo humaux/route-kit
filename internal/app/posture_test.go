@@ -37,7 +37,10 @@ type fakeBackup struct {
 	saved map[string]port.SystemState
 }
 
-func (f *fakeBackup) SaveBackup(path string, state port.SystemState) error {
+func (f *fakeBackup) SaveBackup(path string, state port.SystemState, force bool) error {
+	if _, ok := f.saved[path]; ok && !force {
+		return os.ErrExist
+	}
 	if f.saved == nil {
 		f.saved = make(map[string]port.SystemState)
 	}
@@ -47,11 +50,6 @@ func (f *fakeBackup) SaveBackup(path string, state port.SystemState) error {
 
 func (f *fakeBackup) LoadBackup(path string) (port.SystemState, error) {
 	return f.saved[path], nil
-}
-
-func (f *fakeBackup) BackupExists(path string) (bool, error) {
-	_, ok := f.saved[path]
-	return ok, nil
 }
 
 func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
@@ -160,11 +158,6 @@ func TestPostureApplyRequiresOriginalTimezone(t *testing.T) {
 	}
 }
 
-// Model a destination created after the preflight check but before SaveBackup.
-type staleBackupCheck struct{ *fs.Adapter }
-
-func (staleBackupCheck) BackupExists(string) (bool, error) { return false, nil }
-
 func TestPostureApplyRefusesCollisionAtSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "backup.json")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
@@ -174,7 +167,7 @@ func TestPostureApplyRefusesCollisionAtSave(t *testing.T) {
 	ports := PosturePorts{
 		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
 		System: sys,
-		Backup: staleBackupCheck{fs.New()},
+		Backup: fs.New(),
 	}
 	_, err := PostureApply(t.Context(), path, false, ports)
 	data, readErr := os.ReadFile(path)
@@ -184,11 +177,31 @@ func TestPostureApplyRefusesCollisionAtSave(t *testing.T) {
 	}
 }
 
+func TestPostureApplyRejectsDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+	ports := PosturePorts{
+		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System: sys,
+		Backup: fs.New(),
+	}
+	if _, err := PostureApply(t.Context(), path, false, ports); !errors.Is(err, ErrBackupExists) {
+		t.Errorf("existing directory: got %v, want ErrBackupExists", err)
+	}
+	if _, err := PostureApply(t.Context(), path, true, ports); err == nil || len(sys.applied) != 0 {
+		t.Fatalf("forced write to directory: err=%v applied=%v", err, sys.applied)
+	}
+}
+
 func TestPostureRestoreRejectsInvalidBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "backup.json")
 	for _, data := range []string{
 		"", "{", "null", "{}",
 		`{"auto_timezone":false,"location_services":false,"location_known":false}`,
+		`{"timezone":null,"auto_timezone":false,"location_services":false,"location_known":false}`,
 		`{"timezone":"","auto_timezone":false,"location_services":false,"location_known":false}`,
 		`{"timezone":" \t","auto_timezone":false,"location_services":false,"location_known":false}`,
 		`{"timezone":"UTC","location_services":false,"location_known":false}`,

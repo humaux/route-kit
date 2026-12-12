@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/humaux/route-kit/internal/domain/routing"
 	"github.com/humaux/route-kit/internal/port"
@@ -237,39 +239,114 @@ func (a *Adapter) WriteManifest(outDir string, lockPath string, files map[string
 	return os.WriteFile(dest, data, 0o644)
 }
 
-func (a *Adapter) SaveBackup(path string, state port.SystemState) error {
+func (a *Adapter) SaveBackup(path string, state port.SystemState, force bool) error {
+	if strings.TrimSpace(state.Timezone) == "" {
+		return errors.New("backup: missing timezone")
+	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return fmt.Errorf("backup: marshal: %w", err)
 	}
 	data = append(data, '\n')
-	if dir := filepath.Dir(path); dir != "." && dir != "" {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("backup: mkdir: %w", err)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup: mkdir: %w", err)
+	}
+
+	var f *os.File
+	if force {
+		f, err = os.CreateTemp(dir, ".posture-*")
+	} else {
+		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		// An existing directory can surface as access denied on Windows.
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			if _, statErr := os.Lstat(path); statErr == nil {
+				return fmt.Errorf("%w: %w", os.ErrExist, err)
+			}
 		}
 	}
-	return os.WriteFile(path, data, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && force {
+		err = replaceBackup(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
-func (a *Adapter) BackupExists(path string) (bool, error) {
-	_, err := os.Stat(path)
+func replaceBackup(temp, path string) error {
+	old, err := openBackup(path)
 	if err == nil {
-		return true, nil
+		if err := old.Close(); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+	return os.Rename(temp, path)
+}
+
+func openBackup(path string) (*os.File, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
 	}
-	return false, fmt.Errorf("backup: stat %s: %w", path, err)
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("backup: %s is not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err == nil && !os.SameFile(info, opened) {
+		err = fmt.Errorf("backup: %s changed while opening", path)
+	}
+	if err == nil {
+		err = checkBackupLinks(f, opened)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 func (a *Adapter) LoadBackup(path string) (port.SystemState, error) {
-	data, err := os.ReadFile(path)
+	f, err := openBackup(path)
 	if err != nil {
 		return port.SystemState{}, fmt.Errorf("backup: read %s: %w", path, err)
 	}
-	var state port.SystemState
-	if err := json.Unmarshal(data, &state); err != nil {
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return port.SystemState{}, fmt.Errorf("backup: read %s: %w", path, err)
+	}
+	var raw struct {
+		Timezone         string `json:"timezone"`
+		AutoTimezone     *bool  `json:"auto_timezone"`
+		LocationServices *bool  `json:"location_services"`
+		LocationKnown    *bool  `json:"location_known"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return port.SystemState{}, fmt.Errorf("backup: parse %s: %w", path, err)
 	}
-	return state, nil
+	if strings.TrimSpace(raw.Timezone) == "" || raw.AutoTimezone == nil || raw.LocationServices == nil || raw.LocationKnown == nil {
+		return port.SystemState{}, fmt.Errorf("backup: parse %s: missing timezone or boolean field", path)
+	}
+	return port.SystemState{
+		Timezone:         raw.Timezone,
+		AutoTimezone:     *raw.AutoTimezone,
+		LocationServices: *raw.LocationServices,
+		LocationKnown:    *raw.LocationKnown,
+	}, nil
 }
