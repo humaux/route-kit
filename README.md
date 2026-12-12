@@ -73,6 +73,8 @@ Known side effects:
 
 `route-kit claude-clean` deletes the data Claude Code and Claude Desktop wrote on this machine and keeps what you wrote or installed, which leaves them close to a freshly installed state. It is a privacy cleanup, not a way around a ban: it only deletes local data, and the official client generates new identifiers on its own. **Deletion cannot be undone**, so check the plan first.
 
+The executable includes its version's cleanup paths, protected paths and browser domains. You can run `route-kit claude-clean plan` from any directory. To override all three lists, pass `--data <dir>` to the subcommand. The directory must contain `claude-paths.json`, `claude-protected.json` and `claude-browser-domains.json`. An error loading any file stops the command.
+
 Three layers, all cleaned by default (`--level low|medium|high|all`):
 
 | Layer | Contents |
@@ -207,13 +209,13 @@ FINAL,<your-proxy-group>
 
 The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
 
-- `route-kit build --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
-- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table.
-- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default).
+- `route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
+- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table.
+- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default). Supplying any first-match input requests verification. Doctor prints the full report and exits with status 1 on a sample mismatch, missing required input, or failure to load the rules or samples.
 - `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
 - `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply]` previews the plan by default; with `--apply`, saves a `0600` backup first and executes the steps.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
-- `route-kit claude-clean <plan|apply> [--level low|medium|high|all] [--config-dir <dir>] [--json] [--apply] [--yes] [--old-backups <dir>] [--skip-process-check] [--verbose]` deletes the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
+- `route-kit claude-clean <plan|apply> [--level low|medium|high|all] [--data <dir>] [--config-dir <dir>] [--json] [--apply] [--yes] [--old-backups <dir>] [--skip-process-check] [--verbose]` deletes the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
 - `route-kit version` prints the release tag.
 
 See [ADR-0001](docs/adr/0001-scope-architecture-boundaries.md) for architecture and boundaries, and [ADR-0002](docs/adr/0002-client-distribution.md) for how each client family imports a single entry file.
@@ -240,6 +242,8 @@ route-kit 提供四样东西：
 ### 清理 Claude 本机环境（claude-clean）
 
 `route-kit claude-clean` 删掉 Claude Code 和 Claude Desktop 自己写的数据，保留你自己写的或安装的配置，效果接近刚安装。它是隐私清理，不是用来规避封禁的：只删除本地数据，新的标识由官方客户端自己生成。**删除不能恢复**，所以先看计划再动手。
+
+可执行文件内置同版本的清理路径、保护路径和浏览器域名清单，可在任意目录运行 `route-kit claude-clean plan`。要替换三份清单，可给子命令传 `--data <目录>`。该目录须同时提供 `claude-paths.json`、`claude-protected.json` 和 `claude-browser-domains.json`，任一文件加载出错，命令就会终止。
 
 三层，默认全部清理（`--level low|medium|high|all`）：
 

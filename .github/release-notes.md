@@ -4,14 +4,18 @@
 
 | 客户端 | 平台 | 入口文件（本版本附带） | 导入方式 | 状态 |
 |---|---|---|---|---|
-| ProjectClash | macOS | `route-kit-mihomo.js` | **链接导入**（覆写库 → 从链接添加 → 覆写脚本），也可文件导入 | 已实测（配置校验以 Mihomo v1.19.34 为准） |
-| FlClash | Android | `route-kit-mihomo.js` | **链接导入**（脚本 URL 导入 + 覆写启用） | 已实测（配置校验以 Mihomo v1.19.34 为准） |
-| Clash Verge Rev、Clash Party、Nyanpasu（Mihomo 内核） | macOS / Windows / Linux | `route-kit-mihomo.js` | **文件导入**（下载文件后粘贴到扩展脚本编辑器）；导入方式待核实 | 未实测（配置校验以 Mihomo v1.19.34 为准） |
-| 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | **链接导入**（可自动更新）或下载文件导入 | 已实测（iOS，Owner 手动） |
+| ProjectClash | macOS | `route-kit-mihomo.js` | **链接导入**（覆写库 → 从链接添加 → 覆写脚本），也可文件导入 | 手动实测于 `v2026.12.09.3` |
+| FlClash | Android | `route-kit-mihomo.js` | **链接导入**（脚本 URL 导入 + 覆写启用） | 手动实测于 `v2026.12.09.3` |
+| Clash Verge Rev 2.4.9、Clash Party 2.0.5、Clash Nyanpasu 2.0.1（Mihomo 内核） | macOS / Windows / Linux | `route-kit-mihomo.js` | **文件导入**（下载文件后粘贴到扩展脚本编辑器）；导入方式待核实 | Windows 内核命中 10/10，AI 分组通过。GUI 导入未实测 |
+| 小火箭（Shadowrocket） | iOS | `route-kit-shadowrocket.conf` | **链接导入**（可自动更新）或下载文件导入 | 手动实测于 `v2026.12.09.3` |
 | Surge | macOS / iOS | `route-kit-surge.sgmodule` | **链接安装**或下载文件导入 | 未实测（Owner 手动） |
-| sing-box | 多平台 | `sing-box-*.srs` 规则集 | **文件/远程规则集** | CI 用 sing-box v1.14.8 编译校验；客户端未实测 |
-| v2rayN（Xray 内核） | Windows | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | dat **文件放入目录**；路由 JSON 支持链接或文件导入 | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
+| sing-box | 多平台 | `sing-box-*.srs` 规则集 | **文件/远程规则集** | Windows CLI 1.14.9 加载 9 个本地规则集，两种 AI 配置下各有 42 条样本通过。远程更新未实测 |
+| v2rayN（Xray 内核） | Windows | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | dat **文件放入目录**；路由 JSON 支持链接或文件导入 | 7.25.6 随附 Xray v26.10.10，42 条样本均命中预期出站标签。GUI 导入未实测 |
 | v2rayNG（Xray 内核） | Android | `route-kit-geosite.dat` + `route-kit-geoip.dat` + `route-kit-v2rayn-routing.json` | **文件导入**（dat 放入资源目录，路由 JSON 复制到剪贴板导入） | CI 用 Xray-core v26.11.9 校验路由；GUI 导入未实测 |
+
+Windows 实测使用 `v2026.12.11.2` 的本地规则文件，范围限于该版本的选路和分组。Mihomo 的 `cn-ip` 样本命中 `DIRECT` 后连接超时。实际代理节点连通性未测。详见 [客户端实测表](https://github.com/humaux/route-kit/blob/__TAG__/docs/adr/0002-client-distribution.md#4-客户端实测表)。
+
+CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-core v26.11.9 校验路由。
 
 未列出的客户端（如 CMFA、OpenClash、旧版 Clash for Windows）本版本不保证可用。
 

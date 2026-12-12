@@ -52,8 +52,13 @@ go build -trimpath -o ".claude-clean-e2e-bin/route-kit$suffix" ./cmd/route-kit
 echo "built $rk for $goos"
 
 export HOME="$fake_home"
+unset CLAUDE_CONFIG_DIR
+mkdir -p "$tmp/scratch" "$tmp/config"
+export CLAUDE_CODE_TMPDIR="$(native "$tmp/scratch")"
+export XDG_CONFIG_HOME="$tmp/config"
 if [ "$goos" = "windows" ]; then
   export USERPROFILE="$(native "$fake_home")"
+  export APPDATA="$(native "$tmp/config")"
 fi
 
 sha_file() {
@@ -72,6 +77,10 @@ snapshot() {
 
 baseline_sha() {
   awk -v n="$1" '$2 == n { print $1 }' "$tmp/baseline.txt"
+}
+
+json_field() {
+  node -e 'const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); let v = d; for (const k of process.argv[2].split(".")) { v = v[k]; } process.stdout.write(String(v));' "$(native "$1")" "$2"
 }
 
 expect_fail() {
@@ -234,7 +243,33 @@ snapshot "$fake_home" "$tmp/baseline.txt"
 files_total=$(wc -l < "$tmp/baseline.txt" | tr -d ' ')
 echo "created a throwaway home with $files_total file(s)"
 
-"$rk" claude-clean plan --level all --json > "$tmp/plan.json"
+mkdir "$tmp/standalone"
+cp "$rk" "$tmp/standalone/"
+(
+  cd "$tmp/standalone"
+  plan=("./route-kit$suffix" claude-clean plan --json)
+  "${plan[@]}" > "$tmp/plan.json"
+
+  mkdir data
+  printf '{' > data/claude-paths.json
+  "${plan[@]}" > "$tmp/plan-with-cwd-data.json"
+  cmp "$tmp/plan.json" "$tmp/plan-with-cwd-data.json" || fail "default plan changed with invalid data in the working directory"
+  expect_fail "parse .*claude-paths.json" "malformed explicit data" "${plan[@]}" --data data
+  expect_fail "claude-paths.json" "missing explicit data directory" "${plan[@]}" --data missing
+  expect_fail "data" "empty explicit data directory argument" "${plan[@]}" --data=
+
+  node -e 'const paths = require(process.argv[1]); console.log(JSON.stringify(paths.filter(p => p.path === "~/.claude/cache")))' \
+    "$(native "$repo_root/data/claude-paths.json")" > data/claude-paths.json
+  cp "$repo_root/data/claude-protected.json" data/
+  expect_fail "claude-browser-domains.json" "incomplete explicit data directory" "${plan[@]}" --data data
+  cp "$repo_root/data/claude-browser-domains.json" data/
+  "${plan[@]}" --level low --data data > "$tmp/plan-override.json"
+  [ "$(json_field "$tmp/plan-override.json" plan.steps.length)" = 1 ] || fail "expected one step from the explicit data"
+  [ "$(json_field "$tmp/plan-override.json" plan.steps.0.path)" = "~/.claude/cache" ] || fail "explicit data did not select the fixture path"
+  printf '[]\n' > data/claude-protected.json
+  expect_fail "claude-protected.json has no entries" "empty explicit protection list" "${plan[@]}" --data data
+)
+ok "standalone plan uses bundled data and honors explicit overrides"
 
 node - "$(native "$tmp/plan.json")" "$goos" <<'JS'
 const fs = require("fs");

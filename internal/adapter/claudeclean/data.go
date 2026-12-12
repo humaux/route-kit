@@ -3,8 +3,7 @@ package claudeclean
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+	"io/fs"
 )
 
 const (
@@ -51,15 +50,15 @@ type Data struct {
 	Domains   []DomainEntry
 }
 
-func LoadData(dir string) (Data, error) {
+func LoadData(source fs.FS) (Data, error) {
 	var d Data
-	if err := decodeFile(filepath.Join(dir, PathsFile), &d.Paths); err != nil {
+	if err := decodeFile(source, PathsFile, &d.Paths); err != nil {
 		return Data{}, err
 	}
-	if err := decodeFile(filepath.Join(dir, ProtectedFile), &d.Protected); err != nil {
+	if err := decodeFile(source, ProtectedFile, &d.Protected); err != nil {
 		return Data{}, err
 	}
-	if err := decodeFile(filepath.Join(dir, DomainsFile), &d.Domains); err != nil {
+	if err := decodeFile(source, DomainsFile, &d.Domains); err != nil {
 		return Data{}, err
 	}
 	if len(d.Paths) == 0 {
@@ -68,11 +67,14 @@ func LoadData(dir string) (Data, error) {
 	if len(d.Protected) == 0 {
 		return Data{}, fmt.Errorf("claudeclean: %s has no entries", ProtectedFile)
 	}
+	if len(d.Domains) == 0 {
+		return Data{}, fmt.Errorf("claudeclean: %s has no entries", DomainsFile)
+	}
 	return d, nil
 }
 
-func decodeFile(path string, out any) error {
-	raw, err := os.ReadFile(path)
+func decodeFile(source fs.FS, path string, out any) error {
+	raw, err := fs.ReadFile(source, path)
 	if err != nil {
 		return fmt.Errorf("claudeclean: read %s: %w", path, err)
 	}

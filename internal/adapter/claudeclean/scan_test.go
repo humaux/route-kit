@@ -709,6 +709,7 @@ func TestScanCollectsTheWholeProjectsDir(t *testing.T) {
 }
 
 func TestScanExpandsTheScratchToken(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_TMPDIR", t.TempDir())
 	home := t.TempDir()
 	data := Data{
 		Paths: []PathEntry{

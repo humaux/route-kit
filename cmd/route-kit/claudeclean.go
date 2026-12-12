@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/humaux/route-kit/data"
 	cladapter "github.com/humaux/route-kit/internal/adapter/claudeclean"
 	"github.com/humaux/route-kit/internal/adapter/system"
 	"github.com/humaux/route-kit/internal/app"
@@ -33,32 +35,39 @@ func (s *stringList) Set(value string) error {
 }
 
 type claudeFlags struct {
-	level     *string
-	dataDir   *string
-	configDir *string
-	json      *bool
-	apply     *bool
-	yes       *bool
-	oldBackup *stringList
-	skipCheck *bool
-	verbose   *bool
+	level      *string
+	dataSource fs.FS
+	configDir  *string
+	json       *bool
+	apply      *bool
+	yes        *bool
+	oldBackup  *stringList
+	skipCheck  *bool
+	verbose    *bool
 }
 
 func newClaudeFlags(name string, args []string) claudeFlags {
 	fs2 := flag.NewFlagSet(name, flag.ExitOnError)
 	oldBackup := &stringList{}
 	f := claudeFlags{
-		level:     fs2.String("level", "all", "cleanup layer: low, medium, high or all"),
-		dataDir:   fs2.String("data", "data", "directory holding claude-paths.json, claude-protected.json and claude-browser-domains.json"),
-		configDir: fs2.String("config-dir", "", "Claude config directory (default: $CLAUDE_CONFIG_DIR, then ~/.claude)"),
-		json:      fs2.Bool("json", false, "print the result as JSON"),
-		apply:     fs2.Bool("apply", false, "execute the plan"),
-		yes:       fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)"),
-		oldBackup: oldBackup,
-		skipCheck: fs2.Bool("skip-process-check", false, "skip the process check when neither ps nor lsof can list processes (requires CONFIRM, cannot be combined with --yes)"),
-		verbose:   fs2.Bool("verbose", false, "print every step instead of the summary"),
+		level:      fs2.String("level", "all", "cleanup layer: low, medium, high or all"),
+		dataSource: data.ClaudeClean,
+		configDir:  fs2.String("config-dir", "", "Claude config directory (default: $CLAUDE_CONFIG_DIR, then ~/.claude)"),
+		json:       fs2.Bool("json", false, "print the result as JSON"),
+		apply:      fs2.Bool("apply", false, "execute the plan"),
+		yes:        fs2.Bool("yes", false, "skip the CONFIRM prompt (non-interactive runs only)"),
+		oldBackup:  oldBackup,
+		skipCheck:  fs2.Bool("skip-process-check", false, "skip the process check when neither ps nor lsof can list processes (requires CONFIRM, cannot be combined with --yes)"),
+		verbose:    fs2.Bool("verbose", false, "print every step instead of the summary"),
 	}
 	fs2.Var(oldBackup, "old-backups", "extra directory that may hold route-kit backup batches from older versions (repeatable)")
+	fs2.Func("data", "override the bundled cleanup manifests with files from this directory", func(dir string) error {
+		if dir == "" {
+			return errors.New("directory must not be empty")
+		}
+		f.dataSource = os.DirFS(dir)
+		return nil
+	})
 	mustParse(fs2, args)
 	return f
 }
@@ -94,7 +103,7 @@ func runClaudePlan(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(*f.dataDir, root, oldBackupRoots(*f.oldBackup))
+	ports, err := claudePorts(f.dataSource, root, oldBackupRoots(*f.oldBackup))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean plan:", err)
 		os.Exit(2)
@@ -129,7 +138,7 @@ func runClaudeApply(args []string) {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
 	}
-	ports, err := claudePorts(*f.dataDir, root, oldBackupRoots(*f.oldBackup))
+	ports, err := claudePorts(f.dataSource, root, oldBackupRoots(*f.oldBackup))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude-clean apply:", err)
 		os.Exit(2)
@@ -185,8 +194,8 @@ func validateClaudeFlags(f claudeFlags) error {
 	return nil
 }
 
-func claudePorts(dataDir string, root claudeclean.ConfigRoot, oldBackups []string) (app.ClaudePorts, error) {
-	data, err := cladapter.LoadData(dataDir)
+func claudePorts(source fs.FS, root claudeclean.ConfigRoot, oldBackups []string) (app.ClaudePorts, error) {
+	data, err := cladapter.LoadData(source)
 	if err != nil {
 		return app.ClaudePorts{}, err
 	}

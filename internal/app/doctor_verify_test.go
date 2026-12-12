@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/humaux/route-kit/internal/domain/routing"
@@ -25,6 +27,46 @@ func doctorVerifyPorts(extra []routing.Rule) VerifyPorts {
 			{Host: "cdn.tanx.com", Action: routing.ActionReject, Set: "reject"},
 			{Host: "alog.umeng.com", Action: routing.ActionReject, Set: "reject"},
 		}},
+	}
+}
+
+func TestDoctorReportsFirstMatchInputErrors(t *testing.T) {
+	const privateInput = "private-input.example"
+	for _, tc := range []struct {
+		name       string
+		samples    string
+		wantDetail string
+	}{
+		{"incomplete request", "", "--samples"},
+		{"unreadable inputs", "samples.json", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ports := doctorVerifyPorts(nil)
+			ports.Lock = &fakeLockReader{lock: port.Lock{Sources: []port.LockEntry{{ID: privateInput}}}}
+			cfg := DoctorConfig{SystemZone: "UTC", Verify: &VerifyConfig{
+				LockPath: "lock", AIPath: "ai.json", WebRTCPath: "webrtc.json", SamplesPath: tc.samples,
+			}}
+			rep, err := Doctor(context.Background(), cfg, DoctorPorts{Verify: ports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(rep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output struct {
+				Error string `json:"first_match_error"`
+			}
+			if err := json.Unmarshal(data, &output); err != nil {
+				t.Fatal(err)
+			}
+			if output.Error == "" || !strings.Contains(output.Error, tc.wantDetail) {
+				t.Fatalf("missing first-match input error in %s", data)
+			}
+			if rep.SystemTimezone != "UTC" || rep.FirstMatchChecked || rep.FirstMatchPass || strings.Contains(string(data), privateInput) {
+				t.Fatalf("unexpected doctor report: %s", data)
+			}
+		})
 	}
 }
 
