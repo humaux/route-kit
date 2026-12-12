@@ -20,12 +20,12 @@ func TestClaudeConfirmRejectsNullDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer input.Close()
+	defer func() { _ = input.Close() }()
 	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stderr.Close()
+	defer func() { _ = stderr.Close() }()
 	oldInput, oldStderr, oldStdout := os.Stdin, os.Stderr, os.Stdout
 	os.Stdin, os.Stderr, os.Stdout = input, stderr, stderr
 	defer func() { os.Stdin, os.Stderr, os.Stdout = oldInput, oldStderr, oldStdout }()
@@ -196,7 +196,7 @@ func TestClaudeVerbosePlanIdentifiesPreservedJSONSubkeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer output.Close()
+	defer func() { _ = output.Close() }()
 	old := os.Stdout
 	os.Stdout = output
 	defer func() { os.Stdout = old }()
