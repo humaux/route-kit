@@ -259,7 +259,7 @@ jobs:
           echo "mihomo -t validated override script output"
           node scripts/pack-flclash.js route-kit-mihomo.js dist/mihomo/ dist/route-kit-flclash.js
           node scripts/test-flclash.js dist/route-kit-flclash.js route-kit-mihomo.js dist/mihomo/ override-test.yaml
-          ./qjs scripts/test-mihomo-override-qjs.js dist/route-kit-flclash.js
+          ./qjs --memory-limit 256m scripts/test-mihomo-override-qjs.js dist/route-kit-flclash.js dist/mihomo/
           ./mihomo -t -d . -f override-test.yaml > /dev/null
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-shadowrocket.conf.tmpl > route-kit-shadowrocket.conf
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-surge.sgmodule.tmpl > route-kit-surge.sgmodule

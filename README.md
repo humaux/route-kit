@@ -169,7 +169,7 @@ rule-providers:
 
 ### FlClash on Windows — slow first page after launch or an update
 
-Use **Import URL** with the bundled link above. Keep the previous script until the download succeeds and select only one override. If the script download times out, retry the link on a stable connection. The bundled script is about 7 MiB and loads all nine sets on the first request. Check the matched rule on a new connection. Inline sets do not appear in the external downloads list.
+Use **Import URL** with the bundled link above. Keep the previous script until the download succeeds and select only one override. If the script download times out, retry the link on a stable connection. The bundled script (up to 3.25 MiB) unpacks all nine sets before the first request. No separate downloads are needed. Check the matched rule on a new connection. Inline sets do not appear in the external downloads list.
 
 If you keep the smaller `route-kit-mihomo.js` with external providers, follow these checks.
 
@@ -334,7 +334,7 @@ route-kit 提供四样东西：
 
 ### FlClash 在 Windows 启动或更新后打开国内网页慢
 
-Windows 若经常缺集，优先用上面的内置版链接。Android 的内置脚本尚未实测。约 7 MiB 的脚本可能下载超时，保留旧脚本，在网络稳定时重试。成功后只启用一个覆写。内置集不会列在外部下载列表里，请在新连接里查看命中的规则和出口。
+Windows 若经常缺集，优先用上面的内置版链接。Android 的内置脚本尚未实测。内置脚本不超过 3.25 MiB，首次请求前自动解压九集，无需另行下载规则。若链接超时，保留旧脚本，在网络稳定时重试。成功后只启用一个覆写。内置集不会列在外部下载列表里，请在新连接里查看命中的规则和出口。
 
 如果继续使用较小的在线版 `route-kit-mihomo.js`，可按下面的方法检查。
 
