@@ -75,7 +75,13 @@ func ClaudePlan(ctx context.Context, ports ClaudePorts, opts ClaudeOptions) (Cla
 	}
 	cleanup, desktop, unavailable := settingsCleanupDays(opts.ConfigDir)
 	if unavailable {
-		plan.Warnings = append(plan.Warnings, "settings.json could not be read or parsed. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown.")
+		warning := "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."
+		if cleanup != nil {
+			warning = "settings.json contains an invalid desktopSessionCleanupPeriodDays. Its value is unknown."
+		} else if desktop != nil {
+			warning = "settings.json contains an invalid cleanupPeriodDays. Its value is unknown."
+		}
+		plan.Warnings = append(plan.Warnings, warning)
 	}
 	return ClaudePlanResult{
 		Plan:                            plan,
@@ -193,13 +199,12 @@ func settingsCleanupDays(configDir string) (cleanup, desktop *int, unavailable b
 			return nil, true
 		}
 		var days *int
-		err := json.Unmarshal(value, &days)
-		return days, err == nil && days != nil
+		if err := json.Unmarshal(value, &days); err != nil || days == nil {
+			return nil, false
+		}
+		return days, true
 	}
 	cleanup, cleanupOK := parseDays(settings.CleanupPeriodDays)
 	desktop, desktopOK := parseDays(settings.DesktopSessionCleanupPeriodDays)
-	if !cleanupOK || !desktopOK {
-		return nil, nil, true
-	}
-	return cleanup, desktop, false
+	return cleanup, desktop, !cleanupOK || !desktopOK
 }

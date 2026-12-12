@@ -73,7 +73,7 @@ func newClaudeFlags(subcommand string, args []string) claudeFlags {
 		return nil
 	})
 	mustParse(fs2, args)
-	if subcommand == "plan" && fs2.NArg() != 0 {
+	if fs2.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, fs2.Name()+": unexpected positional argument")
 		os.Exit(2)
 	}
@@ -91,7 +91,7 @@ func runClaudeClean(args []string) {
 	case "apply":
 		runClaudeApply(args[1:])
 	case "restore", "purge-backup":
-		fmt.Fprintf(os.Stderr, "claude-clean: %s was removed. Cleanup now deletes directly without a backup. Review historical backup batches with claude-clean plan --level high.\n", args[0])
+		fmt.Fprintf(os.Stderr, "claude-clean: %s was removed. Cleanup now deletes directly without a backup. Review historical backup batches with claude-clean plan --level high. Add --old-backups <dir> for each custom backup directory.\n", args[0])
 		os.Exit(2)
 	default:
 		fmt.Fprintf(os.Stderr, "claude-clean: unknown subcommand %q\n", args[0])
@@ -475,17 +475,14 @@ func printPromptHistoryHint(result app.ClaudePlanResult) {
 	} else {
 		fmt.Println("CLAUDE_CODE_SKIP_PROMPT_HISTORY is not set: sessions are written to disk")
 	}
-	if result.SettingsUnavailable {
-		return
-	}
 	if result.CleanupPeriodDays != nil {
 		fmt.Printf("cleanupPeriodDays: %d (the client deletes transcripts older than this)\n", *result.CleanupPeriodDays)
-	} else {
+	} else if !result.SettingsUnavailable {
 		fmt.Println("cleanupPeriodDays: not set in settings.json, so the client default applies")
 	}
 	if result.DesktopSessionCleanupPeriodDays != nil {
 		fmt.Printf("desktopSessionCleanupPeriodDays: %d (Claude Desktop and Cowork delete session records older than this)\n", *result.DesktopSessionCleanupPeriodDays)
-	} else {
+	} else if !result.SettingsUnavailable {
 		fmt.Println("desktopSessionCleanupPeriodDays: not set in settings.json, so Desktop and Cowork keep their session records until you delete them")
 	}
 }

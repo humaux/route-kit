@@ -46,7 +46,7 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 - `apply` 不带 `--apply` 时只打印计划。带 `--json` 时，标准输出和同参数 `plan --json` 一致。`plan` 拒绝 `--apply`、`--yes` 和 `--skip-process-check`。
 - 执行前将扫描警告写入标准错误。终端确认前列出每一项的路径、大小、所属层和待手动处理的浏览器步骤。删除不可恢复，所以每一项都标“不可恢复”，汇总第一行写“本次删除不可恢复”。
 - **配置目录（2026-12-11 补充）**：设置了 `CLAUDE_CONFIG_DIR` 时，`~/.claude` 下的所有条目和保护路径都改为以它作为根目录；`--config-dir <dir>` 可以覆盖环境变量，参数优先。`plan` 第一行写明实际要清理的目录和它的来源（默认 / 环境变量 / 参数）。数据文件里仍然写 `~/.claude/...` 这种模板路径，由适配器按根目录展开，条目里同时保留展开后的绝对路径供执行使用。`~/.claude.json` 同样跟着换根：官方文档写明设了 `CLAUDE_CONFIG_DIR` 后 `.claude.json` 也在这个目录里，所以换根后清理的是该目录下的 `.claude.json`，默认根时仍然是用户主目录下的那个文件；数据文件里这一条写成 `~/.claude.json`，展开规则同上。macOS 上换了非默认目录时，钥匙串条目的服务名文档没有写清楚（可能带目录后缀），程序不删这一条，只在计划里列为手动步骤并说明原因。
-- `plan` 只读报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置，以及 `settings.json` 中的 `cleanupPeriodDays` 和 `desktopSessionCleanupPeriodDays`。文件缺失时说明默认行为。文件不可读或解析失败时保留其余计划，两项期限均为未知，`plan.warnings` 给出固定提示，不含路径和文件原文。
+- `plan` 只读报告 `CLAUDE_CODE_SKIP_PROMPT_HISTORY` 是否已设置，以及 `settings.json` 中的 `cleanupPeriodDays` 和 `desktopSessionCleanupPeriodDays`。文件缺失时说明默认行为。文件不可读或解析失败时保留其余计划，两项期限均为未知。单项取值无效时仍保留另一项有效值。`plan.warnings` 给出固定提示，不含路径和文件原文。
 
 ### 2.3 三层内容
 
