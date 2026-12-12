@@ -18,9 +18,9 @@ const checks = [
 function observation(log, host, set, policy) {
   const line = log.split("\n").find(s => s.includes("--> " + host + ":443 match "));
   if (!line) return "unobserved";
-  const route = line.split(" match ").pop();
+  const route = line.split(" match ").pop().trim().replace(/"$/, "");
   const expected = "RuleSet(rk-" + set + ") using " + policy;
-  if (policy === "DIRECT") return route.trim() === expected ? "matched" : "wrong-route";
+  if (policy === "DIRECT") return route === expected ? "matched" : "wrong-route";
   if (!route.startsWith(expected + "[") || route.includes("[DIRECT]")) return "wrong-route";
   return "matched";
 }
@@ -55,10 +55,15 @@ if (process.argv[2] === "--self-test") {
   assert.equal(check(line.replace("example", "DIRECT")), "wrong-route");
   assert.equal(check(line.replace("rk-proxy", "rk-ai")), "wrong-route");
   assert.equal(check(line.replace("github.com", "other.invalid")), "unobserved");
-  assert.equal(observation("test --> news.qq.com:443 match RuleSet(rk-direct) using DIRECT", "news.qq.com", "direct", "DIRECT"), "matched");
+  assert.equal(observation('msg="test --> news.qq.com:443 match RuleSet(rk-direct) using DIRECT"', "news.qq.com", "direct", "DIRECT"), "matched");
   console.log("Verified policy, first match, host and direct fallback checks");
 } else {
   assert.equal(process.argv.length, 3);
+  const log = fs.readFileSync(process.argv[2], "utf8").replace(/\x1b\[[0-9;]*m/g, "");
+  if (observation(log, "api.ipify.org", "proxy", "route-kit") !== "matched") {
+    console.error("::error::egress endpoint did not use the expected proxy policy");
+    process.exit(1);
+  }
   console.log("New and repeat requests. Cumulative ms: local proxy connect, TLS, first byte, total. connects=0 indicates reuse on a successful request.");
   for (const target of checks) measure(target, process.argv[2]);
 }

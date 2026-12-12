@@ -45,12 +45,59 @@ focused() {
   '
 }
 
-# Only v2rayNG's local server filter is used for clipboard transfer.
+# A foreground app with no permissions moves only the public test fixture.
+# Android's input text command is not a lossless JSON transport.
+install_clipboard_fixture() (
+  cd "$tmp"
+  tools=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1)
+  export PATH="$(dirname "$tools"):$PATH"
+  jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+  cat >AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
+  <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
+  <application><activity android:name=".Fixture" android:exported="true"/></application>
+</manifest>
+XML
+  cat >Fixture.java <<'JAVA'
+package test.routekit;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.util.Base64;
+import android.widget.TextView;
+
+public class Fixture extends Activity {
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (!focused) return;
+    ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+    String input = getIntent().getStringExtra("input");
+    TextView result = new TextView(this);
+    if (input != null) {
+      String data = new String(Base64.decode(input, Base64.DEFAULT));
+      clipboard.setPrimaryClip(ClipData.newPlainText("test", data));
+    }
+    ClipData clip = clipboard.getPrimaryClip();
+    result.setText(clip == null ? "empty" : clip.getItemAt(0).getText());
+    setContentView(result);
+  }
+}
+JAVA
+  javac --release 8 -classpath "$jar" -d . Fixture.java
+  d8 --lib "$jar" --min-api 32 --output . test/routekit/Fixture.class
+  aapt package -f -M AndroidManifest.xml -I "$jar" -F fixture.apk
+  aapt add fixture.apk classes.dex
+  keytool -genkeypair -alias test -keystore ci.p12 -storepass changeit -keyalg RSA -dname CN=Test -validity 1
+  apksigner sign --ks ci.p12 --ks-pass pass:changeit fixture.apk
+  adb install fixture.apk
+)
+install_clipboard_fixture
+
 check_routing() {
   python3 - <<'PY'
 import json
 import re
-import shlex
+import base64
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -64,21 +111,21 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=90)
 
 
-def find(label=None):
+def tree():
+    xml = adb("shell", "rm -f /data/local/tmp/rk.xml && "
+              "uiautomator dump /data/local/tmp/rk.xml >/dev/null && cat /data/local/tmp/rk.xml")
+    return list(ET.fromstring(xml).iter("node"))
+
+
+def find(label):
     for _ in range(3):
-        xml = adb("shell", "rm -f /data/local/tmp/rk.xml && "
-                  "uiautomator dump /data/local/tmp/rk.xml >/dev/null && cat /data/local/tmp/rk.xml")
-        for node in ET.fromstring(xml).iter("node"):
-            if node.get("package") != "com.v2ray.ang":
-                continue
-            if label is None:
-                if node.get("class") == "android.widget.EditText" and node.get("focused") == "true":
-                    return node
-            elif label in (node.get("text"), node.get("content-desc")):
+        nodes = [n for n in tree() if n.get("package") == "com.v2ray.ang"]
+        for node in nodes:
+            if label in (node.get("text"), node.get("content-desc")):
                 return node
-    labels = [n.get("content-desc") or n.get("text") for n in ET.fromstring(xml).iter("node") if n.get("package")=="com.v2ray.ang"]
-    print("Visible controls:", [v for v in labels if v and len(v)<48 and re.fullmatch("[A-Za-z -]+",v)][:24])
-    raise SystemExit(f"missing v2rayNG control: {label or 'focused local filter'}")
+    labels = [n.get("content-desc") or n.get("text") for n in nodes]
+    print("Visible controls:", [v for v in labels if v and re.fullmatch("[A-Za-z -]{1,48}", v)][:24])
+    raise SystemExit(f"missing v2rayNG control: {label}")
 
 
 def tap(label):
@@ -87,20 +134,18 @@ def tap(label):
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
 
-def ctrl(key):
-    adb("emu", "event", "send", "EV_KEY:KEY_LEFTCTRL:1", f"EV_KEY:KEY_{key}:1", "EV_SYN:0:0",
-        f"EV_KEY:KEY_{key}:0", "EV_KEY:KEY_LEFTCTRL:0", "EV_SYN:0:0")
+def clipboard(*args):
+    adb("shell", "am", "start", "-W", "-n", "test.routekit/.Fixture", *args)
+    for node in tree():
+        if node.get("package") == "test.routekit" and node.get("text", "").startswith("["):
+            return json.loads(node.get("text"))
+    raise SystemExit("fixture did not receive a JSON array")
 
 
-tap("Search")
-find()
-payload = json.dumps(rules, separators=(",", ":"))
-adb("shell", "input text " + shlex.quote(payload))
-if find().get("text") != payload:
-    raise SystemExit("v2rayNG filter did not receive the exact routing JSON")
-ctrl("A")
-ctrl("C")
-tap("Back")
+payload = base64.b64encode(json.dumps(rules).encode()).decode()
+if clipboard("--es", "input", payload) != rules:
+    raise SystemExit("clipboard fixture changed the input")
+adb("shell", "input", "keyevent", "BACK")
 tap("Open navigation menu")
 tap("Routing Settings")
 tap("More options")
@@ -108,11 +153,8 @@ tap("Import ruleset from clipboard")
 find(rules[0]["remarks"])
 tap("More options")
 tap("Export ruleset to clipboard")
-tap("Back")
-tap("Search")
-find()
-ctrl("V")
-exported = json.loads(find().get("text"))
+find(rules[0]["remarks"])
+exported = clipboard()
 # Client-assigned IDs distinguish the export from stale clipboard input.
 for item in exported:
     if not item.pop("id", None) or not item.pop("enabled", False) or item.pop("locked", False):

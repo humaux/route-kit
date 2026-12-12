@@ -269,7 +269,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Verify real Mihomo and sing-box exits with local observers
+      - name: Download and verify Xray-core
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_TAG}/${XRAY_ASSET}" -o xray.zip
+          echo "${CORE_LINUX64_SHA256}  xray.zip" | sha256sum -c
+          unzip -o -q xray.zip xray
+          chmod +x xray
+      - name: Verify Mihomo, sing-box and Xray exits with local observers
         timeout-minutes: 3
         run: |
           set -euo pipefail
@@ -308,10 +315,6 @@ jobs:
       - name: Verify v2rayN dat files and routing with pinned Xray-core
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_TAG}/${XRAY_ASSET}" -o xray.zip
-          echo "${CORE_LINUX64_SHA256}  xray.zip" | sha256sum -c
-          unzip -o -q xray.zip xray
-          chmod +x xray
           mkdir -p xray-test
           jq -n --slurpfile r dist/route-kit-v2rayn-routing.json '{
             log: {loglevel: "warning", access: "xray-test/access.log"},
@@ -328,6 +331,7 @@ jobs:
           echo "xray -test accepted the v2rayN routing file and dat assets"
           ./xray run -c xray-test/config.json > xray-test/run.log 2>&1 &
           xpid=$!
+          trap 'kill "${xpid}" 2>/dev/null || true' EXIT
 
           for _ in $(seq 1 20); do
             if (exec 3<>/dev/tcp/127.0.0.1/10808) 2>/dev/null; then break; fi
@@ -421,7 +425,7 @@ jobs:
           umask 077
           cleanup() {
             if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; fi
-            rm -f sub.yaml sub.json merged.json config.yaml route-kit-mihomo.js kernel.log
+            rm -f sub.yaml sub.json merged.json config.yaml route-kit-mihomo.js kernel.log controller.header
           }
           trap cleanup EXIT
           python3 - <<'PY'
@@ -473,6 +477,10 @@ jobs:
           cfg["log-level"] = "info"
           cfg["tun"] = {"enable": False}
           cfg["external-controller"] = "127.0.0.1:19090"
+          import secrets
+          cfg["secret"] = secrets.token_hex(32)
+          with open("controller.header", "x") as f:
+              f.write("Authorization: Bearer " + cfg["secret"] + "\n")
           with open("config.yaml", "w", encoding="utf-8") as f:
               yaml.safe_dump(cfg, f, sort_keys=False)
           PY
@@ -480,12 +488,11 @@ jobs:
           echo "mihomo config and route-kit-mihomo.js validated"
           ./mihomo -d . -f config.yaml > kernel.log 2>&1 &
           pid=$!
-          trap 'kill "${pid}" 2>/dev/null || true; rm -f sub.yaml sub.json merged.json config.yaml route-kit-mihomo.js' EXIT
           for _ in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:19090/version > /dev/null 2>&1; then break; fi
+            if curl -qfsS -H @controller.header http://127.0.0.1:19090/version > /dev/null 2>&1; then break; fi
             sleep 0.5
           done
-          curl -fsS http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
+          curl -qfsS -H @controller.header http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
           bash scripts/check-egress.sh
           node scripts/test-live-routes.js kernel.log
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js
