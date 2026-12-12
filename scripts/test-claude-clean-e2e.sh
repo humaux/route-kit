@@ -517,8 +517,12 @@ done
 for flag in --apply --yes --skip-process-check; do
   expect_fail "${flag#--}" "plan with $flag" "$rk" claude-clean plan "$flag"
 done
+for cmd in plan apply; do
+  expect_fail "unexpected positional argument" "$cmd with a stray argument before flags" "$rk" claude-clean "$cmd" stray --level low
+done
 for removed in restore purge-backup; do
   expect_fail "removed" "historical $removed" "$rk" claude-clean "$removed"
+  grep -Fq -- '--old-backups' "$tmp/expect.log" || fail "migration message omits custom backup directories"
   if grep -Fq 'v2026.12.11.3' "$tmp/expect.log"; then fail "migration message assumes a release tag"; fi
 done
 assert_no_changes "plan and apply preview"

@@ -450,10 +450,31 @@ func TestClaudePlanWithoutSettings(t *testing.T) {
 	}
 }
 
+func TestClaudePlanKeepsValidRetentionPeriod(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ body, invalid string }{
+		{`{"cleanupPeriodDays":7,"desktopSessionCleanupPeriodDays":"private-fixture"}`, "desktopSessionCleanupPeriodDays"},
+		{`{"cleanupPeriodDays":null,"desktopSessionCleanupPeriodDays":7}`, "cleanupPeriodDays"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res, err := ClaudePlan(t.Context(), newFakeClaude().ports(), ClaudeOptions{ConfigDir: dir})
+		valid, invalid := res.CleanupPeriodDays, res.DesktopSessionCleanupPeriodDays
+		if tc.invalid == "cleanupPeriodDays" {
+			valid, invalid = invalid, valid
+		}
+		want := []string{"settings.json contains an invalid " + tc.invalid + ". Its value is unknown."}
+		if err != nil || valid == nil || *valid != 7 || invalid != nil || !reflect.DeepEqual(res.Plan.Warnings, want) {
+			t.Errorf("expected only %s to be unknown, got %+v, %v", tc.invalid, res, err)
+		}
+	}
+}
+
 func TestClaudePlanUnavailableSettings(t *testing.T) {
 	for name, body := range map[string]string{
 		"malformed":     `{"private-fixture":`,
-		"wrong type":    `{"cleanupPeriodDays":7,"desktopSessionCleanupPeriodDays":"private-fixture"}`,
+		"wrong type":    `{"desktopSessionCleanupPeriodDays":"private-fixture"}`,
 		"not an object": "null",
 		"null period":   `{"cleanupPeriodDays":null}`,
 		"directory":     "",
@@ -474,7 +495,7 @@ func TestClaudePlanUnavailableSettings(t *testing.T) {
 			if err != nil || len(result.Plan.Steps) != 1 || result.CleanupPeriodDays != nil || result.DesktopSessionCleanupPeriodDays != nil {
 				t.Fatalf("expected the remaining plan with unknown periods, got %+v, %v", result, err)
 			}
-			want := []string{"existing warning", "settings.json could not be read or parsed. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."}
+			want := []string{"existing warning", "settings.json is unreadable or invalid. cleanupPeriodDays and desktopSessionCleanupPeriodDays are unknown."}
 			if !reflect.DeepEqual(result.Plan.Warnings, want) {
 				t.Fatalf("expected a fixed, redacted warning, got %q", result.Plan.Warnings)
 			}
