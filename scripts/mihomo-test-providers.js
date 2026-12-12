@@ -24,6 +24,8 @@ function useLocalProviders(config, prefix, tag) {
     assert.ok(stat.isFile() && stat.size > 0, "expected a nonempty local rule file at " + path);
     provider.type = "file";
     provider.path = path;
+    // Native file checks must exercise the packaged rules without a fallback.
+    delete provider.payload;
     delete provider.url;
     delete provider.interval;
   }

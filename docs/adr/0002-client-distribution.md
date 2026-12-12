@@ -76,7 +76,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | ProjectClash | 1.0.15+ | macOS | `route-kit-mihomo.js` | Owner 手动（覆写库 → 从链接添加 → 覆写脚本） | 已实测通过（2026-12-09 `v2026.12.09.3`：`rk-reject`→REJECT、`rk-proxy`→`route-kit`、`rk-cn-ip`→DIRECT；浏览器 `browserleaks.com/webrtc` 实测 No Leak，无 `srflx` 候选） |
 | Clash Verge Rev | 2.4.9 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.26 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | FlClash | | Android | `route-kit-mihomo.js` | Owner 手动（脚本 URL 导入 + 覆写启用） | 已实测通过（2026-12-09 `v2026.12.09.3`：`route-kit` 策略组生成，国内域名/国内 IP 命中 DIRECT，海外目标走 `route-kit`；浏览器 `browserleaks.com/webrtc` 实测 No Public IP Leak，仅 TUN `198.18.0.1` host candidate，无 `srflx`） |
-| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe` | 本地 9 个规则集就绪后，选路和 AI 分组通过。空缓存下直连公开发布地址 3 次，均未集齐 9 个规则集。GUI 导入未实测 |
+| FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | `route-kit-mihomo.js` | 便携版随附的 `FlClashCore.exe` | 随附内核在 `rk-direct` 下载期间可直连 13 个精确域名。9 集加载后选路和 AI 分组通过。空缓存启动仍可能缺集。GUI 导入未实测 |
 | Clash Party | 2.0.5 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.34 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | `route-kit-mihomo.js` | 随附 Mihomo v1.19.33 | 10/10 条规则命中符合预期，AI 分组通过。GUI 导入未实测 |
 | 小火箭 | | iOS | `route-kit-shadowrocket.conf` | Owner 手动（配置页导入，全局路由设为配置） | 已实测通过（2026-12-09 `v2026.12.09.3`：8 条规则、7/7 规则集 URL 全部加载，`bilibili.com` 命中 DIRECT） |
@@ -89,9 +89,19 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 - 在 Node.js 中执行覆写脚本，保留测试订阅的节点和原有组。校验规则集地址后改用同版的本地文件。Clash Verge Rev、Clash Party、Clash Nyanpasu 随附的 Mihomo 内核及 v2rayN 另附的 Mihomo v1.19.29 均能解析配置。再用隔离配置逐条核对选路日志，四套内核的 `cn-ip` 样本均命中 `DIRECT`，连接超时。
 - 用本机两个测试出口核对 20 条代理样本。发送 HTTP 请求时，默认全部走主出口。切换 `route-kit-ai` 后仅 12 条 AI 样本改道。只建隧道、不发请求时，v1.19.26 和 v1.19.29 的部分 IP 样本未能逐条确认。
-- sing-box、Xray 和下述 FlClash 测试使用仓内 41 条样本加 1 条私有域名样本。sing-box 用本机出口核对分组，Xray 记录出站标签后丢弃流量。Windows 测试未覆盖桌面导入、实际代理节点连通性或浏览器防泄漏测试。
+- sing-box、Xray 和首轮 FlClash 测试使用当时仓内的 41 条样本加 1 条私有域名样本。sing-box 用本机出口核对分组，Xray 记录出站标签后丢弃流量。Windows 测试未覆盖桌面导入、实际代理节点连通性或浏览器防泄漏测试。
 - **FlClash 0.9.5（Windows）** 用 Node.js 执行覆写脚本，再由随附内核加载配置。使用同版文件和本机 HTTP 服务共测 5 轮。每轮在 9 个规则集均有条目后，AI 跟随和独立两种模式各测 20 条代理样本，切换后仅 12 条 AI 样本改道。再把 `DIRECT` 指向本机观察端，两种模式各测 42 条，10 条规则全部覆盖。日志和接收结果均符合预期。
 - 另做 3 次冷启动对照。直接启动内核后，`rk-reject` 尚为空时，第 10 条样本均命中 `MATCH`，规则就绪后原样重发均命中 `REJECT`。这项测试未经过桌面界面。另将规则下载指定为 `DIRECT`，用原始发布地址从空缓存启动，3 轮观察结束时分别有 6、8、6 个规则集加载成功。最后一轮刷新有 3 个连接错误，具体原因待查。
+
+### Windows 上的 FlClash 冷启动（2026-12-12）
+
+- 在同一台测试机上用原版脚本从空缓存直连下载，另测 3 轮，35 秒时分别加载了 7、8、8 个集合。其中一轮缺少 `rk-direct`，其余两轮约 10 秒才加载它。3 轮都缺 `rk-reject`。这两项缺失分别可能让国内访问和本应拦截的请求走默认代理。
+- 隔离 Chrome 打开过抖音、小红书、今日头条和抖音小游戏开放平台。抖音停在验证码，小红书首次有内容、后续受限。未验证视频播放、登录或游戏启动。各测试出口共用本地网络，无法据此估算真实节点延迟。
+- 新脚本在原有 `rk-direct` 提供器中加入 13 个完整主机名作初始 `payload`。这 13 项来自上述页面和资源的连接记录，均由 `verify` 对完整规则确认首条命中。保留原先的 9 个集合及 10 条规则顺序。[Mihomo v1.19.34 实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/rules/provider/provider.go#L117-L134)支持这种回退。[通用文档](https://wiki.metacubex.one/config/rule-providers/#payload)仅说明内联类型支持 `payload`，其他内核须单独验证。
+- 用同一版发布文件对照原脚本与新模板。仅延迟 `rk-direct` 文件，其他 8 集就绪后用回环接收端核查首条命中，3 轮共 39 次目标访问由全部走默认代理变为全部直连。另测的子域和保留后缀均未被初始列表接管。只看到 13 条时仍应检查下载。完整文件载入后 `rk-direct` 为 108,732 条，两版每轮在 AI 跟随和独立模式下均通过全部 55 条样本（原 41 条、新增 13 条、私有域名 1 条）。
+- 再让本机测试服务器对 `rk-direct` 返回 HTTP 503，保留其他 8 集。新模板下，Chrome 的 3 次今日头条访问中，主页、样式和图片等 6 个主机均命中 `rk-direct`。这些结果只覆盖实测的主机，其他请求仍需完整规则集。
+
+### v2rayN 和 v2rayNG 导入
 
 [v2rayN 7.25.6 的导入逻辑](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/ViewModels/RoutingRuleSettingViewModel.cs#L313-L341)支持追加或替换。[选择「否」](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Resx/ResUI.zh-Hans.resx#L321-L323)会替换当前路由页的全部规则。更新前先导出备份，只替换 route-kit 专用规则集，避免追加后旧的 `0-65535` 兜底规则先命中。[v2rayNG 2.3.15 的剪贴板导入](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt#L90-L122)会保留锁定规则并将其排在新规则前，未锁定的旧规则会被替换。两项均据源码核对，GUI 导入未实测。
 
