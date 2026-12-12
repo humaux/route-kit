@@ -18,6 +18,9 @@ function run(path) {
 
 const actual = run(file);
 const reference = run(standard);
+const bytes = fs.statSync(file).size;
+// Leave some of FlClash's 20 s for redirects and connection setup.
+assert.ok(bytes <= 3.25 * 1024 * 1024, "FlClash override exceeds 3.25 MiB: " + bytes + " bytes");
 const json = output && JSON.stringify(actual);
 for (const name of expectedProviders) {
   const provider = actual["rule-providers"][name];
@@ -33,4 +36,4 @@ for (const name of expectedProviders) {
 }
 assert.deepEqual(actual, reference, "only route-kit providers may differ");
 if (output) fs.writeFileSync(output, json);
-console.log("FlClash: all nine inline sets match the original lists");
+console.log("FlClash: " + bytes + " bytes, all nine inline sets match the original lists");

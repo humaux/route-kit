@@ -18,6 +18,7 @@ var code = std.loadFile(scriptPath);
 if (!code) {
   fail("cannot read " + scriptPath);
 }
+var started = Date.now();
 std.evalScript(code);
 if (typeof globalThis.main !== "function") {
   fail("main must be a function");
@@ -45,6 +46,7 @@ var sample = {
 };
 
 var res = globalThis.main(sample);
+var elapsed = Date.now() - started;
 var expectedProviders = [
   "rk-private",
   "rk-webrtc-guard",
@@ -60,6 +62,18 @@ for (var i = 0; i < expectedProviders.length; i++) {
   if (!res["rule-providers"][expectedProviders[i]]) {
     fail("missing provider " + expectedProviders[i]);
   }
+  if (scriptArgs[2]) {
+    var name = expectedProviders[i];
+    var provider = res["rule-providers"][name];
+    var list = std.loadFile(scriptArgs[2] + name.slice(3) + ".list");
+    if (!list || provider.type !== "inline" || provider.payload.join("\n") + "\n" !== list) {
+      fail("QuickJS payload differs from release: " + name);
+    }
+  }
+}
+if (scriptArgs[2]) {
+  std.out.puts("QuickJS: nine inline lists verified, eval + main " + elapsed + " ms\n");
+  if (elapsed >= 10000) fail("FlClash execution budget exceeded");
 }
 assertEq(res["proxy-groups"][0].name, "route-kit", "first group");
 assertEq(res["proxy-groups"][0].proxies, ["Auto", "node-a", "node-b"], "route-kit proxies");
