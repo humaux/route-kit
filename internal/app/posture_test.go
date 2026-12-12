@@ -3,8 +3,11 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/humaux/route-kit/internal/adapter/fs"
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
 )
@@ -34,7 +37,10 @@ type fakeBackup struct {
 	saved map[string]port.SystemState
 }
 
-func (f *fakeBackup) SaveBackup(path string, state port.SystemState) error {
+func (f *fakeBackup) SaveBackup(path string, state port.SystemState, force bool) error {
+	if _, ok := f.saved[path]; ok && !force {
+		return os.ErrExist
+	}
 	if f.saved == nil {
 		f.saved = make(map[string]port.SystemState)
 	}
@@ -44,11 +50,6 @@ func (f *fakeBackup) SaveBackup(path string, state port.SystemState) error {
 
 func (f *fakeBackup) LoadBackup(path string) (port.SystemState, error) {
 	return f.saved[path], nil
-}
-
-func (f *fakeBackup) BackupExists(path string) (bool, error) {
-	_, ok := f.saved[path]
-	return ok, nil
 }
 
 func TestPostureApplySavesBackupBeforeMutating(t *testing.T) {
@@ -138,5 +139,86 @@ func TestPostureApplyRefusesExistingBackupUnlessForced(t *testing.T) {
 	if bak.saved["/tmp/posture.json"].Timezone != "Asia/Shanghai" || len(sys.applied) == 0 {
 		t.Fatalf("forced apply must overwrite backup and apply steps, got backup=%+v applied=%d",
 			bak.saved["/tmp/posture.json"], len(sys.applied))
+	}
+}
+
+func TestPostureApplyRequiresOriginalTimezone(t *testing.T) {
+	for _, zone := range []string{"", " \t"} {
+		sys := &fakeSystem{state: port.SystemState{Timezone: zone, AutoTimezone: true}}
+		bak := &fakeBackup{}
+		ports := PosturePorts{
+			GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+			System: sys,
+			Backup: bak,
+		}
+		_, err := PostureApply(t.Context(), filepath.Join(t.TempDir(), "backup.json"), true, ports)
+		if err == nil || len(bak.saved) != 0 || len(sys.applied) != 0 {
+			t.Errorf("timezone %q: err=%v saved=%v applied=%v", zone, err, bak.saved, sys.applied)
+		}
+	}
+}
+
+func TestPostureApplyRefusesCollisionAtSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup.json")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+	ports := PosturePorts{
+		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System: sys,
+		Backup: fs.New(),
+	}
+	_, err := PostureApply(t.Context(), path, false, ports)
+	data, readErr := os.ReadFile(path)
+	if !errors.Is(err, ErrBackupExists) || !errors.Is(err, os.ErrExist) || len(sys.applied) != 0 ||
+		readErr != nil || string(data) != "original" {
+		t.Fatalf("err=%v applied=%v backup=%q readErr=%v", err, sys.applied, data, readErr)
+	}
+}
+
+func TestPostureApplyRejectsDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fakeSystem{state: port.SystemState{Timezone: "Asia/Shanghai"}}
+	ports := PosturePorts{
+		GeoIP:  fakeGeoIP{obs: []port.EgressObservation{{Timezone: "UTC"}, {Timezone: "UTC"}}},
+		System: sys,
+		Backup: fs.New(),
+	}
+	if _, err := PostureApply(t.Context(), path, false, ports); !errors.Is(err, ErrBackupExists) {
+		t.Errorf("existing directory: got %v, want ErrBackupExists", err)
+	}
+	if _, err := PostureApply(t.Context(), path, true, ports); err == nil || len(sys.applied) != 0 {
+		t.Fatalf("forced write to directory: err=%v applied=%v", err, sys.applied)
+	}
+}
+
+func TestPostureRestoreRejectsInvalidBackup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup.json")
+	for _, data := range []string{
+		"", "{", "null", "{}",
+		`{"auto_timezone":false,"location_services":false,"location_known":false}`,
+		`{"timezone":null,"auto_timezone":false,"location_services":false,"location_known":false}`,
+		`{"timezone":"","auto_timezone":false,"location_services":false,"location_known":false}`,
+		`{"timezone":" \t","auto_timezone":false,"location_services":false,"location_known":false}`,
+		`{"timezone":"UTC","location_services":false,"location_known":false}`,
+		`{"timezone":"UTC","auto_timezone":false,"location_known":false}`,
+		`{"timezone":"UTC","auto_timezone":false,"location_services":false}`,
+		`{"timezone":"UTC","auto_timezone":null,"location_services":false,"location_known":false}`,
+		`{"timezone":"UTC","auto_timezone":false,"location_services":null,"location_known":false}`,
+		`{"timezone":"UTC","auto_timezone":false,"location_services":false,"location_known":null}`,
+		`{"timezone":"UTC","auto_timezone":"false","location_services":false,"location_known":false}`,
+	} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sys := &fakeSystem{}
+		_, err := PostureRestore(t.Context(), path, PosturePorts{System: sys, Backup: fs.New()})
+		if err == nil || sys.restored != nil {
+			t.Errorf("backup %q: err=%v restored=%+v", data, err, sys.restored)
+		}
 	}
 }

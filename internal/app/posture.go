@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"strings"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
@@ -50,16 +52,13 @@ func PostureApply(ctx context.Context, backupPath string, force bool, ports Post
 	if plan.Empty() {
 		return plan, nil
 	}
-	if !force {
-		exists, err := ports.Backup.BackupExists(backupPath)
-		if err != nil {
-			return plan, fmt.Errorf("posture: backup check: %w", err)
-		}
-		if exists {
-			return plan, fmt.Errorf("%w: %s (run restore first, or pass --force to overwrite)", ErrBackupExists, backupPath)
-		}
+	if strings.TrimSpace(state.Timezone) == "" {
+		return plan, errors.New("posture: cannot back up an unknown system timezone")
 	}
-	if err := ports.Backup.SaveBackup(backupPath, state); err != nil {
+	if err := ports.Backup.SaveBackup(backupPath, state, force); err != nil {
+		if !force && errors.Is(err, fs.ErrExist) {
+			return plan, fmt.Errorf("%w: %s (run restore first, or pass --force to overwrite): %w", ErrBackupExists, backupPath, err)
+		}
 		return plan, fmt.Errorf("posture: backup: %w", err)
 	}
 	for _, step := range plan.Steps {
@@ -74,6 +73,9 @@ func PostureRestore(ctx context.Context, backupPath string, ports PosturePorts) 
 	state, err := ports.Backup.LoadBackup(backupPath)
 	if err != nil {
 		return port.SystemState{}, fmt.Errorf("posture: load backup: %w", err)
+	}
+	if strings.TrimSpace(state.Timezone) == "" {
+		return port.SystemState{}, errors.New("posture: load backup: missing timezone")
 	}
 	if err := ports.System.Restore(ctx, state); err != nil {
 		return state, fmt.Errorf("posture: restore: %w", err)
