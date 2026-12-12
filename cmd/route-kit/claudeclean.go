@@ -178,9 +178,9 @@ func runClaudeApply(args []string) {
 
 func reportClaudeApply(stdout, stderr io.Writer, jsonOutput bool, result app.ClaudeApplyResult, err error) int {
 	if err != nil {
-		fmt.Fprintln(stderr, "claude-clean apply:", err)
+		_, _ = fmt.Fprintln(stderr, "claude-clean apply:", err)
 		if errors.Is(err, port.ErrProcessCheckUnavailable) {
-			fmt.Fprintln(stderr, "quit Claude Code and Claude Desktop first, then rerun with --skip-process-check from a terminal")
+			_, _ = fmt.Fprintln(stderr, "quit Claude Code and Claude Desktop first, then rerun with --skip-process-check from a terminal")
 		}
 		if failure := result.Failure; failure != nil {
 			if jsonOutput {
@@ -468,9 +468,9 @@ func printPromptHistoryHint(result app.ClaudePlanResult) {
 
 func printClaudeSummary(w io.Writer, plan claudeclean.Plan) {
 	if plan.Irreversible {
-		fmt.Fprintln(w, "this deletion cannot be undone")
+		_, _ = fmt.Fprintln(w, "this deletion cannot be undone")
 	}
-	fmt.Fprintf(w, "summary: %d item(s), %s\n", len(plan.Steps), humanBytes(plan.TotalBytes))
+	_, _ = fmt.Fprintf(w, "summary: %d item(s), %s\n", len(plan.Steps), humanBytes(plan.TotalBytes))
 	counts := make(map[claudeclean.Level]int, 3)
 	sizes := make(map[claudeclean.Level]int64, 3)
 	for _, step := range plan.Steps {
@@ -482,18 +482,18 @@ func printClaudeSummary(w io.Writer, plan claudeclean.Plan) {
 		if n == 0 {
 			continue
 		}
-		fmt.Fprintf(w, "  %-6s %3d item(s)  %10s\n", level, n, humanBytes(sizes[level]))
+		_, _ = fmt.Fprintf(w, "  %-6s %3d item(s)  %10s\n", level, n, humanBytes(sizes[level]))
 	}
-	fmt.Fprintf(w, "  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
+	_, _ = fmt.Fprintf(w, "  cowork sessions and VM images: %s\n", humanBytes(plan.CoworkBytes))
 }
 
 func printGuided(w io.Writer, g claudeclean.GuidedStep) {
-	fmt.Fprintf(w, "  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
+	_, _ = fmt.Fprintf(w, "  - %s %s: sign out at claude.ai, then clear %s\n", g.Browser, g.Profile, strings.Join(g.Domains, ", "))
 	if g.SettingsURL != "" {
-		fmt.Fprintf(w, "    address: %s\n", g.SettingsURL)
+		_, _ = fmt.Fprintf(w, "    address: %s\n", g.SettingsURL)
 	}
 	if g.MenuPath != "" {
-		fmt.Fprintf(w, "    menu: %s\n", g.MenuPath)
+		_, _ = fmt.Fprintf(w, "    menu: %s\n", g.MenuPath)
 	}
 }
 
@@ -529,40 +529,40 @@ func stepNote(step claudeclean.Step) string {
 
 func printClaudeApply(w io.Writer, result app.ClaudeApplyResult) {
 	if result.ProcessCheck != "" {
-		fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
+		_, _ = fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
 	}
 	if len(result.Deleted) == 0 {
-		fmt.Fprintln(w, "claude-clean: nothing to clean in this layer")
+		_, _ = fmt.Fprintln(w, "claude-clean: nothing to clean in this layer")
 		return
 	}
-	fmt.Fprintf(w, "claude-clean: deleted %d item(s), %s\n", len(result.Deleted), humanBytes(result.DeletedBytes))
+	_, _ = fmt.Fprintf(w, "claude-clean: deleted %d item(s), %s\n", len(result.Deleted), humanBytes(result.DeletedBytes))
 	for _, step := range result.Deleted {
-		fmt.Fprintf(w, "  %s\n", stepTarget(step))
+		_, _ = fmt.Fprintf(w, "  %s\n", stepTarget(step))
 	}
-	fmt.Fprintln(w, "those items are gone; there is no restore")
+	_, _ = fmt.Fprintln(w, "those items are gone; there is no restore")
 	if len(result.Plan.Guided) > 0 {
-		fmt.Fprintln(w, "still to do by hand (the program did not touch any browser):")
+		_, _ = fmt.Fprintln(w, "still to do by hand (the program did not touch any browser):")
 		for _, g := range result.Plan.Guided {
 			printGuided(w, g)
 		}
 	}
 	for _, step := range result.Deleted {
 		if step.Kind == claudeclean.KindCredential || step.Kind == claudeclean.KindCredentialFile {
-			fmt.Fprintf(w, "  %s was deleted; sign in again\n", stepTarget(step))
+			_, _ = fmt.Fprintf(w, "  %s was deleted; sign in again\n", stepTarget(step))
 		}
 	}
 }
 
 func printClaudeApplyFailure(w io.Writer, result app.ClaudeApplyResult, failure *app.ClaudeApplyFailure) {
-	fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
-	fmt.Fprintf(w, "completed (%d item(s), cannot be restored):\n", len(result.Deleted))
+	_, _ = fmt.Fprintf(w, "process check: %s\n", result.ProcessCheck)
+	_, _ = fmt.Fprintf(w, "completed (%d item(s), cannot be restored):\n", len(result.Deleted))
 	for _, step := range result.Deleted {
-		fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
+		_, _ = fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
 	}
-	fmt.Fprintf(w, "failed (the step may have made partial changes):\n  %s\n", claudeStepLine(failure.Step))
-	fmt.Fprintf(w, "unexecuted (%d item(s)):\n", len(failure.Unexecuted))
+	_, _ = fmt.Fprintf(w, "failed (the step may have made partial changes):\n  %s\n", claudeStepLine(failure.Step))
+	_, _ = fmt.Fprintf(w, "unexecuted (%d item(s)):\n", len(failure.Unexecuted))
 	for _, step := range failure.Unexecuted {
-		fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
+		_, _ = fmt.Fprintf(w, "  %s\n", claudeStepLine(step))
 	}
 }
 

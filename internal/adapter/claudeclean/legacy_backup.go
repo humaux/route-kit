@@ -101,7 +101,8 @@ func isLegacyBackup(dir string, stamp time.Time) bool {
 			continue
 		}
 		allowDir, ok := payloads[ent.Name()]
-		if !ok || !(ent.Type().IsRegular() || (allowDir && ent.Type() == os.ModeDir)) {
+		validType := ent.Type().IsRegular() || allowDir && ent.Type() == os.ModeDir
+		if !ok || !validType {
 			return false
 		}
 	}
