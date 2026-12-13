@@ -135,6 +135,8 @@ if (process.argv[2] === "--self-test") {
   const ai = line.replace("[TCP]", "[UDP]").replace("route-kit[example]", "\x1b[32mroute-kit-ai[示例]\x1b[0m");
   assert.equal(report(direct + 'msg="' + ai + '"\r\n').priorProxyRoute, "observed");
   for (const before of ["", line, line + " truncated\n", "[TCP] test -->\n", routed.replace("example", "DIRECT"),
+    " --> example.test:443 using route-kit[node]\n", routed.replace("[TCP] ", ""),
+    routed.replace("test", " "), direct.replace("test", ""),
     routed.replace("example", "REJECT"), routed.replace("example", ""), routed.replace("route-kit", "other")]) {
     assert.equal(report(before).priorProxyRoute, "unknown");
   }
