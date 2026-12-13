@@ -1,7 +1,8 @@
-"""Disposable Android CI emulator only. Count STUN requests without recording addresses."""
+"""Disposable Android CI emulator only. Check STUN delivery and browser mapping without recording addresses."""
 import os
 import re
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -109,20 +110,23 @@ def policy(choice):
     raise RuntimeError("browser did not return")
 
 
-def measure(label, protected):
+def measure(label, protected, *, package=PACKAGE, target=0):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-        udp.bind(("127.0.0.1", 0))
+        udp.bind(("127.0.0.1", target))
         page = b"""<!doctype html><title>WebRTC control</title><script>
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:10.0.2.2:%d"}]});
-let done = false;
+let done = false, mapped = false;
 function finish(status) {
   if (done) return;
   done = true;
   pc.close();
-  fetch("/" + status);
+  fetch("/" + status + (mapped ? "-mapped" : ""));
 }
-pc.onicecandidate = e => { if (!e.candidate) finish("complete"); };
+pc.onicecandidate = e => {
+  if (!e.candidate) finish("complete");
+  else if (e.candidate.type === "srflx") mapped = true;
+};
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
 setTimeout(() => finish("timeout"), 9000);
@@ -134,7 +138,7 @@ setTimeout(() => finish("timeout"), 9000);
                 pass
 
             def do_GET(self):
-                if self.path in ("/timeout", "/complete", "/error"):
+                if self.path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped"):
                     state.append(self.path[1:])
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
@@ -149,13 +153,13 @@ setTimeout(() => finish("timeout"), 9000);
             threading.Thread(target=web.serve_forever, daemon=True).start()
             try:
                 shell("am", "start", "-W", "-a", "android.intent.action.VIEW",
-                      "-d", f"http://127.0.0.1:{port}/", PACKAGE)
+                      "-d", f"http://127.0.0.1:{port}/", package)
                 requests = 0
                 udp.settimeout(0.3)
                 deadline = time.monotonic() + 25
                 while time.monotonic() < deadline:
                     try:
-                        data = udp.recv(4096)
+                        data, peer = udp.recvfrom(4096)
                     except socket.timeout:
                         if state:
                             break
@@ -164,15 +168,19 @@ setTimeout(() => finish("timeout"), 9000);
                             and int.from_bytes(data[2:4], "big") == len(data) - 20
                             and data[4:8] == b"\x21\x12\xa4\x42"):
                         requests += 1
+                        # RFC 8489: reply only to Binding requests from the emulator's loopback.
+                        assert peer[0] == "127.0.0.1"
+                        ip = int.from_bytes(socket.inet_aton(peer[0]), "big")
+                        mapped = struct.pack("!HHHHI", 32, 8, 1, peer[1] ^ 0x2112, ip ^ 0x2112a442)
+                        udp.sendto(b"\x01\x01\x00\x0c" + data[4:20] + mapped, peer)
             finally:
                 web.shutdown()
                 adb("reverse", "--remove", f"tcp:{port}")
         print(f"ICE {label} requests={requests} state={state}", flush=True)
-        assert state in (["timeout"], ["complete"]), "missing browser result"
         if protected:
             assert state == ["complete"] and requests == 0, "incomplete or unexpected UDP"
         else:
-            assert requests > 0, "missing positive control"
+            assert state == ["complete-mapped"] and requests > 0, "missing STUN response or mapping"
 
 
 if __name__ == "__main__":
@@ -180,6 +188,10 @@ if __name__ == "__main__":
             or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable CI emulator with assertions enabled")
+    webview = "org.chromium.webview_shell"
+    for port in (3478, 3479):
+        measure(f"webview-{port}", False, package=webview, target=port)
+    shell("am", "force-stop", webview)
     setup()
     measure("default", False)
     policy("disable_non_proxied_udp")

@@ -15,7 +15,9 @@ sys.exit(not ip.is_global or ip.is_multicast or bool(getattr(ip, "scope_id", Non
   case "${PIPESTATUS[0]}:${PIPESTATUS[1]}" in
     22:*|0:3) reason='unexpected HTTP status' ;;
     0:*) reason='invalid address' ;;
-    *) reason='curl transport failure' ;;
+    63:*) reason='response size limit exceeded' ;;
+    5:*|6:*|7:*|28:*|35:*|52:*|55:*|56:*) reason='curl transport failure' ;;
+    *) reason='curl failed' ;;
   esac
   echo "::error::proxy egress check failed ($reason)" >&2
   exit 1

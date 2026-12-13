@@ -5,6 +5,8 @@ set -euo pipefail
 curl() {
   case "${SCENARIO}" in
     timeout) printf 'private diagnostic\n' >&2; printf '\n000'; return 28 ;;
+    oversized) printf 'private diagnostic\n' >&2; printf 'partial\n200'; return 63 ;;
+    write_error) printf '\n200'; return 23 ;;
     http_error) printf '\n503'; return 22 ;;
     empty) printf '\n200' ;;
     invalid) printf '<html>no connection</html>\n200' ;;
@@ -13,11 +15,13 @@ curl() {
   esac
 }
 export -f curl
-for scenario in timeout http_error empty invalid nonpublic redirect; do
+for scenario in timeout oversized write_error http_error empty invalid nonpublic redirect; do
   status=0
   output=$(SCENARIO="$scenario" bash scripts/check-egress.sh 2>&1) || status=$?
   case "$scenario" in
     timeout) reason='curl transport failure' ;;
+    oversized) reason='response size limit exceeded' ;;
+    write_error) reason='curl failed' ;;
     http_error|redirect) reason='unexpected HTTP status' ;;
     *) reason='invalid address' ;;
   esac
@@ -28,4 +32,4 @@ for scenario in timeout http_error empty invalid nonpublic redirect; do
   fi
 done
 # The positive check uses the actual HTTPS service in the protected main job.
-echo "Verified simulated timeout, HTTP error, empty body, malformed, non-public and redirected egress"
+echo "Verified simulated timeout, oversized response, write error, HTTP error, empty body, malformed, non-public and redirected egress"

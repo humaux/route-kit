@@ -129,6 +129,16 @@ for (const template of ["surge.sgmodule", "shadowrocket.conf"]) {
   }
 }
 
+for (const prefix of ["If the client shows rule matches", "- **手机复测**"]) {
+  const index = readmeLines.findIndex(line => line.startsWith(prefix));
+  const line = readmeLines[index] || "";
+  if (!line.includes("Mihomo") || !line.includes("rk-webrtc-guard") ||
+      !line.includes("Surge") || !line.includes("Shadowrocket") ||
+      !line.includes("surge-webrtc-guard.list") || !line.includes("REJECT")) {
+    report("README.md", index + 1, "mobile checks must identify the guard for each client: " + prefix);
+  }
+}
+
 const ciLines = read(".github/workflows/ci.yml").split("\n");
 const subscriptionJob = ciLines.indexOf("  subscription-wiring:");
 if (subscriptionJob < 0 || ciLines[subscriptionJob + 1] !== "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')") {
