@@ -114,6 +114,7 @@ jobs:
         run: |
           status=0
           python3 scripts/mobile_ice.py --self-test || status=1
+          python3 scripts/test-flclash-android.py --self-test || status=1
           node scripts/test-live-routes.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --check-proxy || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1

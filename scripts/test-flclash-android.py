@@ -25,9 +25,12 @@ def label(node):
     return node.get("content-desc") or node.get("text") or ""
 
 
+def pinned_chrome(dump):
+    return "versionName=124.0.6367.219" in {line.strip() for line in dump.splitlines()}
+
+
 def prepare_chrome():
-    assert "versionName=124.0.6367.219" in {
-        line.strip() for line in shell("dumpsys", "package", CHROME).splitlines()}
+    assert pinned_chrome(shell("dumpsys", "package", CHROME)), "unexpected Chrome version"
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
                    "http://127.0.0.1:18089/", CHROME)
     assert "Status: ok" in launch
@@ -391,6 +394,13 @@ def run():
 
 
 if __name__ == "__main__":
+    if __debug__ and sys.argv[1:] == ["--self-test"]:
+        pinned = "    versionName=124.0.6367.219\n"
+        updated = "    versionName=125.0.0.0\n"
+        assert pinned_chrome(pinned)
+        assert not pinned_chrome("") and not pinned_chrome(updated)
+        assert not pinned_chrome(updated + "Hidden system packages:\n" + pinned), "ambiguous Chrome version"
+        raise SystemExit(0)
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
