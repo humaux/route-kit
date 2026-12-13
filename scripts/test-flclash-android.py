@@ -26,7 +26,9 @@ def label(node):
 
 
 def pinned_chrome(dump):
-    return "versionName=124.0.6367.219" in {line.strip() for line in dump.splitlines()}
+    # The active package and the hidden system copy may have different versions.
+    versions = {s.strip() for s in dump.splitlines() if s.strip().startswith("versionName=")}
+    return versions == {"versionName=124.0.6367.219"}
 
 
 def prepare_chrome():
@@ -219,6 +221,7 @@ def check_tunnel():
 
 def wait_for_network(transport):
     # Compare the actual default network with the VPN's underlying network.
+    previous = None
     for _ in range(20):
         info = shell("dumpsys", "connectivity")
         active = re.search(r"Active default network:\s*(\d+)", info)
@@ -230,10 +233,13 @@ def wait_for_network(transport):
             vpn = any(re.search(r"InterfaceName:\s*tun0\b", row)
                       and re.search(rf"Transports:\s*{transport}\|VPN\b", row)
                       and re.search(rf"UnderlyingNetworks:\s*\[{net}\]", row) for row in rows)
-            if physical and vpn:
+            if physical and vpn and previous == net:
                 check_tunnel()
                 print("FlClash tun0 underlying network", transport, net, flush=True)
                 return net
+            previous = net if physical and vpn else None
+        else:
+            previous = None
         time.sleep(1)
     raise RuntimeError("VPN did not follow " + transport)
 
@@ -287,6 +293,13 @@ def tap_rejection(port):
 
 
 def probes(phase, bound, guards):
+    if phase.endswith(("-wifi", "-cellular")):
+        # Verify foreground startup separately from the new ICE page after handoff.
+        launch = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                       "-c", "android.intent.category.LAUNCHER", CHROME)
+        assert "Status: ok" in launch, "Chrome did not launch after handoff"
+        find(lambda n: n.get("resource-id", "").endswith("/url_bar"), "Chrome address bar", package=CHROME)
+        print("Chrome foreground ready after handoff", phase, flush=True)
     for port in (3479, *guards):
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=bound and port in guards)
