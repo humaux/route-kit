@@ -493,7 +493,14 @@ jobs:
           except (OSError, ValueError):
               raise SystemExit("subscription download failed (curl invocation failed)") from None
           if result.returncode:
-              reason = "unexpected HTTP status" if result.returncode == 22 else "curl transport failure"
+              if result.returncode == 22:
+                  reason = "unexpected HTTP status"
+              elif result.returncode == 63:
+                  reason = "response size limit exceeded"
+              elif result.returncode in (5, 6, 7, 28, 35, 52, 55, 56):
+                  reason = "curl transport failure"
+              else:
+                  reason = "curl failed"
               raise SystemExit(f"subscription download failed ({reason})")
           PY
           unset SUBSCRIPTION_URL
