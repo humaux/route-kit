@@ -184,6 +184,7 @@ async function main() {
     let pairs = 0;
     if (check) {
       await withSitePage(false, page => checkRestrictedUDP("visit-page", page));
+      await checkDefaultUDP(false);
       return await withSitePage(true, page => checkRestrictedUDP("public-visit-page", page));
     }
     for (const url of sites) {

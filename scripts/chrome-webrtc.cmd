@@ -8,9 +8,10 @@ if "%~1"=="--prepare-only" (
   set "prepareOnly=1"
   shift
 )
-if "%~1"=="" goto launch
+rem Preserve quotes when checking presence so an explicit empty argument is rejected.
+if "%1"=="" goto launch
 if not "%~1"=="--proxy-port" goto usage
-if not "%~3"=="" goto usage
+if not "%3"=="" goto usage
 set "port=%~2"
 if not defined port goto usage
 setlocal EnableDelayedExpansion
