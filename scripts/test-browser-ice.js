@@ -211,6 +211,24 @@ async function main() {
       assert.equal(parseReference(ip + "\n200"), null);
     for (const ip of [a6, "3fff::1", "fc00::1", "fe80::1%eth0", "::1", "::ffff:192.0.2.1", a])
       assert.equal(parseReference(ip + "\n200", 6), null);
+    console.log("Checking bracketed IPv6 and mapped IPv4 ICE addresses with mixed candidates");
+    assert.equal(compare([b, "[" + a6 + "]"], { direct6: a6, exit6: b6 }).ipv6.directMatches, 1);
+    for (const ip of ["::ffff:" + a, "[::FFFF:c000:201]"]) {
+      const result = compare([b, ip]);
+      assert.equal(result.ipv4.directMatches, 1);
+      assert.equal(result.evidence, "direct-match");
+    }
+    assert.equal(compare(["[::ffff:198.18.0.1]"]).benchmark, 1);
+    for (const bad of ["[" + a + "]", "[" + a6, "[fe80::1%eth0]", "[::1]:80"])
+      assert.equal(compare([bad]).unknown, 1);
+    assert.equal(parseReference(a + "\n200", 4, fixture.classify), a);
+    assert.equal(parseReference("2001:0DB8:0::1\n200", 6, fixture.classify), a6);
+    for (const bad of ["[" + a6 + "]\n200", a6 + "\n204", a6 + "\n200 extra", a + "\n200"])
+      assert.equal(parseReference(bad, 6, fixture.classify), null);
+    assert.equal(stableReference(a, a), a);
+    assert.equal(stableReference(a, b), null);
+    assert.equal(stableReference(null, a), null);
+    assert.equal(stableReference(a, null), null);
     console.log("ICE attribution checks passed");
     return;
   }
