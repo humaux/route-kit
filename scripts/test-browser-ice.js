@@ -4,7 +4,7 @@
 // A different address alone cannot identify the subscriber or a leak.
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
-const { isIPv4 } = require("node:net");
+const { isIPv4, BlockList } = require("node:net");
 const fs = require("node:fs");
 const { chromium } = require("playwright-core");
 const proxy = "http://127.0.0.1:17890";
@@ -17,10 +17,21 @@ function reference(proxied) {
   return parseReference(res.stdout);
 }
 
+// An IPv4 literal in an HTTPS response can still be a local or synthetic address.
+const nonPublic = new BlockList();
+for (const cidr of [
+  "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+  "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+  "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3"
+]) {
+  const [network, bits] = cidr.split("/");
+  nonPublic.addSubnet(network, Number(bits));
+}
+
 function parseReference(text) {
   const [ip, code, other] = text.trim().split(/\s+/);
   if (other !== undefined) return null;
-  return code === "200" && isIPv4(ip) ? ip : null;
+  return code === "200" && isIPv4(ip) && !nonPublic.check(ip) ? ip : null;
 }
 
 function summarize(candidates, direct, exit) {

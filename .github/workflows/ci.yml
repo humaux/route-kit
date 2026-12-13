@@ -110,7 +110,7 @@ jobs:
           test "$(openssl dgst -sha512 -binary "$RUNNER_TEMP/pw.tgz" | openssl base64 -A)" = "$expected"
           cd "$RUNNER_TEMP"
           tar -xzf pw.tgz -C node_modules/playwright-core --strip-components=1
-      - name: Check route attribution and browser restrictions offline
+      - name: Check offline fixtures and Chrome DNS using random example.com names
         run: |
           status=0
           node scripts/test-live-routes.js --self-test || status=1
@@ -432,7 +432,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   subscription-wiring:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [test, native]
     runs-on: ubuntu-latest
     environment: SUBSCRIPTION_URL

@@ -182,8 +182,12 @@ func webRTCAddr(s string) netip.Addr {
 func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[netip.Addr]struct{}, keepRaw bool) *WebRTCReport {
 	out := make([]port.StunCandidate, 0, len(raw))
 	status := "blocked_or_unknown"
+	comparable := make(map[int]bool)
+	for ip := range egressIPs {
+		comparable[ip.BitLen()] = true
+	}
 	for _, c := range raw {
-		if addr := webRTCAddr(c.IP); c.Error == "" && addr.IsValid() && len(egressIPs) > 0 {
+		if addr := webRTCAddr(c.IP); c.Error == "" && addr.IsValid() && comparable[addr.BitLen()] {
 			if _, ok := egressIPs[addr]; !ok {
 				status = "possible_leak"
 			} else if status == "blocked_or_unknown" {
