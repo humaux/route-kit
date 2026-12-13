@@ -134,7 +134,10 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			report.WebRTC.ProxyGuidance = "Browser WebRTC UDP can bypass an HTTP/SOCKS proxy. " +
 				"mDNS can hide local addresses while STUN still reveals a mapped address. " +
 				"Neither stun_only nor blocked_or_unknown proves browser safety. " +
-				"Restrict non-proxied UDP in the browser or verify tunnel coverage for WebRTC UDP. Test voice and video calls afterward."
+				"Restrict non-proxied UDP in the browser or verify tunnel coverage for WebRTC UDP. " +
+				"For a separate desktop Chrome profile, first ensure your system proxy or VPN covers Chrome, " +
+				"then run scripts/chrome-webrtc.cmd on Windows or sh scripts/chrome-webrtc.sh on macOS/Linux. " +
+				"Existing windows stay unchanged. Test voice and video calls afterward."
 		}
 	}
 	if ports.Location != nil {

@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { chromium, errors } = require("playwright-core");
+const { withChrome, checkDefaultUDP, checkRestrictedUDP } = require("./test-browser-ice");
 
 const sites = [
   "https://news.qq.com/", "https://www.toutiao.com/", "https://www.douyin.com/",
@@ -87,15 +88,32 @@ async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 1
     forcedStyleAndLayoutDuration: whole(metric.forcedStyleAndLayoutDuration) };
 }
 
+async function withSitePage(directBrowser, visit) {
+  const options = { acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" };
+  if (directBrowser) {
+    const page = await directBrowser.newPage(options);
+    try {
+      return await visit(page);
+    } finally {
+      await page.context().close();
+    }
+  }
+  // A probe in a different browser cannot establish protection for this visit.
+  return withChrome(true, "udp-launch", async context => {
+    await checkRestrictedUDP("client-pages", context);
+    return visit(await context.newPage());
+  }, options);
+}
+
 async function main() {
   const offline = process.argv[2] === "--self-test";
   const direct = process.argv[2] === "--public";
-  assert.equal(process.argv.length, offline || direct ? 3 : 2);
-  const browser = await chromium.launch({
+  const check = process.argv[2] === "--check-proxy";
+  assert.equal(process.argv.length, offline || direct || check ? 3 : 2);
+  const browser = offline || direct ? await chromium.launch({
     channel: "chrome", chromiumSandbox: true,
     args: direct ? ["--disable-background-networking", "--no-proxy-server"] : ["--disable-background-networking"],
-    proxy: offline || direct ? undefined : { server: "http://127.0.0.1:17890" }
-  });
+  }) : null;
   try {
     if (offline) {
       const page = await browser.newPage({ offline: true });
@@ -170,51 +188,58 @@ async function main() {
       console.log("Chrome offline content and challenge checks passed");
       return;
     }
+    if (!direct) await checkDefaultUDP();
     let pairs = 0;
+    if (check) return await withSitePage(browser, () => {});
     for (const url of sites) {
-      const host = new URL(url).hostname;
-      const page = await browser.newPage({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
-      let visit = "first", http = null, firstURL;
-      try {
-        await page.addInitScript(() => {
-          new PerformanceObserver(list => {
-            window.observedPaint = Math.round(list.getEntries().at(-1).startTime);
-          }).observe({ type: "largest-contentful-paint", buffered: true });
-        });
-        for (visit of ["first", "repeat"]) {
-          http = null;
-          if (visit === "repeat") await page.goto("about:blank", { timeout: 2000 });
-          const deadline = Date.now() + 15000;
-          const response = await page.goto(url, { waitUntil: "commit", timeout: 13000 });
-          http = response?.status() ?? null;
-          if (!response?.ok() || new URL(response.url()).origin !== new URL(url).origin) {
-            const status = [401,403,429,461,471].includes(http) ? "restricted" : "unverified";
-            console.log(JSON.stringify({ host, visit, http, status, reason: response?.ok() ? "cross-origin" : "http" }));
-            break;
+      await withSitePage(browser, async page => {
+        const host = new URL(url).hostname;
+        let visit = "first", http = null, firstURL;
+        try {
+          await page.addInitScript(() => {
+            new PerformanceObserver(list => {
+              window.observedPaint = Math.round(list.getEntries().at(-1).startTime);
+            }).observe({ type: "largest-contentful-paint", buffered: true });
+          });
+          for (visit of ["first", "repeat"]) {
+            http = null;
+            if (visit === "repeat") await page.goto("about:blank", { timeout: 2000 });
+            const deadline = Date.now() + 15000;
+            const response = await page.goto(url, { waitUntil: "commit", timeout: 13000 });
+            http = response?.status() ?? null;
+            if (!response?.ok() || new URL(response.url()).origin !== new URL(url).origin) {
+              const status = [401,403,429,461,471].includes(http) ? "restricted" : "unverified";
+              console.log(JSON.stringify({ host, visit, http, status, reason: response?.ok() ? "cross-origin" : "http" }));
+              break;
+            }
+            const start = await page.waitForFunction(() => performance.timeOrigin, undefined,
+              { timeout: Math.max(1, deadline - Date.now()) });
+            if (visit === "first") firstURL = response.url();
+            const metric = await readPage(page, response.url(), await start.jsonValue(), deadline, firstURL);
+            console.log(JSON.stringify({ host, visit, http, ...metric }));
+            if (metric.status !== "observed") break;
+            if (visit === "repeat") pairs++;
           }
-          const start = await page.waitForFunction(() => performance.timeOrigin, undefined,
-            { timeout: Math.max(1, deadline - Date.now()) });
-          if (visit === "first") firstURL = response.url();
-          const metric = await readPage(page, response.url(), await start.jsonValue(), deadline, firstURL);
-          console.log(JSON.stringify({ host, visit, http, ...metric }));
-          if (metric.status !== "observed") break;
-          if (visit === "repeat") pairs++;
+        } catch (error) {
+          console.log(JSON.stringify({ host, visit, http, status: http ? "unverified" : "navigation-failed",
+            reason: error instanceof errors.TimeoutError ? "timeout" : "navigation-error" }));
         }
-      } catch (error) {
-        console.log(JSON.stringify({ host, visit, http, status: http ? "unverified" : "navigation-failed",
-          reason: error instanceof errors.TimeoutError ? "timeout" : "navigation-error" }));
-      } finally {
-        await page.context().close();
-      }
+      });
     }
     if (!pairs) throw new Error();
     console.log("Observed first and repeat page loads:", pairs);
   } finally {
-    await browser.close();
+    await browser?.close();
   }
 }
 
 main().catch(error => {
+  if (process.argv[2] === "--check-proxy") {
+    const line = error.stack?.match(/test-(?:client-pages|browser-ice)\.js:\d+:\d+/)?.[0];
+    console.error("::error::Chrome proxy page WebRTC check failed at " + (line || "startup"));
+    process.exitCode = 1;
+    return;
+  }
   if (process.argv[2] === "--self-test") {
     const line = error.stack?.match(/test-client-pages\.js:\d+:\d+/)?.[0];
     console.error("::error::Chrome offline check failed at " + (line || "startup"));
