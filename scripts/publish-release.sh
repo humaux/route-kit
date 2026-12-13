@@ -75,7 +75,7 @@ package_assets() (
   node scripts/pack-flclash.js "${dir}/route-kit-mihomo.js" "${dir}/mihomo-" "${dir}/route-kit-flclash.js"
   node scripts/test-flclash.js "${dir}/route-kit-flclash.js" "${dir}/route-kit-mihomo.js" "${dir}/mihomo-" "${work}/flclash.yaml"
   "${MIHOMO_BIN:-./mihomo}" -t -d "${work}" -f "${work}/flclash.yaml" > /dev/null
-  node scripts/test-single-file-configs.js "${dir}/route-kit-shadowrocket.conf" "${dir}/route-kit-surge.sgmodule" "${dir}"
+  node scripts/test-single-file-configs.js "${dir}/route-kit-shadowrocket.conf" "${dir}/route-kit-surge.sgmodule" "${dir}" "${candidate}"
   cd "${dir}"
   sha256sum -- * > SHA256SUMS
   sha256sum -c SHA256SUMS > /dev/null

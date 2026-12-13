@@ -5,10 +5,14 @@ const path = require("path");
 const confPath = process.argv[2];
 const sgmodulePath = process.argv[3];
 const assetDir = process.argv[4];
+const tag = process.argv[5];
+const guard = "surge-webrtc-guard.list";
+const guardText = require("../data/sets/webrtc-guard.json")
+  .map(rule => "DEST-PORT," + rule.value).sort().join("\n") + "\n";
 
 const expectedOrder = [
   "surge-private.txt",
-  "surge-webrtc-guard.list",
+  guard,
   "surge-ai-block.txt",
   "surge-ai.txt",
   "surge-ai-ip.list",
@@ -45,22 +49,33 @@ function checkFile(filePath, wantFinalCount) {
   const finals = lines.filter((l) => l.startsWith("FINAL,"));
   assert.strictEqual(finals.length, wantFinalCount, filePath + " FINAL count mismatch");
 
-  const foundOrder = [];
+  const rules = lines.indexOf("[Rule]");
+  const first = (lines[rules + 1] || "").match(/^(?:DOMAIN|RULE)-SET,https:\/\/github\.com\/humaux\/route-kit\/releases\/download\/([^/,\s]+)\/surge-private\.txt,DIRECT$/);
+  assert.ok(rules >= 0 && first, filePath + " must start the rule section with the private set");
+  if (tag) assert.strictEqual(first[1], tag, filePath + " must use the candidate tag");
+  const base = "https://github.com/humaux/route-kit/releases/download/" + first[1] + "/";
+  assert.strictEqual(lines[rules + 2], "RULE-SET," + base + guard + ",REJECT",
+    filePath + " must reject the same release's WebRTC guard immediately after private");
+
+  let count = 0;
   for (const line of lines) {
     const m = line.match(/https:\/\/github\.com\/humaux\/route-kit\/releases\/download\/[^/]+\/([^,\s]+)/);
     if (m) {
       const asset = m[1];
-      foundOrder.push(asset);
+      assert.strictEqual(asset, expectedOrder[count++], filePath + " rule order mismatch");
       if (assetDir) {
         const directPath = path.join(assetDir, asset);
         const surgeSubPath = path.join(assetDir, "surge", asset.replace(/^surge-/, ""));
-        const stat = fs.lstatSync(directPath, { throwIfNoEntry: false })
-          ?? fs.lstatSync(surgeSubPath, { throwIfNoEntry: false });
+        const direct = fs.lstatSync(directPath, { throwIfNoEntry: false });
+        const stat = direct ?? fs.lstatSync(surgeSubPath, { throwIfNoEntry: false });
         assert.ok(stat && stat.isFile() && stat.size > 0, filePath + " requires a nonempty regular file for " + asset);
+        if (asset === guard) {
+          assert.strictEqual(fs.readFileSync(direct ? directPath : surgeSubPath, "utf8"), guardText, guard + " must match the source ports");
+        }
       }
     }
   }
-  assert.deepStrictEqual(foundOrder, expectedOrder, filePath + " rule order mismatch");
+  assert.strictEqual(count, expectedOrder.length, filePath + " rule order mismatch");
 }
 
 checkFile(confPath, 1);
