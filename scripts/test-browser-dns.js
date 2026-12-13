@@ -18,7 +18,8 @@ function resolverTargets(file) {
     HOST_RESOLVER_SYSTEM_TASK: system } = constants.logEventTypes;
   const begin = constants.logEventPhase.PHASE_BEGIN;
   assert.ok([start, lookup, job, transaction, system, begin].every(Number.isInteger));
-  const requested = new Set(), lookups = new Set(), jobs = new Map(), transactions = new Set(), tasks = new Set();
+  const requested = new Set(), lookups = new Set(), quality = new Set();
+  const jobs = new Map(), transactions = new Set(), tasks = new Set();
   for (const { type, phase, params, source } of events) {
     if (phase !== begin) continue;
     if (type === start && urls.includes(params.url)) requested.add(params.url);
@@ -26,8 +27,10 @@ function resolverTargets(file) {
       const value = params.host;
       const host = new URL(value.includes("://") ? value : "https://" + value).hostname.replace(/\.$/, "");
       if (!hosts.includes(host)) continue;
-      if (type === lookup) lookups.add(host);
-      else jobs.set(source.id, host);
+      if (type === lookup) {
+        lookups.add(host);
+        if (source.type === constants.logSourceType.NETWORK_QUALITY_ESTIMATOR) quality.add(host);
+      } else jobs.set(source.id, host);
     }
     if (type === transaction) {
       const name = params.hostname.replace(/\.$/, "");
@@ -37,7 +40,7 @@ function resolverTargets(file) {
     if (type === system && jobs.has(source.id)) tasks.add(jobs.get(source.id));
   }
   assert.equal(requested.size, urls.length);
-  const result = { lookups: lookups.size, jobs: new Set(jobs.values()).size,
+  const result = { lookups: lookups.size, nqe: quality.size, jobs: new Set(jobs.values()).size,
     transactions: transactions.size, system: tasks.size, resolved: new Set([...transactions, ...tasks]).size };
   console.log('DNS counts ' + JSON.stringify(result));
   return result;
