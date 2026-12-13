@@ -88,21 +88,11 @@ async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 1
     forcedStyleAndLayoutDuration: whole(metric.forcedStyleAndLayoutDuration) };
 }
 
-async function withSitePage(directBrowser, visit) {
+async function withSitePage(direct, visit) {
   const options = { acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" };
-  if (directBrowser) {
-    const context = await directBrowser.newContext(options);
-    const page = await context.newPage();
-    try {
-      await checkRestrictedUDP("public-pages", await page.context().newPage());
-      return await visit(page);
-    } finally {
-      await page.context().close();
-    }
-  }
   // A probe in a different browser cannot establish protection for this visit.
-  return withChrome(true, "udp-launch", async context => {
-    await checkRestrictedUDP("client-pages", await context.newPage());
+  return withChrome(!direct, "udp-launch", async context => {
+    await checkRestrictedUDP(direct ? "public-pages" : "client-pages", await context.newPage());
     return visit(await context.newPage());
   }, options);
 }
@@ -112,9 +102,9 @@ async function main() {
   const direct = process.argv[2] === "--public";
   const check = process.argv[2] === "--check-proxy";
   assert.equal(process.argv.length, offline || direct || check ? 3 : 2);
-  const browser = offline || direct || check ? await chromium.launch({
+  const browser = offline ? await chromium.launch({
     channel: "chrome", chromiumSandbox: true,
-    args: direct || check ? ["--disable-background-networking", "--no-proxy-server"] : ["--disable-background-networking"],
+    args: ["--disable-background-networking"],
   }) : null;
   try {
     if (offline) {
@@ -190,14 +180,14 @@ async function main() {
       console.log("Chrome offline content and challenge checks passed");
       return;
     }
-    if (!direct) await checkDefaultUDP();
+    await checkDefaultUDP(!direct);
     let pairs = 0;
     if (check) {
-      await withSitePage(null, page => checkRestrictedUDP("visit-page", page));
-      return await withSitePage(browser, page => checkRestrictedUDP("public-visit-page", page));
+      await withSitePage(false, page => checkRestrictedUDP("visit-page", page));
+      return await withSitePage(true, page => checkRestrictedUDP("public-visit-page", page));
     }
     for (const url of sites) {
-      await withSitePage(browser, async page => {
+      await withSitePage(direct, async page => {
         const host = new URL(url).hostname;
         let visit = "first", http = null, firstURL;
         try {

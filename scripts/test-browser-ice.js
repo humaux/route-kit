@@ -190,7 +190,7 @@ function checkLauncherPorts() {
   }
 }
 
-async function withChrome(proxied, profileMode, visit, options = {}) {
+async function withChrome(proxied, profileMode, visit, options = {}, port = new URL(proxy).port) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
@@ -200,8 +200,11 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
   try {
     if (profileMode === "udp-launch") {
       // Exercise the user-facing launcher's profile without opening an interactive window.
-      const result = prepareLauncher(root);
+      const result = prepareLauncher(root, ...(proxied ? ["--proxy-port", String(port)] : []));
       assert.equal(result.status, 0, "Chrome profile setup failed");
+      const flags = result.stdout.trim().split(/\r?\n/).slice(1);
+      assert.deepEqual(flags, proxied ? ["--proxy-server=http://127.0.0.1:" + port] : []);
+      args.push(...flags);
       const folders = fs.readdirSync(root).filter(name => /^route-kit-chrome-[a-zA-Z0-9-]+$/.test(name));
       assert.equal(folders.length, 1, "expected one new Chrome profile");
       profile = path.join(root, folders[0]);
@@ -214,7 +217,8 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
     }
     context = await chromium.launchPersistentContext(profile, {
       ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
-      proxy: proxied ? { server: proxy } : undefined, args
+      // The launcher must supply its own proxy setting. Playwright must not repair it.
+      proxy: proxied && profileMode !== "udp-launch" ? { server: proxy } : undefined, args
     });
     const version = context.browser()?.version();
     assert.ok(version, "missing Chrome version");
@@ -233,6 +237,9 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
 
 async function gather(proxied, profileMode, localPort) {
   return withChrome(proxied, profileMode, async context => {
+    if (!localPort && profileMode !== "default") {
+      await checkRestrictedUDP("before-" + profileMode, await context.newPage());
+    }
     const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
     const sample = await collectICE(await context.newPage(), localPort);
     return { ...sample, exit, exit6 };
@@ -274,7 +281,7 @@ async function collectICE(page, localPort) {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode, page) {
+async function localUDP(profileMode, page, proxied = true) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
@@ -286,7 +293,7 @@ async function localUDP(profileMode, page) {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
     const port = socket.address().port;
-    const { state } = page ? await collectICE(page, port) : await gather(true, profileMode, port);
+    const { state } = page ? await collectICE(page, port) : await gather(proxied, profileMode, port);
     console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state };
   } finally {
@@ -294,8 +301,8 @@ async function localUDP(profileMode, page) {
   }
 }
 
-async function checkDefaultUDP() {
-  const baseline = await localUDP("default");
+async function checkDefaultUDP(proxied = true) {
+  const baseline = await localUDP("default", null, proxied);
   assert.ok(baseline.requests > 0, "no STUN control packet");
 }
 
@@ -455,7 +462,8 @@ async function main() {
 
 module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP };
 
-if (require.main === module) main().catch(() => {
-  console.error("::error::ICE observation could not run");
+if (require.main === module) main().catch(error => {
+  const line = error.stack?.match(/test-browser-ice\.js:\d+:\d+/)?.[0] || "startup";
+  console.error("::error::ICE observation could not run at " + line);
   process.exitCode = 1;
 });

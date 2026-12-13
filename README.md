@@ -42,22 +42,26 @@ If the client shows rule matches, check a test request to UDP 3478 or 19302 for 
 
 ### Desktop Chrome in a separate profile / 桌面 Chrome 独立窗口
 
-Start your proxy client and make sure the system proxy or VPN covers Chrome. Save the matching launcher from this repository and review it before running. It opens a fresh desktop profile with [non-proxied WebRTC UDP disabled](https://developer.chrome.com/docs/extensions/reference/api/privacy#property-WebRTCIPHandlingPolicy). It does not set up a proxy or change your regular browser profile.
+Start your proxy client. Save the matching launcher from this repository and review it before running. It opens a fresh desktop profile with [non-proxied WebRTC UDP disabled](https://developer.chrome.com/docs/extensions/reference/api/privacy#property-WebRTCIPHandlingPolicy). With no arguments, make sure your system proxy or VPN covers Chrome. The launcher leaves your regular profile and system settings unchanged.
 
-先启用代理客户端，确认系统代理或 VPN 已覆盖 Chrome。从下表保存对应脚本，检查内容后在下载目录运行。脚本只在新建的独立配置中限制 WebRTC 直接发出 UDP，不改日常配置，手机不适用。
+先启用代理客户端。从下表保存对应脚本，检查内容后在下载目录运行。脚本只在新建的独立配置中限制 WebRTC 直接发出 UDP，不改日常配置和系统设置。无参数启动时，请确认系统代理或 VPN 已覆盖 Chrome。手机不适用。
 
 | Desktop / 桌面系统 | Launcher / 脚本 | Run / 运行 |
 |---|---|---|
 | Windows | [chrome-webrtc.cmd](scripts/chrome-webrtc.cmd) | `.\chrome-webrtc.cmd` |
 | macOS / Linux | [chrome-webrtc.sh](scripts/chrome-webrtc.sh) | `sh ./chrome-webrtc.sh` |
 
+**Local HTTP proxy.** If only the local proxy is running, use `.\chrome-webrtc.cmd --proxy-port 7890` on Windows or `sh ./chrome-webrtc.sh --proxy-port 7890` on macOS/Linux. Replace `7890` with the client's HTTP or mixed port (1–65535, no leading zeros). This sets [one HTTP proxy](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md#manual-proxy-settings) on loopback for this instance, with no direct fallback in the proxy list. A wrong port can break browsing. Check the client and restart the launcher with the correct port. WebRTC still needs its separate UDP restriction.
+
+**只开了本机代理时**，Windows 运行 `.\chrome-webrtc.cmd --proxy-port 7890`，macOS 或 Linux 运行 `sh ./chrome-webrtc.sh --proxy-port 7890`。把示例数字换成客户端实际的 HTTP 或混合端口（1–65535，无前导零），不要填 SOCKS 专用端口或订阅链接。这个窗口只指定本机回环 HTTP 代理，代理列表没有直连回退。端口填错可能打不开网页，请核对端口后重新运行。WebRTC 另由独立配置限制非代理 UDP。
+
 Check the HTTPS exit and ICE candidates in the new window before using it. Keep the network and node fixed. A direct public address warrants stopping to check coverage. No candidates alone are inconclusive. Browser versions or managed policies may affect the result. Test calls and games. To revert, close this instance and launch normally. The printed temporary folder can retain browsing data. Remove only that folder after Chrome exits.
 
 先在新窗口核对网页出口和 ICE 候选，复测时保持网络、节点不变。发现直连公网地址就先停用并检查接管范围。没有候选仍不足以判定安全。浏览器版本或管理策略可能影响结果，注意复测通话和游戏。回退时关闭这个实例，按原方式启动。终端显示的临时目录可能保留浏览数据，退出后只清理本次创建的目录。
 
-With `--proxy`, `doctor` links here. Its `scripts/` commands assume you are in the repository root. If you downloaded just the CLI, save the launcher above and run the command in the table from its download folder. For subscription page timings, CI first verifies that a default Chrome profile can send local STUN requests. Each site gets a fresh launcher profile. Before navigation, ICE gathering in that profile must finish with zero requests to the local receiver. The separate public ICE comparison still tests an unrestricted profile and may report a direct match.
+With `--proxy`, `doctor` links here. Its `scripts/` commands assume you are in the repository root. If you downloaded just the CLI, save the launcher above and run it from its download folder. CI checks the launcher's generated profile and proxy flag in headless Chrome against a local HTTP receiver and a STUN receiver. Both direct and proxied page tests require a working default STUN control, then complete ICE gathering with zero local requests in each fresh protected profile before navigation. Only CI runs these checks. The separate public ICE diagnostic retains an unrestricted control that can expose the runner's direct address.
 
-`doctor --proxy` 输出中的 `scripts/` 路径以仓库根目录为准。只下载了 CLI 时，保存上表中的脚本，在下载目录运行表中的命令。订阅实访先验证默认 Chrome 能向本地接收端发送 STUN 请求。八个站点各用独立的防护配置，访问前必须在同一配置内完成 ICE 采集，且本地接收端收到零次请求。单独的公网 ICE 诊断仍保留默认组，可能出现直连匹配。
+`doctor --proxy` 输出中的 `scripts/` 路径以仓库根目录为准。只下载了 CLI 时，保存上表中的脚本，在下载目录运行。CI 以无头 Chrome 加载启动器生成的配置和代理参数，同时检查本地 HTTP 与 STUN 接收端。直连与代理实访都先验证默认配置能发出 STUN 请求。每个站点使用独立的防护配置，访问前须在同一配置内完成 ICE 采集且本地收包为零。这些检查只在 CI 运行。单独的公网 ICE 诊断保留未限制的对照组，可能暴露测试机直连地址。
 
 `doctor` reads `mihomo.tun_enabled` and `mihomo.webrtc_guard_listed` from the selected controller. Missing evidence is `null`. A listed reject rule can be bypassed by the selected mode or an earlier rule. Neither field establishes OS VPN coverage or actual browser UDP delivery.
 
