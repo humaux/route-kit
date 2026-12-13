@@ -21,7 +21,14 @@ def shell(*args):
 
 
 def screen():
-    xml = shell("uiautomator dump /data/local/tmp/rk-browser.xml >/dev/null && cat /data/local/tmp/rk-browser.xml")
+    # A transition can leave the previous XML on disk even when dump exits zero.
+    for _ in range(4):
+        xml = shell('f=/data/local/tmp/rk-browser.xml; : > "$f"; '
+                    'uiautomator dump "$f" >/dev/null; cat "$f"')
+        if xml.strip():
+            break
+    else:
+        raise RuntimeError("no fresh Android UI hierarchy")
     nodes = list(ET.fromstring(xml).iter("node"))
     packages = {node.get("package") for node in nodes}
     if PACKAGE not in packages:
@@ -65,30 +72,34 @@ def setup():
     raise RuntimeError("unexpected first-run screen")
 
 
-def go(*labels, scroll=False):
-    for _ in range(7 if scroll else 4):
-        nodes = screen()
-        if select(nodes, "tvNotNow") is not None:
-            tap(select(nodes, "tvNotNow"))
-            continue
-        target = select(nodes, *labels)
-        if target is not None:
-            tap(target)
-            return
-        if scroll and nodes:
-            shell("input", "swipe", "500", "1500", "500", "500", "350")
-    raise RuntimeError("missing control " + labels[0])
-
-
 def policy(choice):
-    go("menu_button")
-    go("Settings", scroll=True)
-    go("Brave Shields & privacy", scroll=True)
-    go("WebRTC IP handling policy", scroll=True)
     key = "webrtc_policy_" + choice
-    go(key)
-    option = select(screen(), key)
-    assert option is not None and any(n.get("checked") == "true" for n in option.iter()), choice
+    stage = "browser"
+    # Navigate by the visible menu entry. The next screen repeats its label as a heading.
+    for _ in range(18):
+        nodes = screen()
+        if not nodes:
+            continue
+        option = select(nodes, key)
+        if option is not None:
+            stage = "radio"
+            if any(n.get("checked") == "true" for n in option.iter()):
+                break
+            tap(option)
+            continue
+        target = select(nodes, "tvNotNow")
+        if target is None:
+            entries = [n for n in nodes if n.get("resource-id").endswith(("/title", "/menu_item_text"))]
+            target = select(entries, "WebRTC IP handling policy", "Brave Shields & privacy", "Settings")
+        if target is None:
+            target = select(nodes, "menu_button")
+        if target is not None:
+            stage = target.get("resource-id").split("/")[-1]
+            tap(target)
+        else:
+            shell("input", "swipe", "500", "1500", "500", "500", "450")
+    else:
+        raise RuntimeError("could not confirm WebRTC policy " + choice + " after " + stage)
     # Return via Settings so the browser can persist the new policy before restart.
     for _ in range(4):
         shell("input", "keyevent", "BACK")
