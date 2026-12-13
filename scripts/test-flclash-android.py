@@ -90,7 +90,6 @@ def prepare_chrome():
     else:
         raise RuntimeError("Chrome not ready")
     print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
-    shell("am", "force-stop", CHROME)
 
 
 def decline_notification(nodes):
@@ -294,6 +293,13 @@ def tap_rejection(port):
     raise RuntimeError(f"missing exact reject row for {port}")
 
 
+def return_to_flclash():
+    # Keep Chrome running so the control isolates FlClash restarts and network changes.
+    if BROWSER != CHROME:
+        shell("am", "force-stop", BROWSER)
+    open_app()
+
+
 def probes(phase, bound, guards):
     if phase.endswith(("-wifi", "-cellular")):
         # Verify a distinct loopback page after each handoff before starting ICE.
@@ -312,8 +318,7 @@ def probes(phase, bound, guards):
         if not bound or port not in guards:
             continue
         # Inspect the newest request before another STUN probe pushes it down the list.
-        shell("am", "force-stop", BROWSER)
-        open_app()
+        return_to_flclash()
         tap(item("Tools"))
         tap(item("Requests"))
         tap_rejection(port)
@@ -323,8 +328,7 @@ def probes(phase, bound, guards):
         tap(item("Close"))
         leave_requests()
     if not bound:
-        shell("am", "force-stop", BROWSER)
-        open_app()
+        return_to_flclash()
 
 
 def trial(bound, *, restarted=False):
@@ -444,4 +448,9 @@ if __name__ == "__main__":
         raise SystemExit("expected webview or chrome")
     if BROWSER == CHROME:
         prepare_chrome()
+        browser_pid = shell("pidof", CHROME).strip()
+        assert browser_pid.isdecimal()
     run()
+    if BROWSER == CHROME:
+        assert shell("pidof", CHROME).strip() == browser_pid, "Chrome process changed during the control"
+        print("Chrome process retained across the FlClash restart and network changes")
