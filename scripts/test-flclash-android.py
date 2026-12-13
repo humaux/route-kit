@@ -278,18 +278,25 @@ def handoff(phase, bound):
 
 
 def requests_view():
-    # Chrome background connections can push a new request below the fold.
-    for page in range(12 if BROWSER == CHROME else 1):
-        for attempt in range(3):
-            try:
-                entries = screen(APP)
-                break
-            except RuntimeError as exc:
-                if str(exc) != "no fresh Android UI hierarchy" or attempt == 2:
-                    raise
+    if BROWSER != CHROME:
+        item("Back")
+        entries = screen(APP)
         assert entries, "missing FlClash request view"
         yield entries
-        if BROWSER == CHROME and 0 < page < 11:
+        return
+    # Chrome background connections can push a new request below the fold.
+    for page in range(12):
+        for _ in range(3):
+            snapshot = shell("am", "instrument", "-w", "-r", "test.routekit/.Fixture")
+            rows = re.search(r"^INSTRUMENTATION_RESULT: rows=(\[.*\])", snapshot, re.M)
+            assert rows and "INSTRUMENTATION_CODE: -1" in snapshot, "missing request snapshot"
+            entries = [{"text": name, "bounds": bounds} for name, bounds in json.loads(rows[1])]
+            if any(label(n) == "Back" for n in entries):
+                break
+        else:
+            raise RuntimeError("missing FlClash request view")
+        yield entries
+        if 0 < page < 11:
             shell("input", "swipe", "516", "1470", "516", "920", "550")
 
 
@@ -368,7 +375,6 @@ def trial(bound, *, restarted=False):
         # Search as far back as tap_rejection before reusing any guard ports.
         tap(item("Tools"))
         tap(item("Requests"))
-        item("Back")
         for entries in requests_view():
             for port in guards:
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"

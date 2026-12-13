@@ -48,13 +48,60 @@ focused() {
   '
 }
 
-# A foreground app with no permissions moves only the public test fixture.
-# Android's input text command is not a lossless JSON transport.
-install_clipboard_fixture() (
+# Build a single-purpose helper with no manifest permissions in the disposable AVD.
+install_fixture() (
   cd "$tmp"
   tools=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1)
   export PATH="$(dirname "$tools"):$PATH"
   jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+  if [[ $1 == requests ]]; then
+    cat >AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
+  <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
+  <application/>
+  <instrumentation android:name=".Fixture" android:targetPackage="test.routekit"/>
+</manifest>
+XML
+    cat >Fixture.java <<'JAVA'
+package test.routekit;
+import android.app.Instrumentation;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
+import org.json.JSONArray;
+
+public class Fixture extends Instrumentation {
+  private final JSONArray rows = new JSONArray();
+
+  public void onCreate(Bundle args) {
+    super.onCreate(args);
+    start();
+  }
+
+  public void onStart() {
+    // The request list may never reach the idle state required by uiautomator dump.
+    collect(getUiAutomation().getRootInActiveWindow());
+    Bundle result = new Bundle();
+    result.putString("rows", rows.toString());
+    finish(-1, result);
+  }
+
+  private void collect(AccessibilityNodeInfo node) {
+    if (node == null || !"com.follow.clash".equals(String.valueOf(node.getPackageName()))) return;
+    CharSequence desc = node.getContentDescription();
+    String name = String.valueOf(desc == null || desc.length() == 0 ? node.getText() : desc);
+    if (name.startsWith("Back\n")) name = "Back";
+    if (name.equals("Back") || (name.contains("REJECT") && name.contains("10.0.2.2:"))) {
+      Rect bounds = new Rect();
+      node.getBoundsInScreen(bounds);
+      rows.put(new JSONArray().put(name).put(bounds.toShortString()));
+    }
+    for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i));
+  }
+}
+JAVA
+  else
+  # Android's input text command is not a lossless JSON transport.
   cat >AndroidManifest.xml <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
   <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
@@ -86,6 +133,7 @@ public class Fixture extends Activity {
   }
 }
 JAVA
+  fi
   javac --release 8 -classpath "$jar" -d . Fixture.java
   d8 --lib "$jar" --min-api 32 --output . test/routekit/Fixture.class
   aapt package -f -M AndroidManifest.xml -I "$jar" -F fixture.apk
@@ -94,7 +142,11 @@ JAVA
   apksigner sign --ks ci.p12 --ks-pass pass:changeit fixture.apk
   adb install fixture.apk
 )
-if [[ ${1:-} != --flclash ]]; then install_clipboard_fixture; fi
+if [[ ${1:-} != --flclash ]]; then
+  install_fixture clipboard
+elif [[ ${2:-} == chrome ]]; then
+  install_fixture requests
+fi
 
 check_routing() {
   python3 - <<'PY'
