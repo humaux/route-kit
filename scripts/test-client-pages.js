@@ -148,6 +148,16 @@ async function main() {
       }));
       const initial = await page.goto("https://first.invalid/");
       assert.equal((await readPage(page, initial.url())).status, "observed");
+      await page.route("https://first.invalid/home", route => route.fulfill({
+        status: 302, headers: { location: "/feed" }
+      }));
+      const landing = await page.goto("https://first.invalid/home");
+      console.log("Checking different same-origin landing pages do not form a pair");
+      assert.equal((await readPage(page, landing.url(), undefined, undefined, initial.url())).reason, "destination-changed");
+      const again = await page.goto("https://first.invalid/home");
+      assert.equal((await readPage(page, again.url(), undefined, undefined, landing.url())).status, "observed");
+      console.log("Chrome excluded changed destinations and retained a stable same-origin redirect");
+      await page.goto(initial.url());
       const start = await page.evaluate(() => performance.timeOrigin);
       await page.reload();
       assert.equal((await readPage(page, initial.url(), start)).reason, "document-changed");
