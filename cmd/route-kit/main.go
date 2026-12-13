@@ -218,6 +218,15 @@ func doctorConfigFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) *string {
 	return &proxyURL
 }
 
+func doctorClients(proxyURL string) (*geoip.Client, *netprobe.Client, error) {
+	geo, err := geoip.New(proxyURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	probe, err := netprobe.New(proxyURL)
+	return geo, probe, err
+}
+
 func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
@@ -230,12 +239,7 @@ func runDoctor(args []string) {
 	asJSON := fs2.Bool("json", false, "output report as JSON")
 	mustParse(fs2, args)
 
-	geoClient, err := geoip.New(*proxyURL)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "doctor:", err)
-		os.Exit(2)
-	}
-	probe, err := netprobe.New(*proxyURL)
+	geoClient, probe, err := doctorClients(*proxyURL)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "doctor:", err)
 		os.Exit(2)

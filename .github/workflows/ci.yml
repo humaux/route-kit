@@ -547,7 +547,9 @@ jobs:
             sleep 0.5
           done
           curl -qfsS -H @controller.header http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
+          egress_start=$(wc -c < kernel.log)
           bash scripts/check-egress.sh
+          egress_end=$(wc -c < kernel.log)
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --proxy
-          node scripts/test-live-routes.js kernel.log
+          node scripts/test-live-routes.js kernel.log "$egress_start" "$egress_end"
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js
