@@ -135,8 +135,10 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 				"mDNS can hide local addresses while STUN still reveals a mapped address. " +
 				"Neither stun_only nor blocked_or_unknown proves browser safety. " +
 				"Restrict non-proxied UDP in the browser or verify tunnel coverage for WebRTC UDP. " +
-				"For a separate desktop Chrome profile, first ensure your system proxy or VPN covers Chrome, " +
-				"then run scripts/chrome-webrtc.cmd on Windows or sh scripts/chrome-webrtc.sh on macOS/Linux. " +
+				"For a separate desktop Chrome profile, ensure your system proxy or VPN covers Chrome. " +
+				"From the repository root, run scripts/chrome-webrtc.cmd on Windows or sh scripts/chrome-webrtc.sh on macOS/Linux. " +
+				"If you downloaded only the CLI, get the launcher and instructions at https://github.com/humaux/route-kit#chrome-webrtc " +
+				"and review the script before running it. " +
 				"Existing windows stay unchanged. Test voice and video calls afterward."
 		}
 	}

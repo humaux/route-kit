@@ -36,6 +36,8 @@ If the client shows rule matches, check a test request to UDP 3478 or 19302 for 
 
 **Desktop browser protection.** Check the browser as well as the client. In a Windows test with FlClash 0.9.5, Chrome 156 and only an HTTP proxy, both the online and bundled scripts exposed direct IPv4 and IPv6 through WebRTC even with mDNS masking. In Chrome, the [WebRTC Network Limiter](https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia) requires selecting the option to disable non-proxied UDP. In managed desktop Edge, check [WebRtcLocalhostIpHandling](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/webrtclocalhostiphandling). Record the previous setting, retest on the same network and node, then check calls. Restore that setting if needed. The test applied the Chrome preference in a disposable profile. No candidates appeared under that setting. This observation does not establish protection on other devices.
 
+<a name="chrome-webrtc"></a>
+
 ### Desktop Chrome in a separate profile / 桌面 Chrome 独立窗口
 
 Start your proxy client and make sure the system proxy or VPN covers Chrome. Save the matching launcher from this repository and review it before running. It opens a fresh desktop profile with [non-proxied WebRTC UDP disabled](https://developer.chrome.com/docs/extensions/reference/api/privacy#property-WebRTCIPHandlingPolicy). It does not set up a proxy or change your regular browser profile.
@@ -51,9 +53,9 @@ Check the HTTPS exit and ICE candidates in the new window before using it. Keep 
 
 先在新窗口核对网页出口和 ICE 候选，复测时保持网络、节点不变。发现直连公网地址就先停用并检查接管范围。没有候选仍不足以判定安全。浏览器版本或管理策略可能影响结果，注意复测通话和游戏。回退时关闭这个实例，按原方式启动。终端显示的临时目录可能保留浏览数据，退出后只清理本次创建的目录。
 
-With `--proxy`, `doctor` points to the launchers above. For subscription page timings, CI first verifies that a default Chrome profile can send local STUN requests. Each site gets a fresh launcher profile. Before navigation, ICE gathering in that profile must finish with zero requests to the local receiver. The separate public ICE comparison still tests an unrestricted profile and may report a direct match.
+With `--proxy`, `doctor` links here. Its `scripts/` commands assume you are in the repository root. If you downloaded just the CLI, save the launcher above and run the command in the table from its download folder. For subscription page timings, CI first verifies that a default Chrome profile can send local STUN requests. Each site gets a fresh launcher profile. Before navigation, ICE gathering in that profile must finish with zero requests to the local receiver. The separate public ICE comparison still tests an unrestricted profile and may report a direct match.
 
-`doctor --proxy` 会提示上方两个启动脚本。订阅实访先验证默认 Chrome 能向本地接收端发送 STUN 请求。八个站点各用独立的防护配置，访问前必须在同一配置内完成 ICE 采集，且本地接收端收到零次请求。单独的公网 ICE 诊断仍保留默认组，可能出现直连匹配。
+`doctor --proxy` 输出中的 `scripts/` 路径以仓库根目录为准。只下载了 CLI 时，保存上表中的脚本，在下载目录运行表中的命令。订阅实访先验证默认 Chrome 能向本地接收端发送 STUN 请求。八个站点各用独立的防护配置，访问前必须在同一配置内完成 ICE 采集，且本地接收端收到零次请求。单独的公网 ICE 诊断仍保留默认组，可能出现直连匹配。
 
 `doctor` reads `mihomo.tun_enabled` and `mihomo.webrtc_guard_listed` from the selected controller. Missing evidence is `null`. A listed reject rule can be bypassed by the selected mode or an earlier rule. Neither field establishes OS VPN coverage or actual browser UDP delivery.
 
@@ -340,7 +342,7 @@ Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go bui
 
 The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. The import also checks that old locked rules stay first and an old unlocked rule disappears. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Manual runs also visit eight public sites without a subscription. Compare timings within one runner and site. A desktop result cannot predict phone latency.
 
-The protected job reports `first-explicit-proxy-request` for the initial exit check, before the browser visits. Times are cumulative milliseconds to the local proxy connection, TLS handshake, first byte and completion. Retries, ambiguous route counts and missing timings are excluded. The client may already have run background checks.
+The protected job reports `first-explicit-proxy-request` for the initial exit check, before the browser visits. Times are cumulative milliseconds to the local proxy connection, TLS handshake, first byte and completion. Retries, ambiguous route counts and missing timings are excluded. `priorProxyRoute` reports whether earlier log lines show a proxy route (`observed`), show none (`unobserved`) or provide insufficient evidence (`unknown`). Background checks may warm a connection without leaving a route record.
 
 ## 简介（中文）
 
@@ -425,7 +427,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 ### 如何读泄漏检查
 
-- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。再在同一浏览器中让 3 个目标直连、3 个走代理，分别按域名核对解析作业和 CONNECT。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。另用独立随机域名对比直达隔离解析器和经 TUN 透明接管的 IPv4 UDP 53 查询，核对收件方、来源和返回值。仅在一次性网络命名空间的测试网卡允许来自本机模拟解析器的回包。仍未验证手机或订阅的真实上游、系统其他程序及加密 DNS。
+- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。再在同一浏览器中让 3 个目标直连、3 个走代理，分别按域名核对解析作业和 CONNECT。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。隔离测试还对照直达解析器和经 TUN 接管的 UDP 53 查询。IPv4 传输查询 A 记录，IPv6 传输查询 A 和 AAAA 记录。核对接收方、来源和回答，并检查原解析器是否另收到副本。模拟上游仍使用 IPv4 回环。仅在一次性网络命名空间的测试网卡允许来自本机模拟解析器的回包。仍未验证手机或订阅的真实上游、系统其他程序及加密 DNS。
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
 - **Android · FlClash + Chrome**　在 FlClash 0.9.5 的「配置」中长按当前普通订阅，进入「扩展 → 前往配置脚本 → 添加 → 通过URL导入」，提交在线脚本链接。返回「扩展」，在「扩展脚本」中选中刚导入的脚本，若出现「立即应用」就点它。重新进入确认已选中，选择规则模式，保持 VPN 开启。检查[应用访问控制](https://developer.android.com/develop/connectivity/vpn#per-app)，黑名单中不要勾选 Chrome，白名单则勾选 Chrome。应用内打开网页时也要覆盖宿主应用。保持“允许应用绕过 VPN”关闭。系统代理的排除域名、绕过私有路由和应用名单分别生效。即使禁止应用绕过，仍可能看到 [FlClash 的虚拟网卡地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L278)。单凭本地 `host` 无需修改 DNS、IPv6、MTU 或协议栈。
 - **FlClash 接管核对**　可在工具的请求记录里核对规则。Android 15 模拟器中，FlClash 绑定脚本后，Chrome 124 仍可见本地候选。使用本地测试目标，[正序](https://github.com/humaux/route-kit/actions/runs/49140619072/job/151164447352)和[反序](https://github.com/humaux/route-kit/actions/runs/49141351511/job/151166794934)均拒绝 UDP 3478、19302，放行 3479。真机公网路径仍待验证，无需据此调整绕过私有路由的开关。
@@ -434,7 +436,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 - **手机复测**　记下原设置，每次只改一项并重连。在同一网络和节点复测。若客户端有日志，核对发往 UDP 3478 或 19302 的测试请求是否被 `REJECT`。Mihomo 查 `rk-webrtc-guard`，Surge 和 Shadowrocket 按 URL 查 `surge-webrtc-guard.list`。界面未显示规则详情时，命中情况记为未知。如果公网映射（`srflx`）与同一地址族的直连地址相同、与代理出口不同，即使随后超时也要排查直连风险。只有本地候选、未采集到候选或缺少可区分的同族对照时，公网路径仍未知。分别核对 IPv4 和 IPv6，再切换 Wi-Fi 与蜂窝网络重复对照。检查语音、视频和游戏，有影响时恢复原设置。只分享分类和计数。
 - **客户端接管**　`doctor` 的 `mihomo_webrtc` 行显示这个内核的 TUN 开关和是否列出 `rk-webrtc-guard` 拒绝规则。JSON 对应 `mihomo.tun_enabled`、`mihomo.webrtc_guard_listed`，信息不足为 `null`。还要核对规则模式和前置规则。客户端可能在系统层另建 VPN，开关和规则都不能证明浏览器流量经过该内核。若保护规则未列出，先核对当前启用的覆盖脚本和规则列表。桌面 Chrome 可按上方独立窗口命令复测。
 - **冷启动**　在线脚本给 `rk-webrtc-guard` 预置原有 10 个端口，供支持该行为的内核在首次下载失败时使用。内置版已有完整集合。CI 用 Mihomo v1.19.34 在隔离网络里对照空缓存有无预置规则的情况。IPv4、IPv6 都要同时核对接收端和内核日志，预置时，清单中的 10 个 UDP 端口均应拒绝。移除预置后，这些端口在隔离配置中应放行。两组都用 3479 验证放行路径。这只覆盖进入 TUN 的测试流量，其他端口及未被接管的应用需另查。
-- **浏览器对照**　在同一 Chrome 版本上按默认、偏好设置和上方脚本生成的配置分别创建一次性配置。后两组都限制非代理 UDP，不改用户配置。CI 用脚本准备配置并由自动化启动 Chrome，未操作桌面交互窗口。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。Linux 和手动任务的 Windows、macOS 用 IPv4 回环接收端检查 STUN 请求，默认组必须有包，两种限制组均须完成采集且无包。公网测试中，限制组若出现直连匹配或映射候选，任务失败。主线在 TUN 关闭时，分别核对 IPv4 和 IPv6。采集前后的直连 HTTPS 出口须一致，代理出口须由采集 ICE 的同一浏览器配置访问并有内核代理记录，缺少同族对照时不归因。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。限制非代理 UDP 可能影响通话，调整后要验证语音、视频和游戏。
+- **浏览器对照**　在同一 Chrome 版本上按默认、偏好设置和上方脚本生成的配置分别创建一次性配置。后两组都限制非代理 UDP，不改用户配置。CI 用脚本准备配置并由自动化启动 Chrome，未操作桌面交互窗口。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。Linux 和手动任务的 Windows、macOS 用 IPv4 回环接收端检查 STUN 请求，默认组必须有包，两种限制组均须完成采集且无包。预检通过后，离线测试还会对传给访问回调的页面再做一次回环检查。公网测试中，限制组若出现直连匹配或映射候选，任务失败。主线在 TUN 关闭时，分别核对 IPv4 和 IPv6。采集前后的直连 HTTPS 出口须一致，代理出口须由采集 ICE 的同一浏览器配置访问并有内核代理记录，缺少同族对照时不归因。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。限制非代理 UDP 可能影响通话，调整后要验证语音、视频和游戏。
 - **Windows 实测**　使用 v2026.12.13.1、FlClash 0.9.5 随附内核和无头 Chrome 156，只给浏览器设置 HTTP 代理，关闭 TUN。在线版和内置版各测 5 次，默认组每次均有 mDNS 隐藏的本地候选和公网映射候选。最终双栈对照中两版的映射均匹配直连 IPv4 和 IPv6，均不同于同族代理出口。一次性配置限制非代理 UDP 后，10 次均未收集到候选。未实测扩展界面、Edge、Windows TUN 或手机。
 - **桌面防护与回退**　先记下当前选项。在桌面 Chrome 可使用 Google 的 [WebRTC Network Limiter](https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia)，安装后还需进入扩展选项，选择禁用非代理 UDP。受管理的桌面 Edge 可让管理员核对 [WebRtcLocalhostIpHandling](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/webrtclocalhostiphandling) 的 `disable_non_proxied_udp`。保持网络和节点不变，新开页面复测两个地址族，再检查语音、视频和游戏。若有兼容性问题，恢复原设置并重新检查暴露风险。使用 TUN 时应另核对浏览器是否纳入接管，以及两种地址族的 UDP 是否确实进入内核。
 - **手机与电脑**　[FlClash v0.9.5 在 Android 上设置 VPN 地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L295-L301)。网页显示数字还是随机的 `.local` 名称，取决于浏览器和站点权限。[Chromium 的 mDNS 构建条件](https://github.com/chromium/chromium/blob/4108dafc533a1211907d7c23661e2362e4a2580d/net/features.gni#L31-L33)在普通 Android 手机与桌面间有差别。[WebKit 可生成随机名称](https://github.com/WebKit/WebKit/blob/5597d1400b2698e48530561a28137ee1bce7a7b2/Source/WebKit/NetworkProcess/webrtc/NetworkMDNSRegister.cpp#L120-L125)。保留 mDNS 隐藏。分流脚本无法替浏览器隐藏本地候选。即使 `host` 已隐藏，仍要单独核对 STUN 返回的 `srflx`。手动 CI 在 Linux、Windows 和 macOS 的 Chrome 上分别测量，不代表手机实测。
@@ -448,7 +450,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 2. 在 `route-kit` 中试另一个已有的测速组，或直接选访问常用网站较快的节点。重新启动配置，确认客户端保留了选择，再比较第一次请求。
 3. 如果 AI 访问变慢，在 `route-kit-ai` 里单独试一个节点，逐个测试常用的 AI 服务。同一节点可能让一个服务变快、另一个变慢。要恢复跟随主组，在这里选 `route-kit`。要撤销全部调整，把两个组都改回原选择。
 
-主线 CI 将首次显式代理请求标为 `first-explicit-proxy-request`。它在浏览器访问前检查出口，按顺序记录连接本地代理、完成 TLS 握手、收到首字节和请求完成的累计毫秒数。发生重试、路由记录不唯一或缺少计时时排除该样本。客户端可能已在后台测速，无法据此判断节点从启动到可用的总耗时。
+主线 CI 将首次显式代理请求标为 `first-explicit-proxy-request`。它在浏览器访问前检查出口，按顺序记录连接本地代理、完成 TLS 握手、收到首字节和请求完成的累计毫秒数。发生重试、路由记录不唯一或缺少计时时排除该样本。`priorProxyRoute` 表示此前日志中观察到代理路由（`observed`）、未观察到（`unobserved`）或证据不足（`unknown`）。后台测速可能没有路由记录，未观察到代理路由也不能证明节点是冷启动。
 
 ### FlClash：国内外同时下载会变慢
 
