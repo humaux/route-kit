@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import socket
 import struct
@@ -70,39 +71,50 @@ def probe(family, source, target, port, reject, log):
         print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
 
 
-def probe_dns():
-    label = os.urandom(8).hex().encode()
-    domain = label.decode() + ".test"
-    name = bytes([len(label)]) + label + b"\x04test\x00"
-    question = name + struct.pack("!HH", 1, 1)  # A, IN
-    question_end = 12 + len(question)
+def probe_dns(src, dst):
+    resolver = (dst, 53)
+    local_name = os.urandom(8).hex().encode()
+    tun_name = os.urandom(8).hex().encode()
     with (
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream,
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as observer,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as local,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as routed,
     ):
         upstream.bind(DNS_UPSTREAM)
-        client.bind(("127.0.0.1", 0))
-        upstream.settimeout(1)
-        client.settimeout(1)
-        for path, server, expected in [
-            ("direct", DNS_UPSTREAM, "192.0.2.53"),
-            ("mihomo", DNS_CORE, "198.51.100.53"),
+        observer.bind(resolver)
+        local.bind(("127.0.0.1", 0))
+        routed.bind((src, 0))
+        for path, client, server, receiver, label, expected in [
+            ("direct", local, DNS_UPSTREAM, upstream, local_name, "192.0.2.53"),
+            ("mihomo", local, DNS_CORE, upstream, local_name, "198.51.100.53"),
+            ("udp53", routed, resolver, observer, tun_name, "192.0.2.53"),
+            ("tun53", routed, resolver, upstream, tun_name, "198.51.100.53"),
         ]:
+            if path == "tun53":
+                client.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, 19)
+            client.settimeout(1)
+            receiver.settimeout(1)
+            domain = label.decode() + ".test"
+            name = bytes([len(label)]) + label + b"\x04test\x00"
+            question = name + struct.pack("!HH", 1, 1)  # A, IN
+            question_end = 12 + len(question)
             txid = os.urandom(2)
             query = txid + struct.pack("!5H", 0x0100, 1, 0, 0, 0) + question
             client.sendto(query, server)
-            try:
-                received, peer = upstream.recvfrom(4096)
-            except TimeoutError as exc:
-                raise AssertionError(f"{path}: upstream did not receive {domain}") from exc
+            ready, _, _ = select.select([observer, upstream], [], [], 1)
+            assert ready == [receiver], (
+                path, domain, "expected", receiver.getsockname(), "received at", [s.getsockname() for s in ready]
+            )
+            received, peer = receiver.recvfrom(4096)
             assert received[12:question_end].lower() == question, (path, domain, peer)
             assert struct.unpack_from("!H", received, 4)[0] == 1 and not received[2] & 0x80
             direct = peer == client.getsockname()
-            assert direct == (path == "direct"), (path, domain, peer, client.getsockname())
+            assert direct == (path in ("direct", "udp53")), (path, domain, peer, client.getsockname())
             answer_ip = "192.0.2.53" if direct else "198.51.100.53"
             record = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + socket.inet_aton(answer_ip)
             response = received[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0)
-            upstream.sendto(response + received[12:question_end] + record, peer)
+            receiver.sendto(response + received[12:question_end] + record, peer)
 
             reply, responder = client.recvfrom(4096)
             assert responder == server and reply[:2] == txid, (path, domain, responder)
@@ -120,7 +132,9 @@ def probe_dns():
             assert (rtype, rclass, size) == (1, 1, 4), (path, rtype, rclass, size)
             answer = socket.inet_ntoa(rr[10:14])
             assert answer == expected, (path, domain, answer, expected)
-            print(f"DNS {path} {domain} client={client.getsockname()} upstream_peer={peer} "
+            if path == "tun53":
+                assert not select.select([observer], [], [], 0.1)[0], (path, domain, "also delivered directly")
+            print(f"DNS {path} {domain} client={client.getsockname()} receiver={receiver.getsockname()} peer={peer} "
                   f"responder={responder} A={answer}")
 
 
@@ -136,7 +150,10 @@ def run(root, profile, seeded):
     nameserver = "udp://%s:%d" % DNS_UPSTREAM
     config = {
         "mixed-port": 17890, "ipv6": True, "mode": "rule", "find-process-mode": "off",
-        "tun": {"enable": True, "stack": "gvisor", "device": "rk19", "auto-route": False},
+        "tun": {
+            "enable": True, "stack": "gvisor", "device": "rk19", "auto-route": False,
+            "dns-hijack": ["any:5353"],
+        },
         "dns": {
             "enable": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
             "nameserver": [nameserver], "default-nameserver": [nameserver],
@@ -167,7 +184,8 @@ def run(root, profile, seeded):
                 for port in ports:
                     probe(family, src, dst, port, seeded, log)
                 probe(family, src, dst, 3479, False, log)
-            probe_dns()
+                if family == socket.AF_INET:
+                    probe_dns(src, dst)
         except Exception:
             print(log.read_text()[-2000:])
             raise
