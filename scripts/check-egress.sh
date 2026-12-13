@@ -12,11 +12,12 @@ if code != "200":
 ip = ipaddress.ip_address(body.strip())
 sys.exit(not ip.is_global or ip.is_multicast or bool(getattr(ip, "scope_id", None)))
 ' 2>/dev/null; then
-  if [[ ${PIPESTATUS[0]} == 0 && ${PIPESTATUS[1]} == 3 ]]; then
-    echo "::error::proxy egress check failed (unexpected HTTP status)" >&2
-  else
-    echo "::error::proxy egress check failed (request failed or invalid address)" >&2
-  fi
+  case "${PIPESTATUS[0]}:${PIPESTATUS[1]}" in
+    22:*|0:3) reason='unexpected HTTP status' ;;
+    0:*) reason='invalid address' ;;
+    *) reason='curl transport failure' ;;
+  esac
+  echo "::error::proxy egress check failed ($reason)" >&2
   exit 1
 fi
 echo "egress reachable through proxy: yes"

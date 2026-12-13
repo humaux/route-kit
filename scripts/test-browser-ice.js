@@ -270,6 +270,21 @@ async function main() {
   const mode = process.argv[2];
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
+    if (process.platform === "win32") {
+      const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-missing-"));
+      try {
+        const result = spawnSync("cmd.exe", ["/d", "/c", "scripts\\chrome-webrtc.cmd"], {
+          encoding: "utf8", timeout: 15000,
+          env: { SystemRoot: process.env.SystemRoot, TEMP: root, ProgramFiles: root,
+            "ProgramFiles(x86)": root, LOCALAPPDATA: root }
+        });
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /Chrome not found/);
+        assert.deepEqual(fs.readdirSync(root), []);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
     const a = "192.0.2.1", b = "203.0.113.7";
     const a6 = "2001:db8::1", b6 = "2001:db8::2";
     // Only these fixtures stand in for public candidates. HTTPS must reject documentation ranges.

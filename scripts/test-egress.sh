@@ -4,7 +4,8 @@ set -euo pipefail
 # Exercise the same check as the protected main job, without a subscription.
 curl() {
   case "${SCENARIO}" in
-    timeout) return 28 ;;
+    timeout) printf 'private diagnostic\n' >&2; printf '\n000'; return 28 ;;
+    http_error) printf '\n503'; return 22 ;;
     empty) printf '\n200' ;;
     invalid) printf '<html>no connection</html>\n200' ;;
     nonpublic) printf '192.0.2.5\n200' ;;
@@ -12,17 +13,19 @@ curl() {
   esac
 }
 export -f curl
-for scenario in timeout empty invalid nonpublic redirect; do
+for scenario in timeout http_error empty invalid nonpublic redirect; do
   status=0
   output=$(SCENARIO="$scenario" bash scripts/check-egress.sh 2>&1) || status=$?
-  expected='::error::proxy egress check failed (request failed or invalid address)'
-  if [[ $scenario == redirect ]]; then
-    expected='::error::proxy egress check failed (unexpected HTTP status)'
-  fi
+  case "$scenario" in
+    timeout) reason='curl transport failure' ;;
+    http_error|redirect) reason='unexpected HTTP status' ;;
+    *) reason='invalid address' ;;
+  esac
+  expected="::error::proxy egress check failed ($reason)"
   if [[ $status != 1 || $output != "$expected" ]]; then
     echo "::error::unexpected egress result for $scenario"
     exit 1
   fi
 done
 # The positive check uses the actual HTTPS service in the protected main job.
-echo "Verified simulated timeout, empty body, malformed, non-public and redirected egress"
+echo "Verified simulated timeout, HTTP error, empty body, malformed, non-public and redirected egress"

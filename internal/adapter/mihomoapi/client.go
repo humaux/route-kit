@@ -68,15 +68,18 @@ func (c *Client) Inspect(ctx context.Context) (port.MihomoStatus, error) {
 	}
 	if err := c.getJSON(ctx, "/rules", &rules); err == nil {
 		status.RuleCount = len(rules.Rules)
-		// A missing list is unknown. A listed rule does not prove a packet reached it.
-		if rules.Rules != nil {
-			status.WebRTCGuardListed = new(bool)
-		}
+		guardListed := false
+		guardIncomplete := rules.Rules == nil
 		aiBlockIdx := -1
 		aiIdx := -1
 		for i, r := range rules.Rules {
-			if r.Type == "RuleSet" && r.Payload == "rk-webrtc-guard" && r.Proxy == "REJECT" {
-				*status.WebRTCGuardListed = true
+			if r.Type == "RuleSet" && r.Payload == "rk-webrtc-guard" {
+				switch r.Proxy {
+				case "REJECT":
+					guardListed = true
+				case "":
+					guardIncomplete = true
+				}
 			}
 			if r.Payload == "rk-ai-block" && aiBlockIdx == -1 {
 				aiBlockIdx = i
@@ -84,6 +87,10 @@ func (c *Client) Inspect(ctx context.Context) (port.MihomoStatus, error) {
 			if r.Payload == "rk-ai" && aiIdx == -1 {
 				aiIdx = i
 			}
+		}
+		// A listed rule does not prove a packet reached it.
+		if guardListed || !guardIncomplete {
+			status.WebRTCGuardListed = &guardListed
 		}
 		status.AIBlockPresent = aiBlockIdx >= 0
 		status.AIBlockBeforeAI = aiBlockIdx >= 0 && aiIdx >= 0 && aiBlockIdx < aiIdx
