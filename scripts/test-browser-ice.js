@@ -27,7 +27,7 @@ function summarize(candidates, direct, exit) {
     counts[type]++;
     if (!address) continue;
     if (/\.local\.?$/i.test(address)) counts.mdns++;
-    else if (isIPv4(address) && /^198\.1[89]\./.test(address)) counts.benchmark++;
+    else if (isIPv4(address) && /^198\.1[89]\./.test(address)) counts.directMatches++; // RED: incorrectly treat benchmark candidates as a direct address.
     else if (address === exit) counts.exitMatches++;
     else if (address === direct) counts.directMatches++;
   }
@@ -80,6 +80,7 @@ async function main() {
   if (mode === "--self-test") {
     const a = "192.0.2.1", b = "203.0.113.7";
     const check = (type, address, exit = b) => summarize([{ type, address }], a, exit);
+    console.log("Checking benchmark host candidates separately from the public exit");
     assert.equal(check("host", "198.18.0.1").benchmark, 1);
     assert.equal(check("host", "198.18.0.1").evidence, "inconclusive");
     assert.equal(check("host", "random.local").mdns, 1);
