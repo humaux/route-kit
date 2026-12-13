@@ -99,7 +99,29 @@ def attach():
     tap(item("Dashboard"))
 
 
-def trial(bound):
+def leave_requests():
+    # The live request list can keep UIAutomator from reporting an idle hierarchy.
+    assert any("mCurrentFocus=" in line and APP + "/" in line
+               for line in shell("dumpsys", "window").splitlines()), "not in FlClash"
+    shell("input", "keyevent", "BACK")
+    tap(item("Dashboard"))
+    item("Stop")
+
+
+def rejected(node, port):
+    return "REJECT" in label(node) and re.search(rf"\b10\.0\.2\.2:{port}\b", label(node))
+
+
+def trial(bound, *, restarted=False):
+    phase = "restart" if restarted else f"bound={bound}"
+    if restarted:
+        old = shell("pidof", APP).strip()
+        shell("am", "force-stop", APP)
+        open_app()
+        tap(item("Dashboard"))
+        new = shell("pidof", APP).strip()
+        assert old.isdecimal() and new.isdecimal() and old != new, "expected a fresh FlClash process"
+        print("FlClash cold restart without reattaching the script", flush=True)
     tap(item("Rule"))
     tap(item("Start"))
     if not bound:
@@ -112,8 +134,19 @@ def trial(bound):
                (line[0].isdigit() and ipaddress.ip_address("10.0.2.2") in
                 ipaddress.ip_network(line.split()[0], strict=False))) for line in routes), "fixture outside TUN"
     guards = (3478, 19302)
+    if restarted:
+        # Check the same unscrolled request view used below before sending any new probes.
+        tap(item("Tools"))
+        tap(item("Requests"))
+        item("Back")
+        entries = screen(APP)
+        assert entries, "missing FlClash request view"
+        for port in guards:
+            assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
+        print("FlClash restart request view has no prior guard rejections", flush=True)
+        leave_requests()
     for port in (3479, *guards):
-        measure(f"flclash-bound={bound}-{port}", False, package=WEBVIEW,
+        measure(f"flclash-{phase}-{port}", False, package=WEBVIEW,
                 target=port, rejected=bound and port in guards)
         if not bound or port not in guards:
             continue
@@ -122,15 +155,12 @@ def trial(bound):
         open_app()
         tap(item("Tools"))
         tap(item("Requests"))
-        endpoint = f"10.0.2.2:{port}"
-        tap(find(lambda n: endpoint in label(n) and "REJECT" in label(n), f"rejected {port}"))
-        find(lambda n: "UDP " + endpoint in label(n), f"UDP destination {port}")
+        tap(find(lambda n: rejected(n, port), f"rejected {port}"))
+        find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
         find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
         print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
         tap(item("Close"))
-        tap(item("Back"))
-        tap(item("Dashboard"))
-        item("Stop")
+        leave_requests()
     if not bound:
         shell("am", "force-stop", WEBVIEW)
         open_app()
@@ -181,6 +211,7 @@ def run():
             trial(True)
             assert served == assets.keys(), "expected profile, script and all nine provider requests"
             print("FlClash requested the URL override and all nine mirrored providers")
+            trial(True, restarted=True)
         finally:
             web.shutdown()
             adb("reverse", "--remove", "tcp:18084")
