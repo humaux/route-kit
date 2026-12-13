@@ -185,6 +185,8 @@ def run(root, profile, seeded):
                     probe(family, src, dst, port, seeded, log)
                 probe(family, src, dst, 3479, False, log)
                 if family == socket.AF_INET:
+                    # The test resolver lives on lo. Accept its reply only on this disposable TUN.
+                    Path("/proc/sys/net/ipv4/conf/rk19/accept_local").write_text("1")
                     probe_dns(src, dst)
         except Exception:
             print(log.read_text()[-2000:])

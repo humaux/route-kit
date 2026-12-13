@@ -417,7 +417,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 ### 如何读泄漏检查
 
-- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。它未测试透明 DNS 劫持、订阅使用的真实上游、系统其他程序或加密 DNS 的去向。
+- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。另用独立随机域名对比直达隔离解析器和经 TUN 透明接管的 IPv4 UDP 53 查询，核对收件方、来源和返回值。仅在一次性网络命名空间的测试网卡允许来自本机模拟解析器的回包。仍未验证手机或订阅的真实上游、系统其他程序及加密 DNS。
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
 - **Android · FlClash + Chrome**　通过链接导入在线脚本并绑定当前普通配置，选择规则模式，保持 VPN 开启。检查[应用访问控制](https://developer.android.com/develop/connectivity/vpn#per-app)，黑名单中不要勾选 Chrome，白名单则勾选 Chrome。应用内打开网页时也要覆盖宿主应用。保持“允许应用绕过 VPN”关闭。系统代理的排除域名、绕过私有路由和应用名单分别生效。即使禁止应用绕过，仍可能看到 [FlClash 的虚拟网卡地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L278)。单凭本地 `host` 无需修改 DNS、IPv6、MTU 或协议栈。
 - **Android 可选浏览器防护**　Brave 1.101.63 的设置路径为 Settings → Brave Shields & privacy → WebRTC IP handling policy → Disable non-proxied UDP。逐级返回浏览器，再重启复查。需要撤销时恢复原选项。手动 CI 在 Android 12L 模拟器上使用本地 STUN 接收端，默认和恢复后应有请求，限制后和重启后都须采集结束且零请求。该结果只适用于这项浏览器对照，未覆盖 Chrome、手机 VPN 或公网出口。
