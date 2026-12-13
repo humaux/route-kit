@@ -74,6 +74,12 @@ function firstProxyTiming(log, timing) {
   return times.map(t => Math.round(t * 1000));
 }
 
+function firstProxyReport(log, start, end, timing) {
+  const windowLog = log.subarray(start, end).toString().replace(/\x1b\[[0-9;]*m/g, "");
+  const ms = firstProxyTiming(windowLog, timing);
+  return { probe: "first-explicit-proxy-request", status: ms ? "ok" : "excluded", ms };
+}
+
 function egressMatched(log, start, end) {
   const check = bytes => observation(bytes.toString().replace(/\x1b\[[0-9;]*m/g, ""),
     "api.ipify.org", "proxy", "route-kit") === "matched";
@@ -96,6 +102,23 @@ if (process.argv[2] === "--self-test") {
   assert.equal(egress("", hit + hit.replace("example", "DIRECT"), hit), false);
   assert.equal(egress("", hit, hit.replace("example", "DIRECT")), false);
   const timing = "1 0 0.001 0.020 0.030 0.040";
+  const report = (before, value = timing) => firstProxyReport(Buffer.from(before + hit + hit),
+    Buffer.byteLength(before), Buffer.byteLength(before + hit), value);
+  const routed = line + "\n";
+  const direct = routed.replace("route-kit[example]", "DIRECT");
+  assert.deepEqual(report(other), {
+    probe: "first-explicit-proxy-request", status: "ok", ms: [1, 20, 30, 40], priorProxyRoute: "unobserved"
+  });
+  assert.deepEqual(report(routed, "invalid"), {
+    probe: "first-explicit-proxy-request", status: "excluded", ms: null, priorProxyRoute: "observed"
+  });
+  assert.equal(report(direct + direct.replace("DIRECT", "REJECT")).priorProxyRoute, "unobserved");
+  const ai = line.replace("[TCP]", "[UDP]").replace("route-kit[example]", "\x1b[32mroute-kit-ai[示例]\x1b[0m");
+  assert.equal(report(direct + 'msg="' + ai + '"\r\n').priorProxyRoute, "observed");
+  for (const before of ["", line, line + " truncated\n", routed.replace("example", "DIRECT"),
+    routed.replace("example", "REJECT"), routed.replace("example", ""), routed.replace("route-kit", "other")]) {
+    assert.equal(report(before).priorProxyRoute, "unknown");
+  }
   assert.deepEqual(firstProxyTiming(hit, timing), [1, 20, 30, 40]);
   assert.equal(firstProxyTiming(hit + hit, timing), null);
   assert.equal(firstProxyTiming(other, timing), null);
@@ -145,10 +168,8 @@ if (process.argv[2] === "--self-test") {
     console.error("::error::egress endpoint did not use the expected proxy policy");
     process.exit(1);
   }
-  const windowLog = log.subarray(start, end).toString().replace(/\x1b\[[0-9;]*m/g, "");
-  const ms = firstProxyTiming(windowLog, process.argv[5]);
   console.log("egress reachable through proxy: yes");
-  console.log(JSON.stringify({ probe: "first-explicit-proxy-request", status: ms ? "ok" : "excluded", ms }));
+  console.log(JSON.stringify(firstProxyReport(log, start, end, process.argv[5])));
   console.log("First, repeat and separate fresh requests. Cumulative ms for local proxy connect, TLS, first byte and total. Compare only status=ok groups.");
   const seen = new Set();
   for (const target of checks) {
