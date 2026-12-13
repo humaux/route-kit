@@ -74,10 +74,29 @@ function firstProxyTiming(log, timing) {
   return times.map(t => Math.round(t * 1000));
 }
 
+function priorProxyRoute(log, start) {
+  // A quiet log cannot establish a cold start. Only classify complete pre-curl lines.
+  const before = log.toString("utf8", 0, start).replace(/\x1b\[[0-9;]*m/g, "");
+  if (!before.trim() || !before.endsWith("\n")) return "unknown";
+  let result = "unobserved";
+  for (const line of before.split("\n")) {
+    if (!/-->|\[(?:TCP|UDP)\]|using route-kit/.test(line)) continue;
+    const parts = line.trimEnd().replace(/"$/, "").split(" --> ");
+    const policy = parts.length === 2
+      ? parts[1].match(/^\S+:\d+ (?:match \S+ |no match )?using (.+)$/)?.[1] : null;
+    if (policy === "DIRECT" || policy === "REJECT") continue;
+    const member = policy?.match(/^route-kit(?:-ai)?\[([^[\]"]+)\]$/)?.[1].trim();
+    if (member && !["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"].includes(member)) return "observed";
+    result = "unknown";
+  }
+  return result;
+}
+
 function firstProxyReport(log, start, end, timing) {
   const windowLog = log.subarray(start, end).toString().replace(/\x1b\[[0-9;]*m/g, "");
   const ms = firstProxyTiming(windowLog, timing);
-  return { probe: "first-explicit-proxy-request", status: ms ? "ok" : "excluded", ms };
+  return { probe: "first-explicit-proxy-request", status: ms ? "ok" : "excluded", ms,
+    priorProxyRoute: priorProxyRoute(log, start) };
 }
 
 function egressMatched(log, start, end) {
@@ -115,7 +134,7 @@ if (process.argv[2] === "--self-test") {
   assert.equal(report(direct + direct.replace("DIRECT", "REJECT")).priorProxyRoute, "unobserved");
   const ai = line.replace("[TCP]", "[UDP]").replace("route-kit[example]", "\x1b[32mroute-kit-ai[示例]\x1b[0m");
   assert.equal(report(direct + 'msg="' + ai + '"\r\n').priorProxyRoute, "observed");
-  for (const before of ["", line, line + " truncated\n", routed.replace("example", "DIRECT"),
+  for (const before of ["", line, line + " truncated\n", "[TCP] test -->\n", routed.replace("example", "DIRECT"),
     routed.replace("example", "REJECT"), routed.replace("example", ""), routed.replace("route-kit", "other")]) {
     assert.equal(report(before).priorProxyRoute, "unknown");
   }
