@@ -94,6 +94,10 @@ for (const [file, channel] of [["README.md", "latest/download"], [".github/relea
 
 const readmeLines = read("README.md").split("\n");
 const ciLines = read(".github/workflows/ci.yml").split("\n");
+const subscriptionJob = ciLines.indexOf("  subscription-wiring:");
+if (subscriptionJob < 0 || ciLines[subscriptionJob + 1] !== "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')") {
+  report(".github/workflows/ci.yml", subscriptionJob + 2, "ADR-0001 requires main push or schedule for subscription-wiring");
+}
 for (const command of ["build", "verify", "doctor"]) {
   const ciCommand = command === "doctor" ? "verify" : command;
   const prefix = "run: go run ./cmd/route-kit " + ciCommand + " ";

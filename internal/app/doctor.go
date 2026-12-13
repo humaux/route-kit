@@ -51,7 +51,7 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 	report := DoctorReport{
 		SystemTimezone: cfg.SystemZone,
 	}
-	egressIPs := make(map[string]struct{})
+	egressIPs := make(map[netip.Addr]struct{})
 	if ports.GeoIP != nil {
 		obs, err := ports.GeoIP.Lookup(ctx)
 		if err != nil {
@@ -61,8 +61,8 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			redacted := make([]port.EgressObservation, 0, len(obs))
 			for _, o := range obs {
 				zones = append(zones, o.Timezone)
-				if o.IP != "" {
-					egressIPs[o.IP] = struct{}{}
+				if addr := webRTCAddr(o.IP); addr.IsValid() {
+					egressIPs[addr] = struct{}{}
 				}
 				if !cfg.Raw {
 					o.IP = ""
@@ -94,14 +94,28 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			dnsHost = "api.anthropic.com"
 		}
 		dnsRes := ports.NetProbe.CheckDNS(ctx, dnsHost)
-		if !cfg.Raw && !dnsRes.FakeIP {
-			dnsRes.Addresses = nil
+		if !cfg.Raw {
+			var fake []string
+			if dnsRes.FakeIP {
+				for _, s := range dnsRes.Addresses {
+					if addr, err := netip.ParseAddr(s); err == nil && fakeIPRange.Contains(addr) {
+						fake = append(fake, s)
+					}
+				}
+			}
+			dnsRes.Addresses = fake
+			if dnsRes.Error != "" {
+				dnsRes.Error = "dns lookup failed"
+			}
 		}
 		report.DNS = &dnsRes
 
 		v6Res := ports.NetProbe.CheckIPv6(ctx)
 		if !cfg.Raw {
 			v6Res.IP = ""
+			if v6Res.Error != "" {
+				v6Res.Error = "ipv6 probe failed"
+			}
 		}
 		report.IPv6 = &v6Res
 	}
@@ -130,32 +144,63 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 	return report, nil
 }
 
-func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[string]struct{}, keepRaw bool) *WebRTCReport {
+var fakeIPRange = netip.MustParsePrefix("198.18.0.0/15")
+
+// IsGlobalUnicast includes special-use ranges. Documentation prefixes remain usable as test stand-ins.
+var webRTCExcluded = [...]netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	fakeIPRange,
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/63"),
+	netip.MustParsePrefix("2001:2::/48"),
+	netip.MustParsePrefix("5f00::/16"),
+	netip.MustParsePrefix("fec0::/10"),
+}
+
+func webRTCAddr(s string) netip.Addr {
+	addr, err := netip.ParseAddr(s)
+	if err != nil || addr.Zone() != "" {
+		return netip.Addr{}
+	}
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		return netip.Addr{}
+	}
+	for _, p := range webRTCExcluded {
+		if p.Contains(addr) {
+			return netip.Addr{}
+		}
+	}
+	return addr
+}
+
+func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[netip.Addr]struct{}, keepRaw bool) *WebRTCReport {
 	out := make([]port.StunCandidate, 0, len(raw))
-	mappedCount := 0
-	possibleLeak := false
+	status := "blocked_or_unknown"
+	comparable := make(map[int]bool)
+	for ip := range egressIPs {
+		comparable[ip.BitLen()] = true
+	}
 	for _, c := range raw {
-		if c.IP != "" {
-			if addr, err := netip.ParseAddr(c.IP); err == nil {
-				mappedCount++
-				isPublic := addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast()
-				if isPublic && len(egressIPs) > 0 {
-					if _, ok := egressIPs[c.IP]; !ok {
-						possibleLeak = true
-					}
-				}
+		if addr := webRTCAddr(c.IP); c.Error == "" && addr.IsValid() && comparable[addr.BitLen()] {
+			if _, ok := egressIPs[addr]; !ok {
+				status = "possible_leak"
+			} else if status == "blocked_or_unknown" {
+				status = "aligned"
 			}
 		}
 		if !keepRaw {
 			c.IP = ""
+			if c.Error != "" {
+				c.Error = "stun probe failed"
+			}
 		}
 		out = append(out, c)
-	}
-	status := "blocked_or_unknown"
-	if possibleLeak {
-		status = "possible_leak"
-	} else if mappedCount > 0 && len(egressIPs) > 0 {
-		status = "aligned"
 	}
 	return &WebRTCReport{
 		Status:     status,

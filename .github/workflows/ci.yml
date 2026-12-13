@@ -108,12 +108,15 @@ jobs:
           curl -fsSL --retry 2 --max-time 60 https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.0.tgz -o "$RUNNER_TEMP/pw.tgz"
           expected='vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA=='
           test "$(openssl dgst -sha512 -binary "$RUNNER_TEMP/pw.tgz" | openssl base64 -A)" = "$expected"
-          tar -xzf "$RUNNER_TEMP/pw.tgz" -C "$dest" --strip-components=1
-      - name: Check route attribution and browser restrictions offline
+          cd "$RUNNER_TEMP"
+          tar -xzf pw.tgz -C node_modules/playwright-core --strip-components=1
+      - name: Check offline fixtures and Chrome DNS using random example.com names
         run: |
           status=0
           node scripts/test-live-routes.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-dns.js || status=1
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --self-test || status=1
           exit "$status"
       - name: Compare public pages without a subscription
         if: github.event_name == 'workflow_dispatch'
@@ -126,6 +129,7 @@ jobs:
               -o /dev/null -w '%{http_code}' "https://news.qq.com${path}") || status=$?
             echo "Public news.qq.com${path} HTTP=${code} curl=${status}"
           done
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --public
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --public
       - name: Test next-release-tag.sh
         run: |
@@ -162,6 +166,29 @@ jobs:
           fi
           rm -rf internal/domain/zzcanary canary.log
           echo "depguard gate is active"
+
+  desktop-ice:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *browser-tools
+      - name: Compare disposable Chrome profiles without a subscription
+        env:
+          NODE_PATH: ${{ runner.temp }}/node_modules
+        run: |
+          node scripts/test-browser-ice.js --self-test
+          node scripts/test-browser-ice.js --public
 
   vuln:
     runs-on: ubuntu-latest
@@ -405,7 +432,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   subscription-wiring:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: [test, native]
     runs-on: ubuntu-latest
     environment: SUBSCRIPTION_URL
@@ -510,5 +537,6 @@ jobs:
           done
           curl -qfsS -H @controller.header http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
           bash scripts/check-egress.sh
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --proxy
           node scripts/test-live-routes.js kernel.log
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js
