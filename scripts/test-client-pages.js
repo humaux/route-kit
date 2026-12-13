@@ -91,7 +91,8 @@ async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 1
 async function withSitePage(directBrowser, visit) {
   const options = { acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" };
   if (directBrowser) {
-    const page = await directBrowser.newPage(options);
+    const context = await directBrowser.newContext(options);
+    const page = await context.newPage();
     try {
       await checkRestrictedUDP("public-pages", await page.context().newPage());
       return await visit(page);
