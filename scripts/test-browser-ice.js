@@ -174,8 +174,12 @@ function prepareLauncher(root, ...extra) {
 function checkLauncherPorts() {
   const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-ports-"));
   try {
-    for (const args of [[], ["0"], ["01"], ["65536"], ["-1"], ["127.0.0.1:80"], ["80", "extra"]]) {
-      const result = prepareLauncher(root, "--proxy-port", ...args);
+    for (const args of [
+      ["--proxy-port"], ["--proxy-port", "0"], ["--proxy-port", "01"], ["--proxy-port", "65536"],
+      ["--proxy-port", "-1"], ["--proxy-port", "127.0.0.1:80"], ["--proxy-port", "80", "extra"],
+      ["", "--proxy-port", "7890"], ["--proxy-port", "7890", ""]
+    ]) {
+      const result = prepareLauncher(root, ...args);
       if (result.status !== 2) console.error("Expected invalid proxy port to stop before profile creation");
       assert.equal(result.status, 2, "launcher accepted invalid proxy port");
       assert.deepEqual(fs.readdirSync(root), []);
