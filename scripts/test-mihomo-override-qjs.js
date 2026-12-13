@@ -87,6 +87,12 @@ if (scriptArgs[2]) {
   assertEq(nativeDecodes, expectedProviders.length, "native Base64 decodes");
   std.out.puts("QuickJS: nine inline lists verified, eval + main " + elapsed + " ms\n");
   if (elapsed >= 10000) fail("FlClash execution budget exceeded");
+} else {
+  var guard = res["rule-providers"]["rk-webrtc-guard"];
+  var guardRules = JSON.parse(std.loadFile("data/sets/webrtc-guard.json"));
+  assertEq(guard.type, "http", "online guard type");
+  assertEq(guard.payload, guardRules.map(function (rule) { return "DST-PORT," + rule.value; }).sort(),
+    "online guard startup ports");
 }
 assertEq(JSON.stringify(res["proxy-groups"].slice(2)), originalGroups, "subscription groups");
 assertEq(res["proxy-groups"][0].type, "select", "manual selection");

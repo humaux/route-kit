@@ -24,6 +24,8 @@ Unmatched traffic takes the final action, `PROXY`.
 
 > **WebRTC and DNS privacy.** A browser can send STUN over UDP outside an HTTP proxy. Only traffic reaching the client can match `rk-webrtc-guard`. A host candidate from the [benchmark range](https://www.iana.org/assignments/iana-ipv4-special-registry/) alone does not show a public IP leak. Compare a browser's ICE candidates with independent direct and proxy exits on the same device. A resolver in the same country as the proxy cannot establish which path a DNS query took. See [RFC 8828](https://www.rfc-editor.org/rfc/rfc8828.html#section-3).
 
+Keep mDNS masking enabled where available. A visible Android VPN interface can still appear as a local `host` when app bypass is off. Check that the VPN includes the browser. Compare IPv4 and IPv6 separately, with distinct direct and proxy references for each family. The online script seeds the ten existing guard ports for a cold start on supported cores. This cannot control browser address masking or UDP outside the tunnel. The `doctor` report covers STUN probes only.
+
 ### Choosing an AI node per client
 
 | Client | AI traffic goes to | Can pick a dedicated AI node? |
@@ -362,9 +364,11 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 - **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。单纯查询缓存不算网络请求。这只测浏览器交给代理的环节，不检查代理上游、系统其他程序或加密 DNS 的实际去向。
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
-- **浏览器对照**　手动 CI 与主线分别新建两个一次性 Chrome 配置，一个保持默认，另一个设置 `webrtc.ip_handling_policy=disable_non_proxied_udp`。两次都记录实际候选，不改用户配置。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。主线在 TUN 关闭时比较直连与代理 HTTPS 的 IPv4 出口。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。
-- **手机与电脑**　[FlClash v0.9.5 在 Android 上设置 VPN 地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L295-L301)。网页显示数字还是随机的 `.local` 名称，取决于浏览器和站点权限。[Chromium 的 mDNS 构建条件](https://github.com/chromium/chromium/blob/4108dafc533a1211907d7c23661e2362e4a2580d/net/features.gni#L31-L33)在普通 Android 手机与桌面间有差别。[WebKit 可生成随机名称](https://github.com/WebKit/WebKit/blob/5597d1400b2698e48530561a28137ee1bce7a7b2/Source/WebKit/NetworkProcess/webrtc/NetworkMDNSRegister.cpp#L120-L125)。分流脚本无法替浏览器隐藏本地候选。即使 `host` 已隐藏，仍要单独核对 STUN 返回的 `srflx`。手动 CI 在 Linux、Windows 和 macOS 的 Chrome 上分别测量，不代表手机实测。
-- **命令行对照**　`doctor` 主动发起 STUN 探测，无法枚举浏览器候选。仅观察到基准测试段、私网等排除项，或没有同地址族的出口可比较时报告 `blocked_or_unknown`。`aligned` 表示可比较的映射命中了已观察的出口。`possible_leak` 表示至少一个映射不同，请在同一设备复核。默认隐藏混合 DNS 结果中的真实地址以及 DNS、IPv6、STUN 的底层错误细节。分享报告前仍要检查自填的主机名和服务地址，避免公开 `--raw` 输出。
+- **Android 排查**　先确认 Chrome 在 VPN 接管范围内。如果“允许应用绕过 VPN”已关闭，仍可能看到本地虚拟网卡地址。系统代理的排除域名、绕过私有路由地址和[应用能否绕过 VPN](https://developer.android.com/reference/android/net/VpnService.Builder#allowBypass())是不同设置。单凭一个 `host` 不建议修改 DNS、IPv6、MTU 或协议栈。客户端设置有变时，确认 VPN 已重新连接，再在同一网络、同一节点重测。
+- **冷启动**　在线脚本给 `rk-webrtc-guard` 预置原有 10 个端口，供支持该行为的内核在首次下载失败时使用。内置版已有完整集合。CI 用 Mihomo v1.19.34 在隔离网络里对照空缓存有无预置规则的情况。IPv4、IPv6 都要同时核对接收端和内核日志，3478、19302 应命中拒绝，3479 在测试配置中应放行。这只覆盖进入 TUN 的测试流量，其他端口及未被接管的应用需另查。
+- **浏览器对照**　手动 CI 与主线分别新建两个一次性 Chrome 配置，一个保持默认，另一个设置 `webrtc.ip_handling_policy=disable_non_proxied_udp`。两次都记录实际候选，不改用户配置。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。主线在 TUN 关闭时分别比较 IPv4、IPv6 的直连与代理 HTTPS 出口，缺少同族对照时不归因。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。限制非代理 UDP 可能影响通话，调整后要验证语音、视频和游戏。
+- **手机与电脑**　[FlClash v0.9.5 在 Android 上设置 VPN 地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L295-L301)。网页显示数字还是随机的 `.local` 名称，取决于浏览器和站点权限。[Chromium 的 mDNS 构建条件](https://github.com/chromium/chromium/blob/4108dafc533a1211907d7c23661e2362e4a2580d/net/features.gni#L31-L33)在普通 Android 手机与桌面间有差别。[WebKit 可生成随机名称](https://github.com/WebKit/WebKit/blob/5597d1400b2698e48530561a28137ee1bce7a7b2/Source/WebKit/NetworkProcess/webrtc/NetworkMDNSRegister.cpp#L120-L125)。保留 mDNS 隐藏。分流脚本无法替浏览器隐藏本地候选。即使 `host` 已隐藏，仍要单独核对 STUN 返回的 `srflx`。手动 CI 在 Linux、Windows 和 macOS 的 Chrome 上分别测量，不代表手机实测。
+- **命令行对照**　`doctor` 主动发起 STUN 探测，无法枚举浏览器候选。`webrtc.scope=stun_only`，按同族匹配、同族不匹配、缺同族出口、特殊地址和探测失败分别计数。仅观察到基准测试段、私网等排除项，或没有同地址族的出口可比较时报告 `blocked_or_unknown`。`aligned` 表示可比较的映射命中了已观察的出口。`possible_leak` 表示至少一个映射不同，请在同一设备复核。默认隐藏混合 DNS 结果中的真实地址以及 DNS、IPv6、STUN 的底层错误细节。分享报告前仍要检查自填的主机名和服务地址，避免公开 `--raw` 输出。
 
 ### 代理网页首次打开慢
 

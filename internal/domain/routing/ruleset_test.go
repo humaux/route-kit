@@ -51,6 +51,21 @@ func TestResolveFirstMatch(t *testing.T) {
 	}
 }
 
+func TestStartupGuardFirstMatch(t *testing.T) {
+	const host = "www.toutiao.com"
+	rs := Build([]SetRules{
+		{ID: "direct", Rules: []Rule{{Set: "direct", Kind: MatchExact, Value: host, Action: ActionDirect}}},
+		{ID: "webrtc-guard", Rules: []Rule{{Set: "webrtc-guard", Kind: MatchPort, Port: 3478, Action: ActionReject}}},
+	})
+	mismatches := Check(rs, []Sample{
+		{Host: host, Port: 3478, Action: ActionReject, Set: "webrtc-guard"},
+		{Host: host, Port: 3479, Action: ActionDirect, Set: "direct"},
+	})
+	if len(mismatches) != 0 {
+		t.Fatalf("startup first match: %+v", mismatches)
+	}
+}
+
 func TestActionNames(t *testing.T) {
 	for a, want := range map[Action]string{ActionDirect: "DIRECT", ActionProxy: "PROXY", ActionReject: "REJECT"} {
 		if !a.Valid() || a.String() != want {

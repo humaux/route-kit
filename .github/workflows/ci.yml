@@ -307,6 +307,16 @@ jobs:
               echo "converted ${ipset}.mrs"
             fi
           done
+      - name: Compare cold-start UDP delivery with and without TUN in a private network namespace
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > "$RUNNER_TEMP/online.js"
+          node scripts/test-mihomo-override.js "$RUNNER_TEMP/online.js" "$RUNNER_TEMP/online.json"
+          for mode in unseeded seeded; do
+            sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+              python3 -I scripts/test-webrtc-tun.py "$RUNNER_TEMP/online.json" "$mode"
+          done
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
