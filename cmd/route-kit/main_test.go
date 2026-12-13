@@ -117,6 +117,26 @@ func (p doctorProbes) Probe(context.Context, []string) []port.StunCandidate {
 	return p
 }
 
+func TestDoctorWebRTCClientEvidence(t *testing.T) {
+	enabled, disabled := true, false
+	for _, tc := range []struct {
+		client port.MihomoStatus
+		want   string
+	}{
+		{port.MihomoStatus{}, "tun=unknown guard_listed=unknown"},
+		{port.MihomoStatus{Reachable: true, Mode: "global", TUNEnabled: &disabled, WebRTCGuardListed: &enabled}, "tun=off guard_listed=yes"},
+		{port.MihomoStatus{Reachable: true, Mode: "rule", TUNEnabled: &enabled, WebRTCGuardListed: &disabled}, "tun=on guard_listed=no"},
+	} {
+		var text bytes.Buffer
+		if err := writeDoctorReport(&text, app.DoctorReport{Mihomo: tc.client}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text.String(), tc.want+" browser_udp=unverified") {
+			t.Errorf("missing WebRTC client evidence for %s", tc.want)
+		}
+	}
+}
+
 func TestDoctorWebRTCProxyGuidance(t *testing.T) {
 	const address = "sample-user:sample-pass@proxy.example.invalid:54321"
 	for _, tc := range []struct {

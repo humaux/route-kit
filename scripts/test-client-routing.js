@@ -162,6 +162,13 @@ async function run(core, dir, ports) {
         const { providers } = await res.json();
         return expectedProviders.every(name => providers[name]?.ruleCount > 0);
       }, 15000, "mihomo providers not ready");
+      // Check the controller fields consumed by doctor against the pinned core.
+      const configs = await fetch(base + "/configs", { signal: AbortSignal.timeout(1500) });
+      const rules = await fetch(base + "/rules", { signal: AbortSignal.timeout(1500) });
+      assert.ok(configs.ok && rules.ok, "Mihomo controller status unavailable");
+      assert.equal((await configs.json()).tun?.enable, false);
+      assert.ok((await rules.json()).rules.some(r =>
+        r.type === "RuleSet" && r.payload === "rk-webrtc-guard" && r.proxy === "REJECT"));
       const selected = await fetch(base + "/proxies/route-kit-ai", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: inject ? "route-kit" : "dummy-ai" }), signal: AbortSignal.timeout(1500)

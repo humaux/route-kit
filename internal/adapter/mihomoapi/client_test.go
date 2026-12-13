@@ -2,6 +2,7 @@ package mihomoapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,5 +38,46 @@ func TestInspect(t *testing.T) {
 	}
 	if !got.Reachable || got.Version != "v1.19.34" || got.Mode != "rule" || got.ProxyCount != 3 || got.RuleCount != 2 || !got.AIBlockPresent || !got.AIBlockBeforeAI {
 		t.Fatalf("unexpected status: %+v", got)
+	}
+}
+
+func TestInspectWebRTC(t *testing.T) {
+	const guard = `{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":"REJECT"}`
+	for _, tc := range []struct {
+		name, configs, rules string
+		tun, listed          string
+	}{
+		{"enabled", `{"mode":"rule","tun":{"enable":true}}`, `{"rules":[` + guard + `]}`, "true", "true"},
+		{"off", `{"tun":{"enable":false}}`, `{"rules":[]}`, "false", "false"},
+		{"different action", `{}`, `{"rules":[{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":"DIRECT"}]}`, "null", "false"},
+		{"different type", `{"tun":{}}`, `{"rules":[{"type":"Domain","payload":"rk-webrtc-guard","proxy":"REJECT"}]}`, "null", "false"},
+		{"unknown", `{"tun":{"enable":null}}`, `{"rules":null}`, "null", "null"},
+		{"unavailable", "", "", "null", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := map[string]string{"/version": "{}", "/configs": tc.configs, "/rules": tc.rules}[r.URL.Path]
+				if body == "" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+			got, err := New(srv.URL, "").Inspect(context.Background())
+			if err != nil || !got.Reachable {
+				t.Fatal("partial status lost")
+			}
+			data, err := json.Marshal(got)
+			var fields map[string]json.RawMessage
+			if err != nil || json.Unmarshal(data, &fields) != nil {
+				t.Fatal("invalid status JSON")
+			}
+			for value, want := range map[string]string{"tun_enabled": tc.tun, "webrtc_guard_listed": tc.listed} {
+				if string(fields[value]) != want {
+					t.Errorf("unexpected %s, want %s", value, want)
+				}
+			}
+		})
 	}
 }

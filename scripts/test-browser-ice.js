@@ -159,14 +159,18 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
     evidence: evidence(ipv4, ipv6) };
 }
 
-async function gather(proxied, restrict, localPort) {
+const profiles = ["default", "udp-policy-requested", "udp-launch"];
+let chromeVersion;
+
+async function gather(proxied, profileMode, localPort) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
+  if (profileMode === "udp-launch") args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
   const profile = fs.mkdtempSync(require("node:path").join(base, "route-kit-ice-"));
   let context;
   try {
-    if (restrict) {
+    if (profileMode === "udp-policy-requested") {
       fs.mkdirSync(profile + "/Default", { mode: 0o700 });
       fs.writeFileSync(profile + "/Default/Preferences", JSON.stringify({
         webrtc: { ip_handling_policy: "disable_non_proxied_udp" }
@@ -176,8 +180,11 @@ async function gather(proxied, restrict, localPort) {
       channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
       proxy: proxied ? { server: proxy } : undefined, args
     });
-    const major = Number(context.browser()?.version().split(".")[0]);
-    if (!restrict && Number.isInteger(major)) console.log("Chrome major=" + major);
+    const version = context.browser()?.version();
+    assert.ok(version, "missing Chrome version");
+    chromeVersion ??= version;
+    assert.equal(version, chromeVersion, "Chrome build changed between profiles");
+    if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
     const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
     const page = await context.newPage();
     // The ICE page is local. No media, peer or signaling server.
@@ -217,7 +224,7 @@ async function gather(proxied, restrict, localPort) {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(restrict) {
+async function localUDP(profileMode) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
@@ -228,8 +235,8 @@ async function localUDP(restrict) {
   try {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
-    const { state } = await gather(true, restrict, socket.address().port);
-    console.log(JSON.stringify({ localSTUN: restrict ? "udp-policy-requested" : "default", requests, state }));
+    const { state } = await gather(true, profileMode, socket.address().port);
+    console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state };
   } finally {
     socket.close();
@@ -237,11 +244,13 @@ async function localUDP(restrict) {
 }
 
 async function checkLocalUDP() {
-  const baseline = await localUDP(false);
+  const baseline = await localUDP("default");
   assert.ok(baseline.requests > 0, "no STUN control packet");
-  const restricted = await localUDP(true);
-  assert.equal(restricted.state, "complete", "incomplete ICE observation");
-  assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
+  for (const profile of profiles.slice(1)) {
+    const restricted = await localUDP(profile);
+    assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
+    assert.equal(restricted.state, "complete", "incomplete ICE observation");
+  }
 }
 
 async function main() {
@@ -328,16 +337,19 @@ async function main() {
   assert.ok(mode === "--public" || mode === "--proxy");
   const proxied = mode === "--proxy";
   const before = directReference(4), before6 = directReference(6);
-  const samples = [await gather(proxied, false), await gather(proxied, true)];
+  const samples = [];
+  for (const profile of profiles) samples.push(await gather(proxied, profile));
   const direct = proxied ? stableReference(before, directReference(4)) : before;
   const direct6 = proxied ? stableReference(before6, directReference(6)) : before6;
   for (const [index, { state, candidates, exit, exit6 }] of samples.entries()) {
-    const restrict = index === 1;
+    const profile = profiles[index];
     const result = summarize(candidates, direct, exit, { state, direct6, exit6 });
-    console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default",
+    console.log(JSON.stringify({ ice: profile,
       directReady: !!direct, exitReady: !!exit, ...result }));
-    if (restrict && (result.directMatches || result.srflx))
-      console.warn("::warning::ICE candidates persisted under the requested UDP policy");
+    if (profile !== "default" && (result.directMatches || result.srflx)) {
+      console.error("::error::ICE candidates persisted under the requested UDP policy");
+      process.exitCode = 1;
+    }
     if (result.evidence === "direct-match")
       console.warn("::warning::Chrome ICE candidate matched the independent direct HTTPS reference");
   }

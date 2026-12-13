@@ -89,13 +89,15 @@ type GeoIPClient interface {
 }
 
 type MihomoStatus struct {
-	Reachable       bool
-	Version         string
-	Mode            string
-	ProxyCount      int
-	RuleCount       int
-	AIBlockPresent  bool
-	AIBlockBeforeAI bool
+	Reachable         bool
+	Version           string
+	Mode              string
+	ProxyCount        int
+	RuleCount         int
+	AIBlockPresent    bool
+	AIBlockBeforeAI   bool
+	TUNEnabled        *bool `json:"tun_enabled"`
+	WebRTCGuardListed *bool `json:"webrtc_guard_listed"`
 }
 
 type MihomoClient interface {

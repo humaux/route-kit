@@ -344,6 +344,17 @@ func writeDoctorReport(w io.Writer, rep app.DoctorReport, raw, asJSON bool) erro
 		fmt.Fprintln(&text, "mihomo: unreachable")
 		fmt.Fprintln(&text, "ai_block: unknown")
 	}
+	label := func(value *bool, yes, no string) string {
+		if value == nil {
+			return "unknown"
+		}
+		if *value {
+			return yes
+		}
+		return no
+	}
+	fmt.Fprintf(&text, "mihomo_webrtc: tun=%s guard_listed=%s browser_udp=unverified\n",
+		label(rep.Mihomo.TUNEnabled, "on", "off"), label(rep.Mihomo.WebRTCGuardListed, "yes", "no"))
 	_, err := text.WriteTo(w)
 	return err
 }

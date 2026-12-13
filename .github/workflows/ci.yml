@@ -189,6 +189,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/node_modules
         run: |
           node scripts/test-browser-ice.js --self-test
+          node scripts/test-browser-ice.js --local
           node scripts/test-browser-ice.js --public
 
   vuln:

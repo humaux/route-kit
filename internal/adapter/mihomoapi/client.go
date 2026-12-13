@@ -45,9 +45,13 @@ func (c *Client) Inspect(ctx context.Context) (port.MihomoStatus, error) {
 	}
 	var cfg struct {
 		Mode string `json:"mode"`
+		Tun  struct {
+			Enable *bool `json:"enable"`
+		} `json:"tun"`
 	}
 	if err := c.getJSON(ctx, "/configs", &cfg); err == nil {
 		status.Mode = cfg.Mode
+		status.TUNEnabled = cfg.Tun.Enable
 	}
 	var proxies struct {
 		Proxies map[string]json.RawMessage `json:"proxies"`
@@ -64,9 +68,16 @@ func (c *Client) Inspect(ctx context.Context) (port.MihomoStatus, error) {
 	}
 	if err := c.getJSON(ctx, "/rules", &rules); err == nil {
 		status.RuleCount = len(rules.Rules)
+		// A missing list is unknown. A listed rule does not prove a packet reached it.
+		if rules.Rules != nil {
+			status.WebRTCGuardListed = new(bool)
+		}
 		aiBlockIdx := -1
 		aiIdx := -1
 		for i, r := range rules.Rules {
+			if r.Type == "RuleSet" && r.Payload == "rk-webrtc-guard" && r.Proxy == "REJECT" {
+				*status.WebRTCGuardListed = true
+			}
 			if r.Payload == "rk-ai-block" && aiBlockIdx == -1 {
 				aiBlockIdx = i
 			}
