@@ -3,6 +3,7 @@ package geoip
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -32,7 +33,7 @@ func New(proxyURL string) (*Client, error) {
 	if proxyURL != "" {
 		u, err := url.Parse(proxyURL)
 		if err != nil {
-			return nil, fmt.Errorf("geoip: invalid proxy url: %w", err)
+			return nil, errors.New("invalid --proxy URL")
 		}
 		transport.Proxy = http.ProxyURL(u)
 	}
