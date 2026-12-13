@@ -71,33 +71,43 @@ def probe(family, source, target, port, reject, log):
         print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
 
 
-def probe_dns(src, dst):
-    resolver = (dst, 53)
-    local_name = os.urandom(8).hex().encode()
+def probe_dns(family, src, dst, qtype):
+    if qtype == 1:
+        rr_family, direct_ip, forwarded_ip = socket.AF_INET, "192.0.2.53", "198.51.100.53"
+    else:
+        rr_family, direct_ip, forwarded_ip = socket.AF_INET6, "2001:db8:1::53", "2001:db8:2::53"
     tun_name = os.urandom(8).hex().encode()
     with (
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream,
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as observer,
+        socket.socket(family, socket.SOCK_DGRAM) as observer,
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as local,
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as routed,
+        socket.socket(family, socket.SOCK_DGRAM) as routed,
     ):
         upstream.bind(DNS_UPSTREAM)
-        observer.bind(resolver)
-        local.bind(("127.0.0.1", 0))
+        observer.bind((dst, 53))
+        resolver = observer.getsockname()
         routed.bind((src, 0))
-        for path, client, server, receiver, label, expected in [
-            ("direct", local, DNS_UPSTREAM, upstream, local_name, "192.0.2.53"),
-            ("mihomo", local, DNS_CORE, upstream, local_name, "198.51.100.53"),
-            ("udp53", routed, resolver, observer, tun_name, "192.0.2.53"),
-            ("tun53", routed, resolver, upstream, tun_name, "198.51.100.53"),
-        ]:
-            if path == "tun53":
+        cases = []
+        if family == socket.AF_INET:
+            local.bind(("127.0.0.1", 0))
+            local_name = os.urandom(8).hex().encode()
+            cases.extend([
+                ("direct", local, DNS_UPSTREAM, upstream, local_name, direct_ip),
+                ("mihomo", local, DNS_CORE, upstream, local_name, forwarded_ip),
+            ])
+        cases.extend([
+            ("udp53", routed, resolver, observer, tun_name, direct_ip),
+            ("tun53", routed, resolver, upstream, tun_name, forwarded_ip),
+        ])
+        for path, client, server, receiver, label, expected in cases:
+            # Negative control: leave IPv6 DNS unmarked so it reaches the original resolver.
+            if path == "tun53" and family == socket.AF_INET:
                 client.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, 19)
             client.settimeout(1)
             receiver.settimeout(1)
             domain = label.decode() + ".test"
             name = bytes([len(label)]) + label + b"\x04test\x00"
-            question = name + struct.pack("!HH", 1, 1)  # A, IN
+            question = name + struct.pack("!HH", qtype, 1)
             question_end = 12 + len(question)
             txid = os.urandom(2)
             query = txid + struct.pack("!5H", 0x0100, 1, 0, 0, 0) + question
@@ -111,8 +121,10 @@ def probe_dns(src, dst):
             assert struct.unpack_from("!H", received, 4)[0] == 1 and not received[2] & 0x80
             direct = peer == client.getsockname()
             assert direct == (path in ("direct", "udp53")), (path, domain, peer, client.getsockname())
-            answer_ip = "192.0.2.53" if direct else "198.51.100.53"
-            record = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + socket.inet_aton(answer_ip)
+            if not direct:
+                assert peer[0] == DNS_UPSTREAM[0], (path, domain, peer)
+            address = socket.inet_pton(rr_family, direct_ip if direct else forwarded_ip)
+            record = b"\xc0\x0c" + struct.pack("!HHIH", qtype, 1, 60, len(address)) + address
             response = received[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0)
             receiver.sendto(response + received[12:question_end] + record, peer)
 
@@ -129,13 +141,13 @@ def probe_dns(src, dst):
                 assert rr[:len(name)].lower() == name, (path, domain)
                 rr = rr[len(name):]
             rtype, rclass, _, size = struct.unpack_from("!HHIH", rr)
-            assert (rtype, rclass, size) == (1, 1, 4), (path, rtype, rclass, size)
-            answer = socket.inet_ntoa(rr[10:14])
+            assert (rtype, rclass, size) == (qtype, 1, len(address)), (path, rtype, rclass, size)
+            answer = socket.inet_ntop(rr_family, rr[10:10 + size])
             assert answer == expected, (path, domain, answer, expected)
             if path == "tun53":
                 assert not select.select([observer], [], [], 0.1)[0], (path, domain, "also delivered directly")
             print(f"DNS {path} {domain} client={client.getsockname()} receiver={receiver.getsockname()} peer={peer} "
-                  f"responder={responder} A={answer}")
+                  f"responder={responder} {'A' if qtype == 1 else 'AAAA'}={answer}")
 
 
 def run(root, profile, seeded):
@@ -155,7 +167,7 @@ def run(root, profile, seeded):
             "dns-hijack": ["any:53"],
         },
         "dns": {
-            "enable": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
+            "enable": True, "ipv6": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
             "nameserver": [nameserver], "default-nameserver": [nameserver],
         },
         "rule-providers": {
@@ -187,7 +199,9 @@ def run(root, profile, seeded):
                 if family == socket.AF_INET:
                     # The test resolver lives on lo. Accept its reply only on this disposable TUN.
                     Path("/proc/sys/net/ipv4/conf/rk19/accept_local").write_text("1")
-                    probe_dns(src, dst)
+                probe_dns(family, src, dst, 1)  # A over both transports
+                if family == socket.AF_INET6:
+                    probe_dns(family, src, dst, 28)  # AAAA over IPv6
         except Exception:
             print(log.read_text()[-2000:])
             raise
