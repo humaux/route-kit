@@ -69,7 +69,7 @@ func TestDoctorFirstMatchFlagsAndReports(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := app.DoctorConfig{SystemZone: "UTC"}
 			flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
-			doctorVerifyFlags(flags, &cfg)
+			doctorConfigFlags(flags, &cfg)
 			if err := flags.Parse(strings.Fields(tc.args)); err != nil {
 				t.Fatal(err)
 			}
@@ -113,6 +113,66 @@ func (doctorProbes) Lookup(context.Context) ([]port.EgressObservation, error) {
 
 func (p doctorProbes) Probe(context.Context, []string) []port.StunCandidate {
 	return p
+}
+
+func TestDoctorWebRTCProxyGuidance(t *testing.T) {
+	const address = "sample-user:sample-pass@proxy.example.invalid:54321"
+	for _, tc := range []struct {
+		name string
+		args []string
+		raw  bool
+		want bool
+	}{
+		{name: "no proxy"},
+		{name: "empty proxy", args: []string{"--proxy="}},
+		{name: "HTTP proxy", args: []string{"--proxy", "http://" + address}, want: true},
+		{name: "SOCKS proxy in raw mode", args: []string{"--proxy", "socks5://" + address}, raw: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := app.DoctorConfig{Raw: tc.raw}
+			flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
+			doctorConfigFlags(flags, &cfg)
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := app.Doctor(context.Background(), cfg, app.DoctorPorts{Stun: doctorProbes{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var text, data bytes.Buffer
+			if err := writeDoctorReport(&text, rep, tc.raw, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeDoctorReport(&data, rep, tc.raw, true); err != nil {
+				t.Fatal(err)
+			}
+			var got struct{ WebRTC map[string]any }
+			if err := json.Unmarshal(data.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			hint, present := got.WebRTC["proxy_guidance"]
+			textPresent := strings.Contains(text.String(), "HTTP/SOCKS")
+			if present != tc.want || textPresent != tc.want {
+				t.Fatalf("proxy guidance present in JSON/text = %v/%v, want %v", present, textPresent, tc.want)
+			}
+			if tc.want {
+				s, ok := hint.(string)
+				if !ok || !strings.Contains(text.String(), "  proxy_guidance: "+s+"\n") {
+					t.Fatal("expected the same guidance in both outputs")
+				}
+				for _, phrase := range []string{"WebRTC UDP can bypass", "HTTP/SOCKS", "mDNS", "mapped address", "stun_only", "blocked_or_unknown", "browser safety", "non-proxied UDP", "tunnel coverage", "voice and video calls"} {
+					if !strings.Contains(s, phrase) {
+						t.Errorf("proxy guidance missing %q", phrase)
+					}
+				}
+			}
+			for _, private := range []string{"sample-user", "sample-pass", "proxy.example.invalid", "54321"} {
+				if strings.Contains(text.String(), private) || strings.Contains(data.String(), private) {
+					t.Error("proxy input leaked into the report")
+				}
+			}
+		})
+	}
 }
 
 func TestDoctorSTUNEvidenceReports(t *testing.T) {

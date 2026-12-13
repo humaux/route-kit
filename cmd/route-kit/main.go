@@ -193,7 +193,8 @@ func verifyPorts(a *fs.Adapter) app.VerifyPorts {
 	}
 }
 
-func doctorVerifyFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) {
+func doctorConfigFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) *string {
+	proxyURL := flags.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
 	var inputs app.VerifyConfig
 	bind := func(name string, path *string, help string) {
 		flags.Func(name, help, func(value string) error {
@@ -209,17 +210,17 @@ func doctorVerifyFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) {
 	bind("webrtc", &inputs.WebRTCPath, "path to webrtc-guard.json for the first-match check")
 	bind("reject-extra", &inputs.RejectExtraPath, "optional path to reject-extra.json")
 	bind("samples", &inputs.SamplesPath, "path to first-match.json for the first-match check")
+	return proxyURL
 }
 
 func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
-	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
 	dnsHost := fs2.String("dns-host", "api.anthropic.com", "host to probe for DNS / fake-ip resolution")
 	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	var docCfg app.DoctorConfig
-	doctorVerifyFlags(fs2, &docCfg)
+	proxyURL := doctorConfigFlags(fs2, &docCfg)
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
 	asJSON := fs2.Bool("json", false, "output report as JSON")
 	mustParse(fs2, args)
