@@ -26,8 +26,14 @@ type DoctorPorts struct {
 }
 
 type WebRTCReport struct {
-	Status     string               `json:"status"`
-	Candidates []port.StunCandidate `json:"candidates"`
+	Status             string               `json:"status"`
+	Scope              string               `json:"scope"`
+	SpecialUse         int                  `json:"special_use"`
+	SameFamilyMatch    int                  `json:"same_family_match"`
+	SameFamilyMismatch int                  `json:"same_family_mismatch"`
+	NoSameFamilyEgress int                  `json:"no_same_family_egress"`
+	ProbeFailed        int                  `json:"probe_failed"`
+	Candidates         []port.StunCandidate `json:"candidates"`
 }
 
 type DoctorReport struct {
@@ -61,7 +67,7 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			redacted := make([]port.EgressObservation, 0, len(obs))
 			for _, o := range obs {
 				zones = append(zones, o.Timezone)
-				if addr := webRTCAddr(o.IP); addr.IsValid() {
+				if addr, usable := webRTCAddr(o.IP); usable {
 					egressIPs[addr] = struct{}{}
 				}
 				if !cfg.Raw {
@@ -162,37 +168,48 @@ var webRTCExcluded = [...]netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),
 }
 
-func webRTCAddr(s string) netip.Addr {
+// Keep special-use addresses distinguishable from malformed probe results.
+func webRTCAddr(s string) (netip.Addr, bool) {
 	addr, err := netip.ParseAddr(s)
 	if err != nil || addr.Zone() != "" {
-		return netip.Addr{}
+		return netip.Addr{}, false
 	}
 	addr = addr.Unmap()
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
-		return netip.Addr{}
+		return addr, false
 	}
 	for _, p := range webRTCExcluded {
 		if p.Contains(addr) {
-			return netip.Addr{}
+			return addr, false
 		}
 	}
-	return addr
+	return addr, true
 }
 
 func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[netip.Addr]struct{}, keepRaw bool) *WebRTCReport {
-	out := make([]port.StunCandidate, 0, len(raw))
-	status := "blocked_or_unknown"
+	report := &WebRTCReport{
+		Scope:      "stun_only",
+		Status:     "blocked_or_unknown",
+		Candidates: make([]port.StunCandidate, 0, len(raw)),
+	}
 	comparable := make(map[int]bool)
 	for ip := range egressIPs {
 		comparable[ip.BitLen()] = true
 	}
 	for _, c := range raw {
-		if addr := webRTCAddr(c.IP); c.Error == "" && addr.IsValid() && comparable[addr.BitLen()] {
-			if _, ok := egressIPs[addr]; !ok {
-				status = "possible_leak"
-			} else if status == "blocked_or_unknown" {
-				status = "aligned"
-			}
+		addr, usable := webRTCAddr(c.IP)
+		_, match := egressIPs[addr]
+		switch {
+		case c.Error != "" || !addr.IsValid():
+			report.ProbeFailed++
+		case !usable:
+			report.SpecialUse++
+		case !comparable[addr.BitLen()]:
+			report.NoSameFamilyEgress++
+		case match:
+			report.SameFamilyMatch++
+		default:
+			report.SameFamilyMismatch++
 		}
 		if !keepRaw {
 			c.IP = ""
@@ -200,10 +217,12 @@ func evaluateWebRTC(raw []port.StunCandidate, egressIPs map[netip.Addr]struct{},
 				c.Error = "stun probe failed"
 			}
 		}
-		out = append(out, c)
+		report.Candidates = append(report.Candidates, c)
 	}
-	return &WebRTCReport{
-		Status:     status,
-		Candidates: out,
+	if report.SameFamilyMismatch > 0 {
+		report.Status = "possible_leak"
+	} else if report.SameFamilyMatch > 0 {
+		report.Status = "aligned"
 	}
+	return report
 }

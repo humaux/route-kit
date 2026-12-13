@@ -301,9 +301,12 @@ func writeDoctorReport(w io.Writer, rep app.DoctorReport, raw, asJSON bool) erro
 			fmt.Fprintln(&text, "ipv6: unreachable")
 		}
 	}
-	if rep.WebRTC != nil {
-		fmt.Fprintf(&text, "webrtc: status=%s\n", rep.WebRTC.Status)
-		for _, c := range rep.WebRTC.Candidates {
+	if rtc := rep.WebRTC; rtc != nil {
+		fmt.Fprintf(&text, "webrtc: status=%s\n", rtc.Status)
+		fmt.Fprintf(&text, "  scope=%s (browser ICE candidates not observable)\n", rtc.Scope)
+		fmt.Fprintf(&text, "  special_use=%d same_family_match=%d same_family_mismatch=%d no_same_family_egress=%d probe_failed=%d\n",
+			rtc.SpecialUse, rtc.SameFamilyMatch, rtc.SameFamilyMismatch, rtc.NoSameFamilyEgress, rtc.ProbeFailed)
+		for _, c := range rtc.Candidates {
 			if c.Error != "" {
 				fmt.Fprintf(&text, "  stun[%s]: err=%q\n", c.Endpoint, c.Error)
 			} else if raw && c.IP != "" {
