@@ -125,6 +125,68 @@ func (f fakeStun) Probe(_ context.Context, _ []string) []port.StunCandidate {
 	return f.candidates
 }
 
+func TestDoctorWebRTCEvidence(t *testing.T) {
+	const egress = "198.51.100.42"
+	for _, tc := range []struct{ egress, mapped, want string }{
+		{egress, "198.18.0.1", "blocked_or_unknown"},
+		{egress, "::ffff:198.19.255.254", "blocked_or_unknown"},
+		{egress, "100.64.0.1", "blocked_or_unknown"},
+		{egress, "10.0.0.1", "blocked_or_unknown"},
+		{egress, "fd00::1", "blocked_or_unknown"},
+		{egress, "127.0.0.1", "blocked_or_unknown"},
+		{egress, "240.0.0.1", "blocked_or_unknown"},
+		{"198.19.0.1", egress, "blocked_or_unknown"},
+		{"100.127.255.254", egress, "blocked_or_unknown"},
+		{"10.0.0.1", "10.0.0.1", "blocked_or_unknown"},
+		{"invalid", egress, "blocked_or_unknown"},
+		{egress, "::ffff:198.51.100.42", "aligned"},
+		{"::ffff:198.51.100.42", egress, "aligned"},
+		{"2001:0db8:0:0:0:0:0:1", "2001:db8::1", "aligned"},
+	} {
+		t.Run(tc.egress+"-"+tc.mapped, func(t *testing.T) {
+			rep, err := Doctor(context.Background(), DoctorConfig{}, DoctorPorts{
+				GeoIP: fakeGeoIP{obs: []port.EgressObservation{{IP: tc.egress}}},
+				Stun:  fakeStun{candidates: []port.StunCandidate{{IP: tc.mapped}}},
+			})
+			if err != nil || rep.WebRTC == nil || rep.WebRTC.Status != tc.want {
+				t.Fatalf("webrtc = %+v, error = %v, want %q", rep.WebRTC, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestDoctorRedactsMixedDNSAndProbeErrors(t *testing.T) {
+	const dnsErr = "lookup example.com on 192.0.2.1:53: timeout"
+	const stunErr = "read udp [2001:db8::1]:1234: timeout"
+	ports := DoctorPorts{
+		NetProbe: fakeNetProbe{dns: port.DNSCheck{FakeIP: true, Addresses: []string{"198.51.100.5", "198.18.0.10"}}},
+		Stun:     fakeStun{candidates: []port.StunCandidate{{Error: stunErr}}},
+	}
+	check := func(raw bool) DoctorReport {
+		t.Helper()
+		rep, err := Doctor(context.Background(), DoctorConfig{Raw: raw}, ports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	rep := check(false)
+	if !rep.DNS.FakeIP || len(rep.DNS.Addresses) != 1 || rep.DNS.Addresses[0] != "198.18.0.10" {
+		t.Errorf("expected only the fake address, got %+v", rep.DNS)
+	}
+	if rep.WebRTC.Candidates[0].Error != "stun probe failed" {
+		t.Errorf("unexpected STUN error: %q", rep.WebRTC.Candidates[0].Error)
+	}
+	raw := check(true)
+	if len(raw.DNS.Addresses) != 2 || raw.DNS.Addresses[0] != "198.51.100.5" || raw.WebRTC.Candidates[0].Error != stunErr {
+		t.Error("raw probe results changed")
+	}
+	ports.NetProbe = fakeNetProbe{dns: port.DNSCheck{Error: dnsErr}}
+	if check(false).DNS.Error != "dns lookup failed" || check(true).DNS.Error != dnsErr {
+		t.Error("DNS error redaction did not honor raw mode")
+	}
+}
+
 type fakeLocation struct {
 	status port.LocationStatus
 }
