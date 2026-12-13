@@ -176,7 +176,8 @@ async function main() {
     let pairs = 0;
     for (const url of check ? sites.slice(0, 1) : sites) {
       const host = new URL(url).hostname;
-      const page = await browser.newPage({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
+      const context = await browser.newContext({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
+      const page = await context.newPage();
       if (!direct) await checkRestrictedUDP("client-pages", page.context());
       if (check) return;
       let visit = "first", http = null, firstURL;
@@ -221,7 +222,8 @@ async function main() {
 
 main().catch(error => {
   if (process.argv[2] === "--check-proxy") {
-    console.error("::error::Chrome proxy page WebRTC check failed");
+    const line = error.stack?.match(/test-(?:client-pages|browser-ice)\.js:\d+:\d+/)?.[0];
+    console.error("::error::Chrome proxy page WebRTC check failed at " + (line || "startup"));
     process.exitCode = 1;
     return;
   }
