@@ -157,6 +157,7 @@ func TestDoctorWebRTCEvidence(t *testing.T) {
 
 func TestDoctorRedactsMixedDNSAndProbeErrors(t *testing.T) {
 	const dnsErr = "lookup example.com on 192.0.2.1:53: timeout"
+	const ipv6Err = "dial tcp [2001:db8::2]:443: timeout"
 	const stunErr = "read udp [2001:db8::1]:1234: timeout"
 	ports := DoctorPorts{
 		NetProbe: fakeNetProbe{dns: port.DNSCheck{FakeIP: true, Addresses: []string{"198.51.100.5", "198.18.0.10"}}},
@@ -181,9 +182,12 @@ func TestDoctorRedactsMixedDNSAndProbeErrors(t *testing.T) {
 	if len(raw.DNS.Addresses) != 2 || raw.DNS.Addresses[0] != "198.51.100.5" || raw.WebRTC.Candidates[0].Error != stunErr {
 		t.Error("raw probe results changed")
 	}
-	ports.NetProbe = fakeNetProbe{dns: port.DNSCheck{Error: dnsErr}}
+	ports.NetProbe = fakeNetProbe{dns: port.DNSCheck{Error: dnsErr}, v6: port.IPv6Check{Error: ipv6Err}}
 	if check(false).DNS.Error != "dns lookup failed" || check(true).DNS.Error != dnsErr {
 		t.Error("DNS error redaction did not honor raw mode")
+	}
+	if check(false).IPv6.Error != "ipv6 probe failed" || check(true).IPv6.Error != ipv6Err {
+		t.Error("IPv6 error redaction did not honor raw mode")
 	}
 }
 
