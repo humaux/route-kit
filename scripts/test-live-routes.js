@@ -82,7 +82,7 @@ function priorProxyRoute(log, start) {
   for (const line of before.split("\n")) {
     if (!/-->|\[(?:TCP|UDP)\]|using route-kit/.test(line)) continue;
     const parts = line.trimEnd().replace(/"$/, "").split(" --> ");
-    const policy = parts.length === 2
+    const policy = parts.length === 2 && /\[(?:TCP|UDP)\]\s+\S/.test(parts[0])
       ? parts[1].match(/^\S+:\d+ (?:match \S+ |no match )?using (.+)$/)?.[1] : null;
     if (policy === "DIRECT" || policy === "REJECT") continue;
     const member = policy?.match(/^route-kit(?:-ai)?\[([^[\]"]+)\]$/)?.[1].trim();
@@ -135,6 +135,8 @@ if (process.argv[2] === "--self-test") {
   const ai = line.replace("[TCP]", "[UDP]").replace("route-kit[example]", "\x1b[32mroute-kit-ai[示例]\x1b[0m");
   assert.equal(report(direct + 'msg="' + ai + '"\r\n').priorProxyRoute, "observed");
   for (const before of ["", line, line + " truncated\n", "[TCP] test -->\n", routed.replace("example", "DIRECT"),
+    " --> example.test:443 using route-kit[node]\n", routed.replace("[TCP] ", ""),
+    routed.replace("test", " "), direct.replace("test", ""),
     routed.replace("example", "REJECT"), routed.replace("example", ""), routed.replace("route-kit", "other")]) {
     assert.equal(report(before).priorProxyRoute, "unknown");
   }

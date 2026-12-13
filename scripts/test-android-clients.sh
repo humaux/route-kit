@@ -19,12 +19,18 @@ mkdir "$ANDROID_AVD_HOME"
 
 # Android 12L predates the runtime notification prompt.
 image='system-images;android-32;default;x86_64'
+avd_options=()
+if [[ ${1:-} == --flclash && ${2:-} == chrome ]]; then
+  image='system-images;android-35;google_apis_playstore;x86_64'
+  # Keep the browser resident alongside the VPN and the UI reader.
+  avd_options=(-memory 4096)
+fi
 sdkmanager --install emulator "$image" >/dev/null
 avdmanager create avd -n route-kit -k "$image" -d pixel_2 >/dev/null
 adb start-server
 devices=$(adb devices)
 [[ $devices != *"$ANDROID_SERIAL"* ]]
-emulator -avd route-kit -port 5554 -accel on -gpu swiftshader -no-window \
+emulator -avd route-kit -port 5554 -accel on -gpu swiftshader -no-window "${avd_options[@]}" \
   -no-audio -no-snapshot -no-boot-anim -no-metrics >"$tmp/emulator.log" 2>&1 &
 emulator_pid=$!
 timeout 180 adb wait-for-device
@@ -45,13 +51,74 @@ focused() {
   '
 }
 
-# A foreground app with no permissions moves only the public test fixture.
-# Android's input text command is not a lossless JSON transport.
-install_clipboard_fixture() (
+# Build a single-purpose helper with no manifest permissions in the disposable AVD.
+install_fixture() (
   cd "$tmp"
   tools=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1)
   export PATH="$(dirname "$tools"):$PATH"
   jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+  if [[ $1 == requests ]]; then
+    cat >AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
+  <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
+  <application/>
+  <instrumentation android:name=".Fixture" android:targetPackage="test.routekit"/>
+</manifest>
+XML
+    cat >Fixture.java <<'JAVA'
+package test.routekit;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.concurrent.TimeoutException;
+import org.json.JSONArray;
+
+public class Fixture extends Instrumentation {
+  private final JSONArray rows = new JSONArray();
+  private boolean complete = true;
+
+  public void onCreate(Bundle args) {
+    super.onCreate(args);
+    start();
+  }
+
+  public void onStart() {
+    UiAutomation ui = getUiAutomation();
+    try {
+      ui.waitForIdle(250, 1500);
+    } catch (TimeoutException busy) {
+      // Live traffic may never stop. Still require a complete tree with Back.
+    }
+    collect(ui.getRootInActiveWindow());
+    Bundle result = new Bundle();
+    result.putString("tree", complete ? "read" : "incomplete");
+    result.putString("rows", complete ? rows.toString() : "[]");
+    finish(-1, result);
+  }
+
+  private void collect(AccessibilityNodeInfo node) {
+    // A disappearing child invalidates the entire view, including any Back control.
+    if (node == null) {
+      complete = false;
+      return;
+    }
+    if (!"com.follow.clash".equals(String.valueOf(node.getPackageName()))) return;
+    CharSequence desc = node.getContentDescription();
+    String name = String.valueOf(desc == null || desc.length() == 0 ? node.getText() : desc);
+    if (name.startsWith("Back\n")) name = "Back";
+    if (name.equals("Back") || (name.contains("REJECT") && name.contains("10.0.2.2:"))) {
+      Rect bounds = new Rect();
+      node.getBoundsInScreen(bounds);
+      rows.put(new JSONArray().put(name).put(bounds.toShortString()));
+    }
+    for (int i = 0; complete && i < node.getChildCount(); i++) collect(node.getChild(i));
+  }
+}
+JAVA
+  else
+  # Android's input text command is not a lossless JSON transport.
   cat >AndroidManifest.xml <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
   <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
@@ -83,6 +150,7 @@ public class Fixture extends Activity {
   }
 }
 JAVA
+  fi
   javac --release 8 -classpath "$jar" -d . Fixture.java
   d8 --lib "$jar" --min-api 32 --output . test/routekit/Fixture.class
   aapt package -f -M AndroidManifest.xml -I "$jar" -F fixture.apk
@@ -91,7 +159,11 @@ JAVA
   apksigner sign --ks ci.p12 --ks-pass pass:changeit fixture.apk
   adb install fixture.apk
 )
-install_clipboard_fixture
+if [[ ${1:-} != --flclash ]]; then
+  install_fixture clipboard
+elif [[ ${2:-} == chrome ]]; then
+  install_fixture requests
+fi
 
 check_routing() {
   python3 - <<'PY'
@@ -232,7 +304,7 @@ check_client com.follow.clash/.MainActivity \
   https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk \
   fae678434875ef83d93ca4fd73b7ed165933f627ee36f498fb122c5baa9e2a3d
 if [[ ${1:-} == --flclash ]]; then
-  python3 scripts/test-flclash-android.py
+  python3 scripts/test-flclash-android.py "${2:-webview}"
   exit 0
 fi
 check_client com.v2ray.ang/.ui.main.MainActivity \

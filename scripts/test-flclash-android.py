@@ -3,17 +3,22 @@ import ipaddress
 import json
 import os
 import re
+import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from mobile_ice import adb, measure, screen, shell, tap
+from mobile_ice import adb, measure, screen, select, shell, tap
 
 
 APP = "com.follow.clash"
-WEBVIEW = "org.chromium.webview_shell"
+CHROME = "com.android.chrome"
+BROWSER = CHROME if sys.argv[1:] == ["chrome"] else "org.chromium.webview_shell"
 BASE = "http://127.0.0.1:18084"
+HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
+                 for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network "
              "access service, and has no partnership, agency, or guarantee relationship with any provider of such services.")
 
@@ -22,9 +27,92 @@ def label(node):
     return node.get("content-desc") or node.get("text") or ""
 
 
+def pinned_chrome(dump):
+    # The active package and the hidden system copy may have different versions.
+    versions = {s.strip() for s in dump.splitlines() if s.strip().startswith("versionName=")}
+    return versions == {"versionName=124.0.6367.219"}
+
+
+def prepare_chrome():
+    assert pinned_chrome(shell("dumpsys", "package", CHROME)), "unexpected Chrome version"
+    launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
+                   "http://127.0.0.1:18089/", CHROME)
+    assert "Status: ok" in launch
+    for _ in range(6):
+        try:
+            if select(screen(CHROME), "signin_fre_footer") is not None:
+                break
+        except RuntimeError as exc:
+            if str(exc) != "no fresh Android UI hierarchy":
+                raise
+    else:
+        raise RuntimeError("missing Chrome first-run page")
+
+    def manage():
+        # Manage is a link inside the pinned image's footer, not a separate control.
+        for pct in (88, 77, 66):
+            row = select(screen(CHROME), "signin_fre_footer")
+            assert row is not None and row.get("text", "").endswith("crash data to Google. Manage")
+            x, y, right, bottom = map(int, re.findall(r"\d+", row.get("bounds")))
+            assert y > 1676 and bottom - y == 86
+            assert any("mCurrentFocus=" in line and CHROME + "/" in line
+                       for line in shell("dumpsys", "window").splitlines())
+            shell("input", "tap", str(x + (right - x) * pct // 100), str(bottom - 22))
+            nodes = screen(CHROME)
+            if select(nodes, "Make Chrome better") is not None:
+                return nodes
+        raise RuntimeError("missing Chrome reporting settings")
+
+    def reports(nodes):
+        assert select(nodes, "fre_uma_dialog_dismiss_button") is not None
+        check, = [n for n in nodes if n.get("checkable") == "true"]
+        return check
+
+    for attempt in range(2):
+        nodes = manage()
+        if not attempt and reports(nodes).get("checked") == "true":
+            tap(reports(nodes))
+            nodes = screen(CHROME)
+        assert reports(nodes).get("checked") == "false"
+        done = select(nodes, "fre_uma_dialog_dismiss_button")
+        assert done.get("text") == "Done"
+        tap(done)
+    dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
+    assert dismiss.get("text") == "Use without an account"
+    tap(dismiss)
+    for _ in range(5):
+        nodes = screen(CHROME)
+        if select(nodes, "url_bar") is not None:
+            break
+        deny = select(nodes, "No thanks", "Not now")
+        if deny is not None:
+            tap(deny)
+    else:
+        raise RuntimeError("Chrome not ready")
+    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+
+
+def decline_notification(nodes):
+    for package in (APP, "com.android.permissioncontroller", "com.google.android.permissioncontroller"):
+        dialog = [n for n in nodes if n.get("package") == package]
+        if not any("notification" in label(n).lower() for n in dialog):
+            continue
+        if package == APP:
+            deny = select(dialog, "Cancel", "Not now", "Later", "Deny", "No thanks", "Skip")
+        else:
+            deny = select(dialog, "permission_deny_button", "permission_deny_and_dont_ask_again_button")
+        if deny is not None:
+            tap(deny)
+            return True
+    return False
+
+
 def find(predicate, name, *, package=APP, scroll=False):
-    for i in range(5):
-        for node in reversed(screen(None)):
+    for i in range(7):
+        nodes = screen(None)
+        if BROWSER == CHROME and decline_notification(nodes):
+            continue
+        for node in reversed(nodes):
             if node.get("package") == package and predicate(node):
                 return node
         if scroll and i > 0:
@@ -37,8 +125,21 @@ def item(name, **kwargs):
 
 
 def enter(text):
-    tap(find(lambda n: n.get("class") == "android.widget.EditText", "text field"))
-    shell("input", "text", text.replace(" ", "%s"))
+    def field():
+        return find(lambda n: n.get("class") == "android.widget.EditText", "text field")
+
+    tap(field())
+    if BROWSER != CHROME:
+        shell("input", "text", text.replace(" ", "%s"))
+        return
+    # Android 15 dropped characters from a single long input.
+    for _ in range(14):
+        current = field().get("text", "")
+        assert text.startswith(current), "unexpected field content"
+        if current == text:
+            return
+        shell("input", "text", text[len(current):len(current) + 22].replace(" ", "%s"))
+    raise RuntimeError("incomplete FlClash input")
 
 
 def open_app():
@@ -112,6 +213,147 @@ def rejected(node, port):
     return "REJECT" in label(node) and re.search(rf"\b10\.0\.2\.2:{port}\b", label(node))
 
 
+def check_tunnel():
+    routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
+    assert any("dev tun0" in line and (line.startswith("default ") or
+               (line[0].isdigit() and ipaddress.ip_address("10.0.2.2") in
+                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes), "fixture outside TUN"
+
+
+def wait_for_network(transport):
+    # Compare the actual default network with the VPN's underlying network.
+    previous = None
+    last = None
+    for _ in range(20):
+        info = shell("dumpsys", "connectivity")
+        active = re.search(r"Active default network:\s*(\d+)", info)
+        rows = [line for line in info.splitlines() if "NetworkAgentInfo{" in line]
+        state = (active[1] if active else None, [
+            (re.findall(r"network\{(\d+)\}", row)[:1], re.findall(r"Transports:\s*([A-Z|]+)", row)[:1],
+             re.findall(r"UnderlyingNetworks:\s*(\[[0-9, ]*\]|Null)", row)[:1]) for row in rows])
+        if state != last:
+            print("Default and underlying network IDs and transports", state, flush=True)
+            last = state
+        if active:
+            net = active[1]
+            physical = any(f"network{{{net}}}" in row and re.search(rf"Transports:\s*{transport}(?![A-Z|])", row)
+                           for row in rows)
+            vpn = any(re.search(r"InterfaceName:\s*tun0\b", row)
+                      and re.search(rf"Transports:\s*{transport}\|VPN\b", row)
+                      and re.search(rf"UnderlyingNetworks:\s*\[{net}\]", row) for row in rows)
+            if physical and vpn and previous == net:
+                check_tunnel()
+                print("FlClash tun0 underlying network", transport, net, flush=True)
+                return net
+            previous = net if physical and vpn else None
+        else:
+            previous = None
+        time.sleep(1)
+    raise RuntimeError("VPN did not follow " + transport)
+
+
+def handoff(phase, bound):
+    pid = shell("pidof", APP).strip()
+    assert pid.isdecimal()
+    try:
+        # Make the starting transport deterministic even if Android prefers mobile data.
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "disable")
+        wifi = wait_for_network("WIFI")
+        shell("svc", "data", "enable")
+        shell("svc", "wifi", "disable")
+        cell = wait_for_network("CELLULAR")
+        assert cell != wifi
+        probes(phase + "-cellular", bound, (19303,))
+        assert wait_for_network("CELLULAR") == cell and shell("pidof", APP).strip() == pid
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "disable")
+        restored = wait_for_network("WIFI")
+        assert restored != cell
+        probes(phase + "-wifi", bound, (19304,))
+        assert wait_for_network("WIFI") == restored and shell("pidof", APP).strip() == pid
+    finally:
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "enable")
+
+
+def requests_view():
+    if BROWSER != CHROME:
+        item("Back")
+        entries = screen(APP)
+        assert entries, "missing FlClash request view"
+        yield entries
+        return
+    # Chrome background connections can push a new request below the fold.
+    for page in range(12):
+        for _ in range(3):
+            snapshot = shell("am", "instrument", "-w", "-r", "test.routekit/.Fixture")
+            rows = re.search(r"^INSTRUMENTATION_RESULT: rows=(\[.*\])", snapshot, re.M)
+            assert rows and "INSTRUMENTATION_CODE: -1" in snapshot, "missing request snapshot"
+            entries = [{"text": name, "bounds": bounds} for name, bounds in json.loads(rows[1])]
+            if any(label(n) == "Back" for n in entries):
+                break
+            reason = "incomplete tree" if "INSTRUMENTATION_RESULT: tree=incomplete" in snapshot else "missing Back"
+            print("FlClash request view", page, reason, flush=True)
+        else:
+            raise RuntimeError(f"missing FlClash request view on page {page}")
+        yield entries
+        if 0 < page < 11:
+            shell("input", "swipe", "516", "1470", "516", "920", "550")
+
+
+def tap_rejection(port):
+    if BROWSER != CHROME:
+        tap(find(lambda n: rejected(n, port), f"rejected {port}"))
+        return
+    for entries in requests_view():
+        for row in entries:
+            if rejected(row, port):
+                top, bottom = list(map(int, re.findall(r"\d+", row.get("bounds"))))[1::2]
+                if bottom - top > 72 and (top + bottom) // 2 < 1720:
+                    tap(row)
+                    return
+    raise RuntimeError(f"missing exact reject row for {port}")
+
+
+def return_to_flclash():
+    # Keep Chrome running so the control isolates FlClash restarts and network changes.
+    if BROWSER != CHROME:
+        shell("am", "force-stop", BROWSER)
+    open_app()
+
+
+def probes(phase, bound, guards):
+    if phase.endswith(("-wifi", "-cellular")):
+        # Verify a distinct loopback page after each handoff before starting ICE.
+        path = "/" + phase
+        ready = HANDOFF_PAGES[path]
+        assert not ready.is_set(), "stale browser callback"
+        launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
+        assert "Status: ok" in launch, "Chrome did not launch after handoff"
+        assert ready.wait(20), "no page callback after handoff"
+        assert any("mCurrentFocus=" in line and CHROME + "/" in line
+                   for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
+        print("Chrome foreground ready after handoff", phase, flush=True)
+    for port in (3479, *guards):
+        measure(f"flclash-{phase}-{port}", False, package=BROWSER,
+                target=port, rejected=bound and port in guards)
+        if not bound or port not in guards:
+            continue
+        # Inspect the newest request before another STUN probe pushes it down the list.
+        return_to_flclash()
+        tap(item("Tools"))
+        tap(item("Requests"))
+        tap_rejection(port)
+        find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
+        find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
+        print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
+        tap(item("Close"))
+        leave_requests()
+    if not bound:
+        return_to_flclash()
+
+
 def trial(bound, *, restarted=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
@@ -129,41 +371,20 @@ def trial(bound, *, restarted=False):
         find(lambda n: "FlClash wants to set up a VPN" in label(n), "FlClash VPN prompt", package=dialog)
         tap(item("OK", package=dialog))
     item("Stop")
-    routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
-    assert any("dev tun0" in line and (line.startswith("default ") or
-               (line[0].isdigit() and ipaddress.ip_address("10.0.2.2") in
-                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes), "fixture outside TUN"
+    check_tunnel()
     guards = (3478, 19302)
     if restarted:
-        # Check the same unscrolled request view used below before sending any new probes.
+        # Search as far back as tap_rejection before reusing any guard ports.
         tap(item("Tools"))
         tap(item("Requests"))
-        item("Back")
-        entries = screen(APP)
-        assert entries, "missing FlClash request view"
-        for port in guards:
-            assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
+        for entries in requests_view():
+            for port in guards:
+                assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
         print("FlClash restart request view has no prior guard rejections", flush=True)
         leave_requests()
-    for port in (3479, *guards):
-        measure(f"flclash-{phase}-{port}", False, package=WEBVIEW,
-                target=port, rejected=bound and port in guards)
-        if not bound or port not in guards:
-            continue
-        # Inspect the newest request before another STUN probe pushes it down the list.
-        shell("am", "force-stop", WEBVIEW)
-        open_app()
-        tap(item("Tools"))
-        tap(item("Requests"))
-        tap(find(lambda n: rejected(n, port), f"rejected {port}"))
-        find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
-        find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
-        print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
-        tap(item("Close"))
-        leave_requests()
-    if not bound:
-        shell("am", "force-stop", WEBVIEW)
-        open_app()
+    probes(phase, bound, guards)
+    if BROWSER == CHROME and (not bound or restarted):
+        handoff("restart" if restarted else "unbound", bound)
     tap(item("Stop"))
     item("Start")
     assert "dev tun0" not in shell("ip", "-4", "route", "show", "table", "all")
@@ -188,6 +409,20 @@ def run():
             pass
 
         def do_GET(self):
+            if self.path in HANDOFF_PAGES:
+                print("Chrome handoff page requested", self.path, flush=True)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b"<!doctype html><script>fetch(location.pathname + '/ready')</script>")
+                return
+            page = self.path.removesuffix("/ready")
+            if page in HANDOFF_PAGES:
+                HANDOFF_PAGES[page].set()
+                self.send_response(204)
+                self.end_headers()
+                return
             if self.path not in assets:
                 self.send_error(404)
                 return
@@ -218,10 +453,35 @@ def run():
 
 
 if __name__ == "__main__":
+    if __debug__ and sys.argv[1:] == ["--self-test"]:
+        pinned = "    versionName=124.0.6367.219\n"
+        updated = "    versionName=125.0.0.0\n"
+        assert pinned_chrome(pinned)
+        assert not pinned_chrome("") and not pinned_chrome(updated)
+        assert not pinned_chrome(updated + "Hidden system packages:\n" + pinned), "ambiguous Chrome version"
+        raise SystemExit(0)
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
-    run()
+    if sys.argv[1:] not in (["webview"], ["chrome"]):
+        raise SystemExit("expected webview or chrome")
+    if BROWSER == CHROME:
+        prepare_chrome()
+        browser_pid = shell("pidof", CHROME).strip()
+        assert browser_pid.isdecimal()
+    try:
+        run()
+    except Exception:
+        if BROWSER == CHROME:
+            focus = shell("dumpsys", "window").splitlines()
+            print("Chrome failure context",
+                  "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
+                  "same process", shell("pidof com.android.chrome || true").strip() == browser_pid,
+                  "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
+        raise
+    if BROWSER == CHROME:
+        assert shell("pidof", CHROME).strip() == browser_pid, "Chrome process changed during the control"
+        print("Chrome process retained across the FlClash restart and network changes")
