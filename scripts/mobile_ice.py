@@ -16,8 +16,23 @@ PACKAGE = "com.brave.browser"
 
 HOST_JS = rb"""
 function observeHost(flags, address) {
-  if (address.toLowerCase().endsWith(".local")) flags.mdns = true;
-  if (address.startsWith("198.18.") || address.startsWith("198.19.")) flags.benchmark = true;
+  if (/\.local\.?$/i.test(address)) {
+    flags.mdns = true;
+    return;
+  }
+  if (address.startsWith("[") && address.endsWith("]") && address.includes(":"))
+    address = address.slice(1, -1);
+  if (!/^[\da-f:.]+$/i.test(address)) return;
+  // Parse dotted IPv4 as mapped IPv6 so URL requires four decimal octets.
+  if (!address.includes(":")) address = "::ffff:" + address;
+  let canonical;
+  try {
+    canonical = new URL("http://[" + address + "]").hostname;
+  } catch {
+    return;
+  }
+  // c612 and c613 are the two high words of mapped 198.18.0.0/15.
+  if (/^\[::ffff:c61[23]:[\da-f]{1,4}\]$/.test(canonical)) flags.benchmark = true;
 }
 """
 
