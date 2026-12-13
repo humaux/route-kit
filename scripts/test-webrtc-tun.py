@@ -14,6 +14,31 @@ def ip(*args):
     return subprocess.check_output(["ip", *args], text=True)
 
 
+def await_proxy(core, log):
+    # Mihomo binds the listener before it accepts traffic during provider startup.
+    deadline = time.monotonic() + 35
+    with socket.socket() as observer:
+        observer.bind(("127.0.0.1", 0))
+        observer.listen()
+        observer.settimeout(0.5)
+        dest = "127.0.0.1:%d" % observer.getsockname()[1]
+        while core.poll() is None and time.monotonic() < deadline:
+            if "initial rule provider rk-webrtc-guard error" in log.read_text():
+                try:
+                    with socket.create_connection(("127.0.0.1", 17890), timeout=1) as proxy:
+                        proxy.sendall(f"CONNECT {dest} HTTP/1.1\r\nHost: {dest}\r\n\r\n".encode())
+                        if b" 200 " in proxy.recv(512):
+                            proxy.sendall(b"x")
+                            with observer.accept()[0] as peer:
+                                peer.settimeout(1)
+                                if peer.recv(1) == b"x":
+                                    return
+                except (ConnectionError, TimeoutError):
+                    pass
+            time.sleep(0.05)
+    raise RuntimeError("missing cold-start provider error or proxy delivery")
+
+
 def probe(family, source, target, port, reject, log):
     with socket.socket(family, socket.SOCK_DGRAM) as receiver, socket.socket(family, socket.SOCK_DGRAM) as sender:
         receiver.bind((target, port))
@@ -57,15 +82,7 @@ def run(root, profile, seeded):
         ["./mihomo", "-d", str(root)], stdout=output, stderr=subprocess.STDOUT
     ) as core:
         try:
-            deadline = time.monotonic() + 12
-            while core.poll() is None and time.monotonic() < deadline:
-                if "rk19" in dict(socket.if_nameindex()).values():
-                    with socket.socket() as proxy:
-                        if proxy.connect_ex(("127.0.0.1", 17890)) == 0:
-                            break
-                time.sleep(0.05)
-            else:
-                raise RuntimeError("isolated core not ready")
+            await_proxy(core, log)
             for version, family, src, dst in [
                 ("-4", socket.AF_INET, "192.0.2.1", "192.0.2.2"),
                 ("-6", socket.AF_INET6, "2001:db8::1", "2001:db8::2"),
