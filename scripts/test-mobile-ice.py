@@ -1,9 +1,10 @@
-"""Disposable Android CI emulator only. Check STUN delivery and browser mapping without recording addresses."""
+"""Disposable Android and iOS CI simulators only. Check STUN delivery and browser mapping without recording addresses."""
 import os
 import re
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -110,36 +111,41 @@ def policy(choice):
     raise RuntimeError("browser did not return")
 
 
-def measure(label, protected, *, package=PACKAGE, target=0):
+def measure(label, protected, *, package=PACKAGE, target=0, ios=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
+    host = "127.0.0.1" if ios else "10.0.2.2"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.bind(("127.0.0.1", target))
         page = b"""<!doctype html><title>WebRTC control</title><script>
-const pc = new RTCPeerConnection({iceServers:[{urls:"stun:10.0.2.2:%d"}]});
-let done = false, mapped = false;
+const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
+let done = false, mapped = false, mdns = false;
 function finish(status) {
   if (done) return;
   done = true;
   pc.close();
-  fetch("/" + status + (mapped ? "-mapped" : ""));
+  fetch("/" + (mdns ? "mdns/" : "") + status + (mapped ? "-mapped" : ""));
 }
 pc.onicecandidate = e => {
   if (!e.candidate) finish("complete");
   else if (e.candidate.type === "srflx") mapped = true;
+  else if (e.candidate.type === "host" && (e.candidate.address || "").endsWith(".local")) mdns = true;
 };
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
 setTimeout(() => finish("timeout"), 9000);
-</script>""" % udp.getsockname()[1]
+</script>""" % (host.encode(), udp.getsockname()[1])
         state = []
+        masked = []
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_GET(self):
-                if self.path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped"):
-                    state.append(self.path[1:])
+                path = self.path.removeprefix("/mdns")
+                if path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped"):
+                    masked.append(self.path.startswith("/mdns/"))
+                    state.append(path[1:])
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
@@ -149,11 +155,15 @@ setTimeout(() => finish("timeout"), 9000);
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as web:
             port = web.server_port
-            adb("reverse", f"tcp:{port}", f"tcp:{port}")
+            if not ios:
+                adb("reverse", f"tcp:{port}", f"tcp:{port}")
             threading.Thread(target=web.serve_forever, daemon=True).start()
             try:
-                shell("am", "start", "-W", "-a", "android.intent.action.VIEW",
-                      "-d", f"http://127.0.0.1:{port}/", package)
+                url = f"http://127.0.0.1:{port}/"
+                if ios:
+                    subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
+                else:
+                    shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
                 requests = 0
                 udp.settimeout(0.3)
                 deadline = time.monotonic() + 25
@@ -170,13 +180,16 @@ setTimeout(() => finish("timeout"), 9000);
                         requests += 1
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
                         assert peer[0] == "127.0.0.1"
-                        ip = int.from_bytes(socket.inet_aton(peer[0]), "big")
+                        # Safari runs on the responder host. Simulate a distinct NAT mapping
+                        # so ICE cannot discard a mapped candidate identical to its local one.
+                        ip = int.from_bytes(socket.inet_aton("192.0.2.1" if ios else peer[0]), "big")
                         mapped = struct.pack("!HHHHI", 32, 8, 1, peer[1] ^ 0x2112, ip ^ 0x2112a442)
                         udp.sendto(b"\x01\x01\x00\x0c" + data[4:20] + mapped, peer)
             finally:
                 web.shutdown()
-                adb("reverse", "--remove", f"tcp:{port}")
-        print(f"ICE {label} requests={requests} state={state}", flush=True)
+                if not ios:
+                    adb("reverse", "--remove", f"tcp:{port}")
+        print(f"ICE {label} requests={requests} state={state} mdns={masked}", flush=True)
         if protected:
             assert state == ["complete"] and requests == 0, "incomplete or unexpected UDP"
         else:
@@ -184,8 +197,13 @@ setTimeout(() => finish("timeout"), 9000);
 
 
 if __name__ == "__main__":
-    if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
-            or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
+    if not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("requires CI with assertions enabled")
+    if len(sys.argv) == 2 and sys.platform == "darwin":
+        for port in (3478, 3479):
+            measure(f"safari-{port}", False, target=port, ios=sys.argv[1])
+        raise SystemExit(0)
+    if (len(sys.argv) != 1 or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable CI emulator with assertions enabled")
     webview = "org.chromium.webview_shell"

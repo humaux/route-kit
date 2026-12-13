@@ -240,6 +240,6 @@ if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
   curl -fsSL --retry 2 --max-time 180 https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveMonox64.apk -o "$apk"
   printf '%s  %s\n' add482c90b0d4961f411bdc52f160bb3fc4306f67d5c77fd5f787f3b89dafcd9 "$apk" | sha256sum -c -
   adb install "$apk"
-  python3 scripts/test-android-ice.py
+  python3 scripts/test-mobile-ice.py
   adb shell am force-stop com.brave.browser
 fi
