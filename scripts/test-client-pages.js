@@ -9,7 +9,8 @@ const sites = [
   "https://github.com/humaux/route-kit", "https://www.wikipedia.org/", "https://developer.mozilla.org/"
 ];
 
-async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 15000) {
+async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 15000, firstURL = responseURL) {
+  if (firstURL !== responseURL) return { status: "unverified", reason: "destination-changed" };
   // Leave two polls to report a short body before the driver enforces the hard deadline.
   const until = deadline - 250;
   const result = await page.waitForFunction(({ expected, start, until }) => {
@@ -173,7 +174,7 @@ async function main() {
     for (const url of sites) {
       const host = new URL(url).hostname;
       const page = await browser.newPage({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
-      let visit = "first", http = null;
+      let visit = "first", http = null, firstURL;
       try {
         await page.addInitScript(() => {
           new PerformanceObserver(list => {
@@ -193,7 +194,8 @@ async function main() {
           }
           const start = await page.waitForFunction(() => performance.timeOrigin, undefined,
             { timeout: Math.max(1, deadline - Date.now()) });
-          const metric = await readPage(page, response.url(), await start.jsonValue(), deadline);
+          if (visit === "first") firstURL = response.url();
+          const metric = await readPage(page, response.url(), await start.jsonValue(), deadline, firstURL);
           console.log(JSON.stringify({ host, visit, http, ...metric }));
           if (metric.status !== "observed") break;
           if (visit === "repeat") pairs++;
