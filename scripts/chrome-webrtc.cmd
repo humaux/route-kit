@@ -15,7 +15,8 @@ set "port=%~2"
 if not defined port goto usage
 setlocal EnableDelayedExpansion
 set "rest=!port!"
-for %%D in (0 1 2 3 4 5 6 7 8 9) do set "rest=!rest:%%D=!"
+rem Once all digits are removed, cmd treats the variable as undefined.
+for %%D in (0 1 2 3 4 5 6 7 8 9) do if defined rest set "rest=!rest:%%D=!"
 if defined rest goto usage
 if "!port:~0,1!"=="0" goto usage
 if not "!port:~5!"=="" goto usage
