@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 16355)
-Total output lines: 467
-
 # route-kit
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
@@ -247,7 +244,90 @@ If you keep the smaller `route-kit-mihomo.js` with external providers, follow th
 
 Open the connection details for the slow page. If a domestic host such as `www.toutiao.com` uses `MATCH` and the `route-kit` proxy, check the rule-provider downloads. Refresh failed sets and try a new connection after all nine have loaded. An empty `rk-reject` can also send requests that should be blocked to the default proxy.
 
-The online script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this ini…1855 tokens truncated…equires confirmation.
+The online script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this initial list. [Windows test details](docs/adr/0002-client-distribution.md#4-客户端实测表)
+
+### FlClash: downloads get slow when domestic and overseas traffic run together
+
+Domestic direct traffic and proxied traffic share one uplink. Overseas nodes have high latency, so when bandwidth is tight the proxied side usually degrades first. In TUN mode, direct traffic also passes through FlClash, so the phone's CPU can become the bottleneck.
+
+Suggested settings:
+
+- **Access control** → app access control, in blacklist mode: select the apps that are domestic-only (app stores, video, music). The app describes this mode as “Selected apps are excluded from the VPN”, so those apps never enter FlClash. Keep browsers and apps that need WebRTC protection off this list.
+- **Stack mode** (in the network config page): if it is currently `gvisor`, try `system` or `mixed`.
+
+To find the slow connection, open the connections page, pick the slow connection, and check which rule it matched and which outbound it used.
+
+Setting names were checked against `arb/intl_en.arb` and `arb/intl_zh.arb` in [concord-net/FlClash](https://github.com/concord-net/FlClash) on 2026-12-11, and `stackMode` is defined in `lib/views/config/network.dart`. Menu paths differ between releases; if a name does not match your build, follow the client UI.
+
+### Shadowrocket and Surge
+
+- Shadowrocket · Add a configuration by URL and select configuration routing. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
+- Surge · Install a module by URL. Set both `proxy` and `ai` to existing policies. They can use the same policy. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
+
+This manual **Surge** excerpt shows five of the nine sets. Replace `<tag>` with one release tag and `<your-proxy-group>` with an existing policy. Insert the omitted sets in [table order](#rule-sets) before `FINAL`.
+
+For **Shadowrocket**, change every `DOMAIN-SET` to `RULE-SET` and use `PROXY` for `<your-proxy-group>`. Both clients use `RULE-SET` for the guard.
+
+```ini
+[Rule]
+DOMAIN,my-own-host.example.com,DIRECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-private.txt,DIRECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-webrtc-guard.list,REJECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
+FINAL,<your-proxy-group>
+```
+
+### sing-box 1.14+
+
+Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
+
+```json
+{
+  "route": {
+    "rule_set": [{
+      "type": "remote",
+      "tag": ["private", "webrtc-guard", "ai-block", "ai", "ai-ip", "reject", "proxy", "direct", "cn-ip"],
+      "format": "binary",
+      "url": "https://github.com/humaux/route-kit/releases/latest/download/sing-box-{tag}.srs",
+      "http_client": { "version": 1 }
+    }],
+    "rules": [
+      {"rule_set": ["private"], "action": "route", "outbound": "direct"},
+      {"rule_set": ["webrtc-guard"], "action": "reject"},
+      {"rule_set": ["ai-block"], "action": "reject"},
+      {"rule_set": ["ai"], "action": "route", "outbound": "ai"},
+      {"rule_set": ["ai-ip"], "action": "route", "outbound": "ai"},
+      {"rule_set": ["reject"], "action": "reject"},
+      {"rule_set": ["proxy"], "action": "route", "outbound": "proxy"},
+      {"rule_set": ["direct"], "action": "route", "outbound": "direct"},
+      {"rule_set": ["cn-ip"], "action": "route", "outbound": "direct"}
+    ],
+    "final": "proxy"
+  }
+}
+```
+
+### v2rayN and v2rayNG
+
+Pin all three URLs to the same release before importing. Replace `latest/download` with the same `download/<tag>` in each URL. Refresh all three together and export your rules before replacing them.
+
+- GeoSite · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geosite.dat`
+- GeoIP · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geoip.dat`
+- Routing · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-v2rayn-routing.json`
+
+In v2rayN 7.25.6 keep both custom files beside the stock data files. Import the JSON URL in a dedicated routing rule set. In v2rayNG 2.3.15 add both data URLs under resource files, use the complete file names as remarks and download the resources. Import the JSON **contents** from the clipboard. See [replacement and backup details](docs/adr/0002-client-distribution.md#v2rayn-和-v2rayng-导入).
+
+## Commands
+
+The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
+
+- `route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
+- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table. An empty table is an error.
+- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--dns-host <host>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default). Use `--dns-host` to choose the hostname to resolve for the DNS fake-IP check (default `api.anthropic.com`). Use `--stun` to supply a comma-separated list of endpoints for the WebRTC probe (default `stun.l.google.com:19302,stun.cloudflare.com:3478`). Supplying any first-match input requests verification. Input errors name the failing option or upstream stage without printing the file path or its contents. Doctor prints the full report and exits with status 1 on a sample mismatch, an empty or null sample table, missing required input, or failure to load or assemble rules or samples.
+- `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
+- `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply] [--force] [--yes]` previews changes by default. With `--apply`, review the system changes and type `CONFIRM` at the terminal. For non-interactive use, pass `--apply --yes`. The tool saves the original settings before the first change (`0600` on Unix) and logs each step to stderr. `--force` allows overwriting the backup and still requires confirmation.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
 - `route-kit claude-clean <plan|apply> [--level low|medium|high|all] [--data <dir>] [--config-dir <dir>] [--json] [--apply] [--yes] [--old-backups <dir>] [--skip-process-check] [--verbose]` deletes the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
 - `route-kit version` prints the release tag.
