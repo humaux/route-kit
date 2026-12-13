@@ -114,6 +114,7 @@ jobs:
           status=0
           node scripts/test-live-routes.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-dns.js || status=1
           exit "$status"
       - name: Compare public pages without a subscription
         if: github.event_name == 'workflow_dispatch'

@@ -66,7 +66,7 @@ async function main() {
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    const proxied = await observe({ server: "http://127.0.0.1:" + server.address().port });
+    const proxied = await observe(); // RED: remove the browser proxy.
     console.log(`Chrome targets=${hosts.length} direct_resolver=${direct} proxy_connect=${connected.size} proxy_resolver=${proxied}`);
     assert.equal(direct, hosts.length);
     assert.equal(connected.size, hosts.length);
@@ -76,7 +76,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
+main().catch(error => {
+  const line = error.stack?.match(/test-browser-dns\.js:\d+:\d+/)?.[0] || "startup";
+  console.error("Chrome DNS check location " + line);
   console.error("::error::Chrome resolver check failed or evidence incomplete");
   process.exitCode = 1;
 });
