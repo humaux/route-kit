@@ -104,3 +104,61 @@ func TestDoctorFirstMatchFlagsAndReports(t *testing.T) {
 		})
 	}
 }
+
+type doctorProbes []port.StunCandidate
+
+func (doctorProbes) Lookup(context.Context) ([]port.EgressObservation, error) {
+	return []port.EgressObservation{{IP: "198.51.100.42", Timezone: "UTC"}}, nil
+}
+
+func (p doctorProbes) Probe(context.Context, []string) []port.StunCandidate {
+	return p
+}
+
+func TestDoctorSTUNEvidenceReports(t *testing.T) {
+	const match = "198.51.100.42"
+	const mismatch = "203.0.113.9"
+	for _, tc := range []struct {
+		probes        doctorProbes
+		count, status string
+	}{
+		{doctorProbes{{IP: "198.18.0.1"}}, "special_use", "blocked_or_unknown"},
+		{doctorProbes{{IP: "2001:db8::1"}}, "no_same_family_egress", "blocked_or_unknown"},
+		{doctorProbes{{IP: mismatch, Error: "private details"}}, "probe_failed", "blocked_or_unknown"},
+		{doctorProbes{{IP: "invalid"}}, "probe_failed", "blocked_or_unknown"},
+		{doctorProbes{{IP: "::ffff:" + match}}, "same_family_match", "aligned"},
+		{doctorProbes{{IP: mismatch}, {IP: match}}, "same_family_mismatch", "possible_leak"},
+	} {
+		t.Run(tc.count, func(t *testing.T) {
+			rep, err := app.Doctor(context.Background(), app.DoctorConfig{SystemZone: "UTC"},
+				app.DoctorPorts{GeoIP: tc.probes, Stun: tc.probes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var text, data bytes.Buffer
+			if err := writeDoctorReport(&text, rep, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeDoctorReport(&data, rep, false, true); err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{match, mismatch, "198.18.0.1", "2001:db8::1", "private details"} {
+				if strings.Contains(text.String(), secret) || strings.Contains(data.String(), secret) {
+					t.Fatal("unredacted STUN output")
+				}
+			}
+			for _, want := range []string{"webrtc: status=" + tc.status, "scope=stun_only", "browser ICE candidates not observable", tc.count + "=1"} {
+				if !strings.Contains(text.String(), want) {
+					t.Errorf("missing %q in text report: %s", want, text.String())
+				}
+			}
+			var got struct{ WebRTC map[string]any }
+			if err := json.Unmarshal(data.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.WebRTC["scope"] != "stun_only" || got.WebRTC["status"] != tc.status || got.WebRTC[tc.count] != float64(1) {
+				t.Errorf("unexpected JSON report: %s", data.String())
+			}
+		})
+	}
+}
