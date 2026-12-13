@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cold starts on a fresh CI emulator. No subscription, VPN, or permission grants.
+# Only the separate --flclash manual control uses an emulator VPN. No live subscription.
 set -euo pipefail
 
 [[ ${GITHUB_ACTIONS:-} == true && -r /dev/kvm && -w /dev/kvm ]]
@@ -231,6 +231,10 @@ check_client() {
 check_client com.follow.clash/.MainActivity \
   https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk \
   fae678434875ef83d93ca4fd73b7ed165933f627ee36f498fb122c5baa9e2a3d
+if [[ ${1:-} == --flclash ]]; then
+  python3 scripts/test-flclash-android.py
+  exit 0
+fi
 check_client com.v2ray.ang/.ui.main.MainActivity \
   https://github.com/2dust/v2rayNG/releases/download/2.3.15/v2rayNG_2.3.15_x86_64.apk \
   6c5276597d913c1330334b99d03b273201834cf475ab6aa709f7413097613bd5
@@ -240,6 +244,6 @@ if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
   curl -fsSL --retry 2 --max-time 180 https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveMonox64.apk -o "$apk"
   printf '%s  %s\n' add482c90b0d4961f411bdc52f160bb3fc4306f67d5c77fd5f787f3b89dafcd9 "$apk" | sha256sum -c -
   adb install "$apk"
-  python3 scripts/test-mobile-ice.py
+  python3 scripts/mobile_ice.py
   adb shell am force-stop com.brave.browser
 fi

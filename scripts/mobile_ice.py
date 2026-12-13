@@ -22,7 +22,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def screen():
+def screen(package=PACKAGE):
     # A transition can leave the previous XML on disk even when dump exits zero.
     for _ in range(4):
         xml = shell('f=/data/local/tmp/rk-browser.xml; : > "$f"; '
@@ -33,11 +33,13 @@ def screen():
         raise RuntimeError("no fresh Android UI hierarchy")
     nodes = list(ET.fromstring(xml).iter("node"))
     packages = {node.get("package") for node in nodes}
-    if PACKAGE not in packages:
+    if package is None:
+        return nodes
+    if package not in packages:
         if packages.intersection({"com.android.permissioncontroller", "com.google.android.permissioncontroller"}):
             shell("input", "keyevent", "BACK")
         return []
-    return [n for n in nodes if n.get("package") == PACKAGE]
+    return [n for n in nodes if n.get("package") == package]
 
 
 def select(nodes, *labels):
@@ -111,7 +113,7 @@ def policy(choice):
     raise RuntimeError("browser did not return")
 
 
-def measure(label, protected, *, package=PACKAGE, target=0, ios=None):
+def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
@@ -199,7 +201,10 @@ setTimeout(() => finish("timeout"), 9000);
                     adb("reverse", "--remove", f"tcp:{port}")
         print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} mdns={masked}", flush=True)
         assert ready.is_set(), "browser did not start ICE control"
-        if protected:
+        if rejected:
+            # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
+            assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"
+        elif protected:
             assert state == ["complete"] and requests == 0, "incomplete or unexpected UDP"
         else:
             assert state == ["complete-mapped"] and requests > 0, "missing STUN response or mapping"
