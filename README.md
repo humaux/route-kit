@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 11088)
-Total output lines: 381
-
 # route-kit
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
@@ -210,7 +207,14 @@ Manual profile snippet (replace `<your-proxy-group>` with a policy that exists i
 [Rule]
 DOMAIN,my-own-host.example.com,DIRECT
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
-DOMAIN-SET,https://github.com/huma…88 tokens truncated…`ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
+FINAL,<your-proxy-group>
+```
+
+### sing-box 1.14+
+
+Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
 
 ```json
 {
