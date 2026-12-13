@@ -14,7 +14,11 @@ function reference(proxied) {
   const res = spawnSync("curl", ["-qfs", ...args, "--max-time", "8", "--max-filesize", "128",
     "--write-out", "\n%{http_code}", "https://api.ipify.org/"], { encoding: "utf8", timeout: 9500 });
   if (res.status !== 0) return null;
-  const [ip, code, other] = res.stdout.trim().split(/\s+/);
+  return parseReference(res.stdout);
+}
+
+function parseReference(text) {
+  const [ip, code, other] = text.trim().split(/\s+/);
   if (other !== undefined) return null;
   return code === "200" && isIPv4(ip) ? ip : null;
 }
@@ -111,6 +115,9 @@ async function main() {
     assert.equal(check("srflx", a, null).evidence, "inconclusive");
     assert.equal(check("relay", a).evidence, "inconclusive");
     assert.equal(summarize([], a, b).evidence, "inconclusive");
+    console.log("Checking that non-public IPs cannot serve as HTTPS references");
+    for (const ip of ["198.18.0.1", "10.0.0.1", "100.64.0.1", "127.0.0.1", a, b, "invalid"])
+      assert.equal(parseReference(ip + "\n200"), null);
     console.log("ICE attribution checks passed");
     return;
   }

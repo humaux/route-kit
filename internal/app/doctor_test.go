@@ -139,6 +139,8 @@ func TestDoctorWebRTCEvidence(t *testing.T) {
 		{"100.127.255.254", egress, "blocked_or_unknown"},
 		{"10.0.0.1", "10.0.0.1", "blocked_or_unknown"},
 		{"invalid", egress, "blocked_or_unknown"},
+		{"2001:db8::1", egress, "blocked_or_unknown"},
+		{egress, "2001:db8::1", "blocked_or_unknown"},
 		{egress, "::ffff:198.51.100.42", "aligned"},
 		{"::ffff:198.51.100.42", egress, "aligned"},
 		{"2001:0db8:0:0:0:0:0:1", "2001:db8::1", "aligned"},
