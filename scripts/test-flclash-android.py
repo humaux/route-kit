@@ -223,12 +223,19 @@ def check_tunnel():
 def wait_for_network(transport):
     # Compare the actual default network with the VPN's underlying network.
     previous = None
+    last = None
     for _ in range(20):
         info = shell("dumpsys", "connectivity")
         active = re.search(r"Active default network:\s*(\d+)", info)
+        rows = [line for line in info.splitlines() if "NetworkAgentInfo{" in line]
+        state = (active[1] if active else None, [
+            (re.findall(r"network\{(\d+)\}", row)[:1], re.findall(r"Transports:\s*([A-Z|]+)", row)[:1],
+             re.findall(r"UnderlyingNetworks:\s*(\[[0-9, ]*\]|Null)", row)[:1]) for row in rows])
+        if state != last:
+            print("Default and underlying network IDs and transports", state, flush=True)
+            last = state
         if active:
             net = active[1]
-            rows = [line for line in info.splitlines() if "NetworkAgentInfo{" in line]
             physical = any(f"network{{{net}}}" in row and re.search(rf"Transports:\s*{transport}(?![A-Z|])", row)
                            for row in rows)
             vpn = any(re.search(r"InterfaceName:\s*tun0\b", row)
@@ -248,19 +255,26 @@ def wait_for_network(transport):
 def handoff(phase, bound):
     pid = shell("pidof", APP).strip()
     assert pid.isdecimal()
-    wifi = wait_for_network("WIFI")
     try:
+        # Make the starting transport deterministic even if Android prefers mobile data.
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "disable")
+        wifi = wait_for_network("WIFI")
+        shell("svc", "data", "enable")
         shell("svc", "wifi", "disable")
         cell = wait_for_network("CELLULAR")
         assert cell != wifi
         probes(phase + "-cellular", bound, (19303,))
         assert wait_for_network("CELLULAR") == cell and shell("pidof", APP).strip() == pid
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "disable")
+        restored = wait_for_network("WIFI")
+        assert restored != cell
+        probes(phase + "-wifi", bound, (19304,))
+        assert wait_for_network("WIFI") == restored and shell("pidof", APP).strip() == pid
     finally:
         shell("svc", "wifi", "enable")
-    restored = wait_for_network("WIFI")
-    assert restored != cell
-    probes(phase + "-wifi", bound, (19304,))
-    assert wait_for_network("WIFI") == restored and shell("pidof", APP).strip() == pid
+        shell("svc", "data", "enable")
 
 
 def requests_view():
