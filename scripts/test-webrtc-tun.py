@@ -57,7 +57,11 @@ def probe(family, source, target, port, reject, log):
         destination = f"[{target}]" if family == socket.AF_INET6 else target
         marker = f"{destination}:{port} match {expected}"
         assert data == (None if reject else b"tun"), (marker, data)
-        assert any("[UDP]" in line and marker in line for line in log.read_text().splitlines()), marker
+        deadline = time.monotonic() + 1
+        while not any("[UDP]" in line and marker in line for line in log.read_text().splitlines()):
+            if time.monotonic() >= deadline:
+                raise AssertionError(marker)
+            time.sleep(0.02)
         print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
 
 
