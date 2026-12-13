@@ -93,6 +93,7 @@ async function withSitePage(directBrowser, visit) {
   if (directBrowser) {
     const page = await directBrowser.newPage(options);
     try {
+      await checkRestrictedUDP("public-pages", await page.context().newPage());
       return await visit(page);
     } finally {
       await page.context().close();

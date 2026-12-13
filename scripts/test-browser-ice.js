@@ -163,6 +163,32 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
 const profiles = ["default", "udp-policy-requested", "udp-launch"];
 let chromeVersion;
 
+function prepareLauncher(root, ...extra) {
+  const [program, ...params] = process.platform === "win32"
+    ? ["cmd.exe", "/d", "/c", "scripts\\chrome-webrtc.cmd", "--prepare-only"]
+    : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
+  return spawnSync(program, [...params, ...extra], { encoding: "utf8", timeout: 15000,
+    env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
+}
+
+function checkLauncherPorts() {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-ports-"));
+  try {
+    for (const args of [[], ["0"], ["01"], ["65536"], ["-1"], ["127.0.0.1:80"], ["80", "extra"]]) {
+      const result = prepareLauncher(root, "--proxy-port", ...args);
+      assert.equal(result.status, 2, "launcher accepted invalid proxy port");
+      assert.deepEqual(fs.readdirSync(root), []);
+    }
+    for (const port of ["1", "65535"]) {
+      const result = prepareLauncher(root, "--proxy-port", port);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout.trim().split(/\r?\n/)[1], "--proxy-server=http://127.0.0.1:" + port);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function withChrome(proxied, profileMode, visit, options = {}) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
@@ -173,11 +199,7 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
   try {
     if (profileMode === "udp-launch") {
       // Exercise the user-facing launcher's profile without opening an interactive window.
-      const [program, ...params] = process.platform === "win32"
-        ? ["cmd.exe", "/d", "/c", "scripts\\chrome-webrtc.cmd", "--prepare-only"]
-        : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
-      const result = spawnSync(program, params, { encoding: "utf8", timeout: 15000,
-        env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
+      const result = prepareLauncher(root);
       assert.equal(result.status, 0, "Chrome profile setup failed");
       const folders = fs.readdirSync(root).filter(name => /^route-kit-chrome-[a-zA-Z0-9-]+$/.test(name));
       assert.equal(folders.length, 1, "expected one new Chrome profile");
@@ -291,6 +313,7 @@ async function main() {
   const mode = process.argv[2];
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
+    checkLauncherPorts();
     if (process.platform === "win32") {
       const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-missing-"));
       try {
