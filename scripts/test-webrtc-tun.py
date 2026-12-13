@@ -152,7 +152,7 @@ def run(root, profile, seeded):
         "mixed-port": 17890, "ipv6": True, "mode": "rule", "find-process-mode": "off",
         "tun": {
             "enable": True, "stack": "gvisor", "device": "rk19", "auto-route": False,
-            "dns-hijack": ["any:5353"],
+            "dns-hijack": ["any:53"],
         },
         "dns": {
             "enable": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
