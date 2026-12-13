@@ -163,7 +163,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
 const profiles = ["default", "udp-policy-requested", "udp-launch"];
 let chromeVersion;
 
-async function gather(proxied, profileMode, localPort) {
+async function withChrome(proxied, profileMode, visit, options = {}) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
@@ -190,7 +190,7 @@ async function gather(proxied, profileMode, localPort) {
       }), { mode: 0o600 });
     }
     context = await chromium.launchPersistentContext(profile, {
-      channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
+      ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
       proxy: proxied ? { server: proxy } : undefined, args
     });
     const version = context.browser()?.version();
@@ -198,12 +198,31 @@ async function gather(proxied, profileMode, localPort) {
     chromeVersion ??= version;
     assert.equal(version, chromeVersion, "Chrome build changed between profiles");
     if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
+    return await visit(context);
+  } finally {
+    try {
+      await context?.close();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+}
+
+async function gather(proxied, profileMode, localPort) {
+  return withChrome(proxied, profileMode, async context => {
     const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
-    const page = await context.newPage();
+    const sample = await collectICE(context, localPort);
+    return { ...sample, exit, exit6 };
+  });
+}
+
+async function collectICE(context, localPort) {
+  const page = await context.newPage();
+  try {
     // The ICE page is local. No media, peer or signaling server.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto("https://privacy.invalid/", { timeout: 5000 });
-    const sample = await page.evaluate(async port => {
+    return await page.evaluate(async port => {
       const pc = new RTCPeerConnection({ iceServers: [
         { urls: port ? ["stun:127.0.0.1:" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
       ] });
@@ -225,19 +244,14 @@ async function gather(proxied, profileMode, localPort) {
         pc.close();
       }
     }, localPort);
-    return { ...sample, exit, exit6 };
   } finally {
-    try {
-      await context?.close();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
-    }
+    await page.close();
   }
 }
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode) {
+async function localUDP(profileMode, context) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
@@ -248,7 +262,8 @@ async function localUDP(profileMode) {
   try {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
-    const { state } = await gather(true, profileMode, socket.address().port);
+    const port = socket.address().port;
+    const { state } = context ? await collectICE(context, port) : await gather(true, profileMode, port);
     console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state };
   } finally {
@@ -256,14 +271,20 @@ async function localUDP(profileMode) {
   }
 }
 
-async function checkLocalUDP() {
+async function checkDefaultUDP() {
   const baseline = await localUDP("default");
   assert.ok(baseline.requests > 0, "no STUN control packet");
-  for (const profile of profiles.slice(1)) {
-    const restricted = await localUDP(profile);
-    assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
-    assert.equal(restricted.state, "complete", "incomplete ICE observation");
-  }
+}
+
+async function checkRestrictedUDP(profile, context) {
+  const restricted = await localUDP(profile, context);
+  assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
+  assert.equal(restricted.state, "complete", "incomplete ICE observation");
+}
+
+async function checkLocalUDP() {
+  await checkDefaultUDP();
+  for (const profile of profiles.slice(1)) await checkRestrictedUDP(profile);
 }
 
 async function main() {
@@ -383,7 +404,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
+module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP };
+
+if (require.main === module) main().catch(() => {
   console.error("::error::ICE observation could not run");
   process.exitCode = 1;
 });

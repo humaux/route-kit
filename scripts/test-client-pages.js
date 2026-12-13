@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { chromium, errors } = require("playwright-core");
+const { checkDefaultUDP, checkRestrictedUDP } = require("./test-browser-ice");
 
 const sites = [
   "https://news.qq.com/", "https://www.toutiao.com/", "https://www.douyin.com/",
@@ -90,7 +91,8 @@ async function readPage(page, responseURL, timeOrigin, deadline = Date.now() + 1
 async function main() {
   const offline = process.argv[2] === "--self-test";
   const direct = process.argv[2] === "--public";
-  assert.equal(process.argv.length, offline || direct ? 3 : 2);
+  const check = process.argv[2] === "--check-proxy";
+  assert.equal(process.argv.length, offline || direct || check ? 3 : 2);
   const browser = await chromium.launch({
     channel: "chrome", chromiumSandbox: true,
     args: direct ? ["--disable-background-networking", "--no-proxy-server"] : ["--disable-background-networking"],
@@ -170,10 +172,13 @@ async function main() {
       console.log("Chrome offline content and challenge checks passed");
       return;
     }
+    if (!direct) await checkDefaultUDP();
     let pairs = 0;
-    for (const url of sites) {
+    for (const url of check ? sites.slice(0, 1) : sites) {
       const host = new URL(url).hostname;
       const page = await browser.newPage({ acceptDownloads: false, locale: "zh-CN", serviceWorkers: "block" });
+      if (!direct) await checkRestrictedUDP("client-pages", page.context());
+      if (check) return;
       let visit = "first", http = null, firstURL;
       try {
         await page.addInitScript(() => {
@@ -215,6 +220,11 @@ async function main() {
 }
 
 main().catch(error => {
+  if (process.argv[2] === "--check-proxy") {
+    console.error("::error::Chrome proxy page WebRTC check failed");
+    process.exitCode = 1;
+    return;
+  }
   if (process.argv[2] === "--self-test") {
     const line = error.stack?.match(/test-client-pages\.js:\d+:\d+/)?.[0];
     console.error("::error::Chrome offline check failed at " + (line || "startup"));
