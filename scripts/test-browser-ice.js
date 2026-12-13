@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const { isIP, BlockList } = require("node:net");
 const fs = require("node:fs");
+const path = require("node:path");
 const { chromium } = require("playwright-core");
 const { observation } = require("./route-observation");
 const proxy = "http://127.0.0.1:17890";
@@ -165,11 +166,23 @@ let chromeVersion;
 async function gather(proxied, profileMode, localPort) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
-  if (profileMode === "udp-launch") args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
-  const profile = fs.mkdtempSync(require("node:path").join(base, "route-kit-ice-"));
+  const root = fs.mkdtempSync(path.join(base, "route-kit-ice-"));
+  let profile = root;
   let context;
   try {
+    if (profileMode === "udp-launch") {
+      // Exercise the user-facing launcher's profile without opening an interactive window.
+      const [program, ...params] = process.platform === "win32"
+        ? ["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/chrome-webrtc.ps1", "-PrepareOnly"]
+        : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
+      const result = spawnSync(program, params, { encoding: "utf8", timeout: 15000,
+        env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
+      assert.equal(result.status, 0, "Chrome profile setup failed");
+      profile = result.stdout.trim();
+      assert.equal(path.dirname(profile), root);
+      assert.match(path.basename(profile), /^route-kit-chrome-[a-zA-Z0-9-]+$/);
+    }
     if (profileMode === "udp-policy-requested") {
       fs.mkdirSync(profile + "/Default", { mode: 0o700 });
       fs.writeFileSync(profile + "/Default/Preferences", JSON.stringify({
@@ -217,7 +230,7 @@ async function gather(proxied, profileMode, localPort) {
     try {
       await context?.close();
     } finally {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 }
