@@ -40,10 +40,11 @@ function resolverTargets(file) {
     if (type === system && jobs.has(source.id)) tasks.add(jobs.get(source.id));
   }
   assert.equal(requested.size, urls.length);
-  const result = { lookups: lookups.size, nqe: quality.size, jobs: new Set(jobs.values()).size,
-    transactions: transactions.size, system: tasks.size, resolved: new Set([...transactions, ...tasks]).size };
+  const jobHosts = new Set(jobs.values()), resolvedHosts = new Set([...transactions, ...tasks]);
+  const result = { lookups: lookups.size, nqe: quality.size, jobs: jobHosts.size,
+    transactions: transactions.size, system: tasks.size, resolved: resolvedHosts.size };
   console.log('DNS counts ' + JSON.stringify(result));
-  return result;
+  return { ...result, jobHosts, resolvedHosts };
 }
 
 async function observe(proxy) {
@@ -91,6 +92,13 @@ async function main() {
     assert.equal(connected.size, hosts.length);
     assert.equal(proxied.jobs, 0);
     assert.equal(proxied.resolved, 0);
+    connected.clear();
+    const bypass = hosts.slice(0, 3);
+    const mixed = await observe({ server: "http://127.0.0.1:" + server.address().port, bypass: bypass.join(",") });
+    assert.deepEqual(connected, new Set(hosts.slice(3).map(host => host + ":443")));
+    assert.deepEqual(mixed.jobHosts, new Set(bypass));
+    assert.deepEqual(mixed.resolvedHosts, new Set(bypass));
+    console.log("Chrome mixed routes: 3 direct DNS targets and 3 different CONNECT targets");
   } finally {
     server.close();
   }

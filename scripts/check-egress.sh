@@ -3,14 +3,19 @@ set -euo pipefail
 
 # Do not print the observed address or an upstream error page.
 if ! curl -qfsS --proxy http://127.0.0.1:17890 --noproxy '' --max-time 20 \
-    --max-filesize 128 --retry 1 --retry-delay 1 -w '\n%{http_code}' https://api.ipify.org 2>/dev/null |
+    --max-filesize 128 --retry 1 --retry-delay 1 \
+    -w '\n%{http_code} %{num_connects} %{num_retries} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
+    https://api.ipify.org 2>/dev/null |
     python3 -c '
-import ipaddress, sys
-body, code = sys.stdin.read().rsplit("\n", 1)
+import ipaddress, re, sys
+body, summary = sys.stdin.read().rsplit("\n", 1)
+code, _, timing = summary.partition(" ")
 if code != "200":
     sys.exit(3)
 ip = ipaddress.ip_address(body.strip())
-sys.exit(not ip.is_global or ip.is_multicast or bool(getattr(ip, "scope_id", None)))
+if not ip.is_global or ip.is_multicast or getattr(ip, "scope_id", None):
+    sys.exit(1)
+print(timing if re.fullmatch(r"[0-9. ]{1,128}", timing) else "")
 ' 2>/dev/null; then
   case "${PIPESTATUS[0]}:${PIPESTATUS[1]}" in
     22:*|0:3) reason='unexpected HTTP status' ;;
@@ -22,4 +27,3 @@ sys.exit(not ip.is_global or ip.is_multicast or bool(getattr(ip, "scope_id", Non
   echo "::error::proxy egress check failed ($reason)" >&2
   exit 1
 fi
-echo "egress reachable through proxy: yes"

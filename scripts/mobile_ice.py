@@ -124,12 +124,12 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
         page = b"""<!doctype html><title>WebRTC control</title><script>
 fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
-let done = false, mapped = false, mdns = false;
+let done = false, mapped = false, mdns = false, benchmark = false;
 function finish(status) {
   if (done) return;
   done = true;
   pc.close();
-  fetch("/" + (mdns ? "mdns/" : "") + status + (mapped ? "-mapped" : ""));
+  fetch("/" + (benchmark ? "benchmark/" : "") + (mdns ? "mdns/" : "") + status + (mapped ? "-mapped" : ""));
 }
 pc.onicecandidate = e => {
   if (!e.candidate) finish("complete");
@@ -137,7 +137,11 @@ pc.onicecandidate = e => {
     if (e.candidate.address !== "%s") finish("error");
     else mapped = true;
   }
-  else if (e.candidate.type === "host" && (e.candidate.address || "").endsWith(".local")) mdns = true;
+  else if (e.candidate.type === "host") {
+    const address = e.candidate.address || "";
+    if (address.toLowerCase().endsWith(".local")) mdns = true;
+    if (address.startsWith("198.18.") || address.startsWith("198.19.")) benchmark = true;
+  }
 };
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
@@ -145,6 +149,7 @@ setTimeout(() => finish("timeout"), 9000);
 </script>""" % (host.encode(), udp.getsockname()[1], mapping.encode())
         state = []
         masked = []
+        benchmark = []
         ready = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
@@ -154,9 +159,10 @@ setTimeout(() => finish("timeout"), 9000);
             def do_GET(self):
                 if self.path == "/ready":
                     ready.set()
-                path = self.path.removeprefix("/mdns")
+                path = self.path.removeprefix("/benchmark").removeprefix("/mdns")
                 if path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped", "/error-mapped"):
-                    masked.append(self.path.startswith("/mdns/"))
+                    masked.append("/mdns/" in self.path)
+                    benchmark.append(self.path.startswith("/benchmark/"))
                     state.append(path[1:])
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
@@ -199,7 +205,8 @@ setTimeout(() => finish("timeout"), 9000);
                 web.shutdown()
                 if not ios:
                     adb("reverse", "--remove", f"tcp:{port}")
-        print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} mdns={masked}", flush=True)
+        print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} "
+              f"mdns={masked} benchmarkHost={benchmark}", flush=True)
         assert ready.is_set(), "browser did not start ICE control"
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
