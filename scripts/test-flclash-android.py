@@ -17,6 +17,8 @@ APP = "com.follow.clash"
 CHROME = "com.android.chrome"
 BROWSER = CHROME if sys.argv[1:] == ["chrome"] else "org.chromium.webview_shell"
 BASE = "http://127.0.0.1:18084"
+HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
+                 for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network "
              "access service, and has no partnership, agency, or guarantee relationship with any provider of such services.")
 
@@ -294,11 +296,15 @@ def tap_rejection(port):
 
 def probes(phase, bound, guards):
     if phase.endswith(("-wifi", "-cellular")):
-        # Verify foreground startup separately from the new ICE page after handoff.
-        launch = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
-                       "-c", "android.intent.category.LAUNCHER", CHROME)
+        # Verify a distinct loopback page after each handoff before starting ICE.
+        path = "/" + phase
+        ready = HANDOFF_PAGES[path]
+        assert not ready.is_set(), "stale browser callback"
+        launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
         assert "Status: ok" in launch, "Chrome did not launch after handoff"
-        find(lambda n: n.get("resource-id", "").endswith("/url_bar"), "Chrome address bar", package=CHROME)
+        assert ready.wait(20), "no page callback after handoff"
+        assert any("mCurrentFocus=" in line and CHROME + "/" in line
+                   for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
         print("Chrome foreground ready after handoff", phase, flush=True)
     for port in (3479, *guards):
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
@@ -352,7 +358,7 @@ def trial(bound, *, restarted=False):
         leave_requests()
     probes(phase, bound, guards)
     if BROWSER == CHROME and (not bound or restarted):
-        handoff(phase, bound)
+        handoff("restart" if restarted else "unbound", bound)
     tap(item("Stop"))
     item("Start")
     assert "dev tun0" not in shell("ip", "-4", "route", "show", "table", "all")
@@ -377,6 +383,20 @@ def run():
             pass
 
         def do_GET(self):
+            if self.path in HANDOFF_PAGES:
+                print("Chrome handoff page requested", self.path, flush=True)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b"<!doctype html><script>fetch(location.pathname + '/ready')</script>")
+                return
+            page = self.path.removesuffix("/ready")
+            if page in HANDOFF_PAGES:
+                HANDOFF_PAGES[page].set()
+                self.send_response(204)
+                self.end_headers()
+                return
             if self.path not in assets:
                 self.send_error(404)
                 return
