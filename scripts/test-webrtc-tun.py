@@ -133,9 +133,14 @@ def run(root, profile, seeded):
         del guard["payload"]
     guard["url"] = "http://127.0.0.1:17891/unavailable.list"
     shutil.copyfile("dist/mihomo/private.mrs", root / "private.mrs")
+    nameserver = "udp://%s:%d" % DNS_UPSTREAM
     config = {
         "mixed-port": 17890, "ipv6": True, "mode": "rule", "find-process-mode": "off",
         "tun": {"enable": True, "stack": "gvisor", "device": "rk19", "auto-route": False},
+        "dns": {
+            "enable": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
+            "nameserver": [nameserver], "default-nameserver": [nameserver],
+        },
         "rule-providers": {
             "rk-private": {"type": "file", "behavior": "domain", "format": "mrs", "path": "private.mrs"},
             "rk-webrtc-guard": guard,
