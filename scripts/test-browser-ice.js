@@ -112,13 +112,16 @@ async function main() {
   const mode = process.argv[2];
   if (mode === "--self-test") {
     const a = "192.0.2.1", b = "203.0.113.7";
-    const check = (type, address, exit = b) => summarize([{ type, address }], a, exit);
+    const a6 = "2001:db8::1", b6 = "2001:db8::2";
+    // Only these fixtures stand in for public candidates. HTTPS must reject documentation ranges.
+    const fixture = { classify: ip => scope(ip) === "documentation" ? "public" : scope(ip) };
+    const check = (type, address, exit = b) => summarize([{ type, address }], a, exit, fixture);
     console.log("Checking benchmark host candidates separately from the public exit");
     assert.equal(check("host", "198.18.0.1").benchmark, 1);
     assert.equal(check("host", "198.18.0.1").evidence, "inconclusive");
     assert.equal(check("host", "random.local").mdns, 1);
     assert.equal(check("srflx", a).evidence, "direct-match");
-    const mixed = summarize([{ type: "host", address: "masked.local" }, { type: "srflx", address: a }], a, b);
+    const mixed = summarize([{ type: "host", address: "masked.local" }, { type: "srflx", address: a }], a, b, fixture);
     assert.equal(mixed.mdns, 1);
     assert.equal(mixed.evidence, "direct-match");
     assert.equal(check("srflx", b).evidence, "exit-observed");
@@ -126,9 +129,39 @@ async function main() {
     assert.equal(check("srflx", a, null).evidence, "inconclusive");
     assert.equal(check("relay", a).evidence, "inconclusive");
     assert.equal(summarize([], a, b).evidence, "inconclusive");
+    console.log("Checking that identical or missing references cannot attribute an exit");
+    assert.equal(check("srflx", a, a).exitMatches, 0);
+    assert.equal(check("srflx", a, null).directMatches, 0);
+    assert.equal(check("host", "198.18.0.1").benchmarkHost, 1);
+    assert.equal(check("srflx", "198.18.0.1").benchmarkHost, 0);
+    assert.equal(check("host", "MASKED.LOCAL.").visibleHost, 0);
+    assert.equal(check("host", "device.lan").visibleHost, 1);
+    assert.equal(check("host", "device.lan").evidence, "inconclusive");
+    assert.equal(check("host", "10.0.0.1").ipv4.nonPublic, 1);
+    assert.equal(check("host", "fe80::1").ipv6.nonPublic, 1);
+    assert.equal(summarize([{ type: "host", address: a }], null, null).ipv4.documentation, 1);
+    assert.equal(summarize([{ type: "host", address: a6 }], null, null).ipv6.documentation, 1);
+    const compare = (addresses, options) => summarize(addresses.map(address => ({ type: "srflx", address })),
+      a, b, { ...fixture, ...options });
+    assert.equal(compare([]).state, "no-candidates");
+    assert.equal(compare([b], { state: "timeout" }).evidence, "inconclusive");
+    assert.equal(compare([a], { state: "timeout" }).evidence, "direct-match");
+    assert.equal(compare([b, "198.51.100.3"]).ipv4.otherPublic, 1);
+    assert.equal(compare([b, "198.51.100.3"]).evidence, "inconclusive");
+    assert.equal(compare([b, a6]).ipv6.unattributed, 1);
+    assert.equal(compare([b, a6]).evidence, "inconclusive");
+    const dual = compare([b, "2001:0DB8:0:0:0:0:0:1"], { direct6: a6, exit6: b6 });
+    assert.equal(dual.ipv4.evidence, "exit-observed");
+    assert.equal(dual.ipv6.evidence, "direct-match");
+    assert.equal(dual.evidence, "direct-match");
+    assert.equal(compare([b6], { direct6: a6, exit6: b6 }).evidence, "exit-observed");
+    assert.equal(compare([a6], { direct6: a6, exit6: a6 }).exitMatches, 0);
+    assert.ok(!JSON.stringify(dual).includes(a6) && !JSON.stringify(dual).includes(b));
     console.log("Checking that non-public IPs cannot serve as HTTPS references");
     for (const ip of ["198.18.0.1", "10.0.0.1", "100.64.0.1", "127.0.0.1", a, b, "invalid"])
       assert.equal(parseReference(ip + "\n200"), null);
+    for (const ip of [a6, "3fff::1", "fc00::1", "fe80::1%eth0", "::1", "::ffff:192.0.2.1", a])
+      assert.equal(parseReference(ip + "\n200", 6), null);
     console.log("ICE attribution checks passed");
     return;
   }
