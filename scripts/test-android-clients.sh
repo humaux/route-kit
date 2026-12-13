@@ -19,15 +19,18 @@ mkdir "$ANDROID_AVD_HOME"
 
 # Android 12L predates the runtime notification prompt.
 image='system-images;android-32;default;x86_64'
+avd_options=()
 if [[ ${1:-} == --flclash && ${2:-} == chrome ]]; then
   image='system-images;android-35;google_apis_playstore;x86_64'
+  # Keep the browser resident alongside the VPN and the UI reader.
+  avd_options=(-memory 4096)
 fi
 sdkmanager --install emulator "$image" >/dev/null
 avdmanager create avd -n route-kit -k "$image" -d pixel_2 >/dev/null
 adb start-server
 devices=$(adb devices)
 [[ $devices != *"$ANDROID_SERIAL"* ]]
-emulator -avd route-kit -port 5554 -accel on -gpu swiftshader -no-window \
+emulator -avd route-kit -port 5554 -accel on -gpu swiftshader -no-window "${avd_options[@]}" \
   -no-audio -no-snapshot -no-boot-anim -no-metrics >"$tmp/emulator.log" 2>&1 &
 emulator_pid=$!
 timeout 180 adb wait-for-device
@@ -65,9 +68,11 @@ XML
     cat >Fixture.java <<'JAVA'
 package test.routekit;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.concurrent.TimeoutException;
 import org.json.JSONArray;
 
 public class Fixture extends Instrumentation {
@@ -80,9 +85,15 @@ public class Fixture extends Instrumentation {
   }
 
   public void onStart() {
-    // The request list may never reach the idle state required by uiautomator dump.
-    collect(getUiAutomation().getRootInActiveWindow());
+    UiAutomation ui = getUiAutomation();
+    try {
+      ui.waitForIdle(250, 1500);
+    } catch (TimeoutException busy) {
+      // Live traffic may never stop. Still require a complete tree with Back.
+    }
+    collect(ui.getRootInActiveWindow());
     Bundle result = new Bundle();
+    result.putString("tree", complete ? "read" : "incomplete");
     result.putString("rows", complete ? rows.toString() : "[]");
     finish(-1, result);
   }

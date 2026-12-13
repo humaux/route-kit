@@ -293,8 +293,10 @@ def requests_view():
             entries = [{"text": name, "bounds": bounds} for name, bounds in json.loads(rows[1])]
             if any(label(n) == "Back" for n in entries):
                 break
+            reason = "incomplete tree" if "INSTRUMENTATION_RESULT: tree=incomplete" in snapshot else "missing Back"
+            print("FlClash request view", page, reason, flush=True)
         else:
-            raise RuntimeError("missing FlClash request view")
+            raise RuntimeError(f"missing FlClash request view on page {page}")
         yield entries
         if 0 < page < 11:
             shell("input", "swipe", "516", "1470", "516", "920", "550")
