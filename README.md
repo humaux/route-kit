@@ -36,7 +36,7 @@ Start your proxy client and make sure the system proxy or VPN covers Chrome. Sav
 
 | Desktop / 桌面系统 | Launcher / 脚本 | Run / 运行 |
 |---|---|---|
-| Windows PowerShell | [chrome-webrtc.ps1](scripts/chrome-webrtc.ps1) | `.\chrome-webrtc.ps1` |
+| Windows | [chrome-webrtc.cmd](scripts/chrome-webrtc.cmd) | `.\chrome-webrtc.cmd` |
 | macOS / Linux | [chrome-webrtc.sh](scripts/chrome-webrtc.sh) | `sh ./chrome-webrtc.sh` |
 
 Check the HTTPS exit and ICE candidates in the new window before using it. Keep the network and node fixed. A direct public address warrants stopping to check coverage. No candidates alone are inconclusive. Browser versions or managed policies may affect the result. Test calls and games. To revert, close this instance and launch normally. The printed temporary folder can retain browsing data. Remove only that folder after Chrome exits.

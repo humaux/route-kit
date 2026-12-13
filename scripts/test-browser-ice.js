@@ -174,14 +174,14 @@ async function gather(proxied, profileMode, localPort) {
     if (profileMode === "udp-launch") {
       // Exercise the user-facing launcher's profile without opening an interactive window.
       const [program, ...params] = process.platform === "win32"
-        ? ["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/chrome-webrtc.ps1", "-PrepareOnly"]
+        ? ["cmd.exe", "/d", "/c", "scripts\\chrome-webrtc.cmd", "--prepare-only"]
         : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
       const result = spawnSync(program, params, { encoding: "utf8", timeout: 15000,
         env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
       assert.equal(result.status, 0, "Chrome profile setup failed");
-      profile = result.stdout.trim();
-      assert.equal(path.dirname(profile), root);
-      assert.match(path.basename(profile), /^route-kit-chrome-[a-zA-Z0-9-]+$/);
+      const folders = fs.readdirSync(root).filter(name => /^route-kit-chrome-[a-zA-Z0-9-]+$/.test(name));
+      assert.equal(folders.length, 1, "expected one new Chrome profile");
+      profile = path.join(root, folders[0]);
     }
     if (profileMode === "udp-policy-requested") {
       fs.mkdirSync(profile + "/Default", { mode: 0o700 });
