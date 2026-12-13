@@ -43,6 +43,7 @@ func TestInspect(t *testing.T) {
 
 func TestInspectWebRTC(t *testing.T) {
 	const guard = `{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":"REJECT"}`
+	const missingProxy = `{"type":"RuleSet","payload":"rk-webrtc-guard"}`
 	for _, tc := range []struct {
 		name, configs, rules string
 		tun, listed          string
@@ -50,6 +51,11 @@ func TestInspectWebRTC(t *testing.T) {
 		{"enabled", `{"mode":"rule","tun":{"enable":true}}`, `{"rules":[` + guard + `]}`, "true", "true"},
 		{"off", `{"tun":{"enable":false}}`, `{"rules":[]}`, "false", "false"},
 		{"different action", `{}`, `{"rules":[{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":"DIRECT"}]}`, "null", "false"},
+		{"missing proxy", `{}`, `{"rules":[` + missingProxy + `]}`, "null", "null"},
+		{"null proxy", `{}`, `{"rules":[{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":null}]}`, "null", "null"},
+		{"empty proxy", `{}`, `{"rules":[{"type":"RuleSet","payload":"rk-webrtc-guard","proxy":""}]}`, "null", "null"},
+		{"missing before reject", `{}`, `{"rules":[` + missingProxy + `,` + guard + `]}`, "null", "true"},
+		{"missing after reject", `{}`, `{"rules":[` + guard + `,` + missingProxy + `]}`, "null", "true"},
 		{"different type", `{"tun":{}}`, `{"rules":[{"type":"Domain","payload":"rk-webrtc-guard","proxy":"REJECT"}]}`, "null", "false"},
 		{"unknown", `{"tun":{"enable":null}}`, `{"rules":null}`, "null", "null"},
 		{"unavailable", "", "", "null", "null"},
