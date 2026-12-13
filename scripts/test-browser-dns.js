@@ -9,33 +9,38 @@ const http = require("node:http");
 const hosts = Array.from({ length: 6 }, () => randomUUID() + ".example.com");
 const urls = hosts.map(host => "https://" + host + "/");
 
-// Resolver requests include cache lookups. These counts do not measure DNS packets.
+// A synchronous lookup (including a cache miss) can occur without a DNS job.
+// Count distinct target names, not retries, A/AAAA queries or packets.
 function resolverTargets(file) {
   const { constants, events } = JSON.parse(fs.readFileSync(file, "utf8"));
-  const { HOST_RESOLVER_MANAGER_REQUEST: resolve, URL_REQUEST_START_JOB: start } = constants.logEventTypes;
+  const { URL_REQUEST_START_JOB: start, HOST_RESOLVER_MANAGER_REQUEST: lookup,
+    HOST_RESOLVER_MANAGER_JOB: job, DNS_TRANSACTION: transaction,
+    HOST_RESOLVER_SYSTEM_TASK: system } = constants.logEventTypes;
   const begin = constants.logEventPhase.PHASE_BEGIN;
-  assert.ok([resolve, start, begin].every(Number.isInteger));
-  const requested = new Set(), resolved = new Set(), speculative = new Set(), dns = new Set(), system = new Set();
-  for (const event of events) {
-    if (event.phase !== begin) continue;
-    if (event.type === start && urls.includes(event.params.url)) requested.add(event.params.url);
-    const name = event.params?.hostname?.replace?.(/\.$/, "");
-    if (hosts.includes(name)) {
-      if (event.type === constants.logEventTypes.DNS_TRANSACTION) dns.add(name);
-      if (event.type === constants.logEventTypes.HOST_RESOLVER_SYSTEM_TASK) system.add(name);
+  assert.ok([start, lookup, job, transaction, system, begin].every(Number.isInteger));
+  const requested = new Set(), lookups = new Set(), jobs = new Map(), transactions = new Set(), tasks = new Set();
+  for (const { type, phase, params, source } of events) {
+    if (phase !== begin) continue;
+    if (type === start && urls.includes(params.url)) requested.add(params.url);
+    if (type === lookup || type === job) {
+      const value = params.host;
+      const host = new URL(value.includes("://") ? value : "https://" + value).hostname.replace(/\.$/, "");
+      if (!hosts.includes(host)) continue;
+      if (type === lookup) lookups.add(host);
+      else jobs.set(source.id, host);
     }
-    if (event.type !== resolve) continue;
-    const value = event.params.host;
-    const host = new URL(value.includes("://") ? value : "https://" + value).hostname.replace(/\.$/, "");
-    if (hosts.includes(host)) {
-      resolved.add(host);
-      if (event.params.is_speculative) speculative.add(host);
+    if (type === transaction) {
+      const name = params.hostname.replace(/\.$/, "");
+      if (hosts.includes(name)) transactions.add(name);
     }
+    // Chromium's system task can omit the hostname, but inherits its parent job's source.
+    if (type === system && jobs.has(source.id)) tasks.add(jobs.get(source.id));
   }
-  // A missing proxy capture must not count as zero target resolutions.
   assert.equal(requested.size, urls.length);
-  console.log(`Resolver targets=${resolved.size} speculative=${speculative.size} transactions=${dns.size} system=${system.size}`);
-  return resolved.size;
+  const result = { lookups: lookups.size, jobs: new Set(jobs.values()).size,
+    transactions: transactions.size, system: tasks.size, resolved: new Set([...transactions, ...tasks]).size };
+  console.log('DNS counts ' + JSON.stringify(result));
+  return result;
 }
 
 async function observe(proxy) {
@@ -76,10 +81,13 @@ async function main() {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const proxied = await observe({ server: "http://127.0.0.1:" + server.address().port });
-    console.log(`Chrome targets=${hosts.length} direct_resolver=${direct} proxy_connect=${connected.size} proxy_resolver=${proxied}`);
-    assert.equal(direct, hosts.length);
+    console.log(`Chrome targets=${hosts.length} direct_dns=${direct.resolved} proxy_connect=${connected.size} proxy_dns=${proxied.resolved}`);
+    assert.equal(direct.lookups, hosts.length);
+    assert.equal(direct.jobs, hosts.length);
+    assert.equal(direct.resolved, hosts.length);
     assert.equal(connected.size, hosts.length);
-    assert.equal(proxied, 0);
+    assert.equal(proxied.jobs, 0);
+    assert.equal(proxied.resolved, 0);
   } finally {
     server.close();
   }
