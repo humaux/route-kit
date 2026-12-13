@@ -163,7 +163,39 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
 const profiles = ["default", "udp-policy-requested", "udp-launch"];
 let chromeVersion;
 
-async function withChrome(proxied, profileMode, visit, options = {}) {
+function prepareLauncher(root, ...extra) {
+  const [program, ...params] = process.platform === "win32"
+    ? ["cmd.exe", "/d", "/c", "scripts\\chrome-webrtc.cmd", "--prepare-only"]
+    : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
+  return spawnSync(program, [...params, ...extra], { encoding: "utf8", timeout: 15000,
+    env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
+}
+
+function checkLauncherPorts() {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-ports-"));
+  try {
+    for (const args of [
+      ["--proxy-port"], ["--proxy-port", "0"], ["--proxy-port", "01"], ["--proxy-port", "65536"],
+      ["--proxy-port", "-1"], ["--proxy-port", "127.0.0.1:80"], ["--proxy-port", "80", "extra"],
+      ["", "--proxy-port", "7890"], ["--proxy-port", "7890", ""]
+    ]) {
+      const result = prepareLauncher(root, ...args);
+      if (result.status !== 2) console.error("Expected invalid proxy port to stop before profile creation");
+      assert.equal(result.status, 2, "launcher accepted invalid proxy port");
+      assert.deepEqual(fs.readdirSync(root), []);
+    }
+    for (const port of ["1", "65535"]) {
+      const result = prepareLauncher(root, "--proxy-port", port);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout.trim().split(/\r?\n/)[1], "--proxy-server=http://127.0.0.1:" + port);
+    }
+    assert.equal(fs.readdirSync(root).length, 2, "consecutive launches must use separate profiles");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function withChrome(proxied, profileMode, visit, options = {}, port = new URL(proxy).port) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
@@ -173,12 +205,11 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
   try {
     if (profileMode === "udp-launch") {
       // Exercise the user-facing launcher's profile without opening an interactive window.
-      const [program, ...params] = process.platform === "win32"
-        ? ["cmd.exe", "/d", "/c", "scripts\\chrome-webrtc.cmd", "--prepare-only"]
-        : ["sh", "scripts/chrome-webrtc.sh", "--prepare-only"];
-      const result = spawnSync(program, params, { encoding: "utf8", timeout: 15000,
-        env: { ...process.env, TEMP: root, TMPDIR: root, TMP: root } });
+      const result = prepareLauncher(root, ...(proxied ? ["--proxy-port", String(port)] : []));
       assert.equal(result.status, 0, "Chrome profile setup failed");
+      const flags = result.stdout.trim().split(/\r?\n/).slice(1);
+      assert.deepEqual(flags, proxied ? ["--proxy-server=http://127.0.0.1:" + port] : []);
+      args.push(...flags);
       const folders = fs.readdirSync(root).filter(name => /^route-kit-chrome-[a-zA-Z0-9-]+$/.test(name));
       assert.equal(folders.length, 1, "expected one new Chrome profile");
       profile = path.join(root, folders[0]);
@@ -191,7 +222,8 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
     }
     context = await chromium.launchPersistentContext(profile, {
       ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
-      proxy: proxied ? { server: proxy } : undefined, args
+      // The launcher must supply its own proxy setting. Playwright must not repair it.
+      proxy: proxied && profileMode !== "udp-launch" ? { server: proxy } : undefined, args
     });
     const version = context.browser()?.version();
     assert.ok(version, "missing Chrome version");
@@ -210,6 +242,9 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
 
 async function gather(proxied, profileMode, localPort) {
   return withChrome(proxied, profileMode, async context => {
+    if (!localPort && profileMode !== "default") {
+      await checkRestrictedUDP("before-" + profileMode, await context.newPage());
+    }
     const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
     const sample = await collectICE(await context.newPage(), localPort);
     return { ...sample, exit, exit6 };
@@ -251,7 +286,7 @@ async function collectICE(page, localPort) {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode, page) {
+async function localUDP(profileMode, page, proxied = true) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
@@ -263,7 +298,7 @@ async function localUDP(profileMode, page) {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
     const port = socket.address().port;
-    const { state } = page ? await collectICE(page, port) : await gather(true, profileMode, port);
+    const { state } = page ? await collectICE(page, port) : await gather(proxied, profileMode, port);
     console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state };
   } finally {
@@ -271,8 +306,8 @@ async function localUDP(profileMode, page) {
   }
 }
 
-async function checkDefaultUDP() {
-  const baseline = await localUDP("default");
+async function checkDefaultUDP(proxied = true) {
+  const baseline = await localUDP("default", null, proxied);
   assert.ok(baseline.requests > 0, "no STUN control packet");
 }
 
@@ -285,12 +320,38 @@ async function checkRestrictedUDP(profile, page) {
 async function checkLocalUDP() {
   await checkDefaultUDP();
   for (const profile of profiles.slice(1)) await checkRestrictedUDP(profile);
+  await checkLauncherProxy();
+}
+
+async function checkLauncherProxy() {
+  const { once } = require("node:events");
+  const marker = require("node:crypto").randomUUID();
+  const url = "http://route-kit.invalid/" + marker;
+  const server = require("node:http").createServer((req, res) => {
+    if (req.url !== url) return res.writeHead(403).end();
+    res.writeHead(200, { "Content-Type": "text/plain" }).end(marker);
+  });
+  server.on("connect", (_, socket) => socket.destroy());
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    await withChrome(true, "udp-launch", async context => {
+      await checkRestrictedUDP("launcher-proxy", await context.newPage());
+      const page = await context.newPage();
+      const response = await page.goto(url, { timeout: 5000 });
+      assert.equal(await response.text(), marker);
+      console.log("Launcher passed local proxy and WebRTC checks in one profile");
+    }, {}, server.address().port);
+  } finally {
+    server.close();
+  }
 }
 
 async function main() {
   const mode = process.argv[2];
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
+    checkLauncherPorts();
     if (process.platform === "win32") {
       const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-missing-"));
       try {
@@ -406,7 +467,8 @@ async function main() {
 
 module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP };
 
-if (require.main === module) main().catch(() => {
-  console.error("::error::ICE observation could not run");
+if (require.main === module) main().catch(error => {
+  const line = error.stack?.match(/test-browser-ice\.js:\d+:\d+/)?.[0] || "startup";
+  console.error("::error::ICE observation could not run at " + line);
   process.exitCode = 1;
 });
