@@ -15,17 +15,26 @@ function resolverTargets(file) {
   const { HOST_RESOLVER_MANAGER_REQUEST: resolve, URL_REQUEST_START_JOB: start } = constants.logEventTypes;
   const begin = constants.logEventPhase.PHASE_BEGIN;
   assert.ok([resolve, start, begin].every(Number.isInteger));
-  const requested = new Set(), resolved = new Set();
+  const requested = new Set(), resolved = new Set(), speculative = new Set(), dns = new Set(), system = new Set();
   for (const event of events) {
     if (event.phase !== begin) continue;
     if (event.type === start && urls.includes(event.params.url)) requested.add(event.params.url);
+    const name = event.params?.hostname?.replace?.(/\.$/, "");
+    if (hosts.includes(name)) {
+      if (event.type === constants.logEventTypes.DNS_TRANSACTION) dns.add(name);
+      if (event.type === constants.logEventTypes.HOST_RESOLVER_SYSTEM_TASK) system.add(name);
+    }
     if (event.type !== resolve) continue;
     const value = event.params.host;
     const host = new URL(value.includes("://") ? value : "https://" + value).hostname.replace(/\.$/, "");
-    if (hosts.includes(host)) resolved.add(host);
+    if (hosts.includes(host)) {
+      resolved.add(host);
+      if (event.params.is_speculative) speculative.add(host);
+    }
   }
   // A missing proxy capture must not count as zero target resolutions.
   assert.equal(requested.size, urls.length);
+  console.log(`Resolver targets=${resolved.size} speculative=${speculative.size} transactions=${dns.size} system=${system.size}`);
   return resolved.size;
 }
 
