@@ -66,7 +66,7 @@ async function main() {
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    const proxied = await observe(); // RED: remove the browser proxy.
+    const proxied = await observe({ server: "http://127.0.0.1:" + server.address().port });
     console.log(`Chrome targets=${hosts.length} direct_resolver=${direct} proxy_connect=${connected.size} proxy_resolver=${proxied}`);
     assert.equal(direct, hosts.length);
     assert.equal(connected.size, hosts.length);

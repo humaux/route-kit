@@ -1,0 +1,110 @@
+"use strict";
+
+// Only compare ICE candidates in memory with the two observed HTTPS IPv4 addresses.
+// A different address alone cannot identify the subscriber or a leak.
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const { isIPv4 } = require("node:net");
+const { chromium } = require("playwright-core");
+const proxy = "http://127.0.0.1:17890";
+
+function reference(proxied) {
+  const args = proxied ? ["--proxy", proxy, "--noproxy", ""] : ["--noproxy", "*"];
+  const res = spawnSync("curl", ["-qfs", ...args, "--max-time", "8", "--max-filesize", "128",
+    "--write-out", "\n%{http_code}", "https://api.ipify.org/"], { encoding: "utf8", timeout: 9500 });
+  if (res.status !== 0) return null;
+  const [ip, code] = res.stdout.trim().split(/\s+/);
+  return code === "200" && isIPv4(ip) ? ip : null;
+}
+
+function summarize(candidates, direct, exit) {
+  const counts = { host: 0, srflx: 0, other: 0, mdns: 0, benchmark: 0, directMatches: 0, exitMatches: 0 };
+  for (const { type, address } of candidates) {
+    if (type !== "host" && type !== "srflx") {
+      counts.other++;
+      continue;
+    }
+    counts[type]++;
+    if (!address) continue;
+    if (/\.local\.?$/i.test(address)) counts.mdns++;
+    else if (isIPv4(address) && /^198\.1[89]\./.test(address)) counts.benchmark++;
+    else if (address === exit) counts.exitMatches++;
+    else if (address === direct) counts.directMatches++;
+  }
+  const distinct = !!direct && !!exit && direct !== exit;
+  const evidence = !distinct ? "inconclusive" : counts.directMatches ? "direct-match" :
+    counts.exitMatches ? "exit-observed" : "inconclusive";
+  return { ...counts, distinct, evidence };
+}
+
+async function gather(proxied, restrict) {
+  const args = ["--disable-background-networking"];
+  if (!proxied) args.push("--no-proxy-server");
+  if (restrict) args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+  const browser = await chromium.launch({ channel: "chrome", chromiumSandbox: true,
+    proxy: proxied ? { server: proxy } : undefined, args });
+  try {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    // No external page, media, peer or signaling server. Only the two doctor STUN endpoints.
+    await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+    await page.goto("https://privacy.invalid/", { timeout: 5000 });
+    return await page.evaluate(async () => {
+      const pc = new RTCPeerConnection({ iceServers: [
+        { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
+      ] });
+      const candidates = [];
+      let timer;
+      try {
+        const done = new Promise(resolve => {
+          pc.onicecandidate = ({ candidate }) => {
+            if (!candidate) resolve("complete");
+            else candidates.push({ type: candidate.type, address: candidate.address });
+          };
+          timer = setTimeout(() => resolve("timeout"), 8500);
+        });
+        pc.createDataChannel("check");
+        await pc.setLocalDescription(await pc.createOffer());
+        return { state: await done, candidates };
+      } finally {
+        clearTimeout(timer);
+        pc.close();
+      }
+    });
+  } finally {
+    await browser.close();
+  }
+}
+
+async function main() {
+  const mode = process.argv[2];
+  if (mode === "--self-test") {
+    const a = "192.0.2.1", b = "203.0.113.7";
+    const check = (type, address, exit = b) => summarize([{ type, address }], a, exit);
+    assert.equal(check("host", "198.18.0.1").benchmark, 1);
+    assert.equal(check("host", "198.18.0.1").evidence, "inconclusive");
+    assert.equal(check("host", "random.local").mdns, 1);
+    assert.equal(check("srflx", a).evidence, "direct-match");
+    assert.equal(check("srflx", b).evidence, "exit-observed");
+    assert.equal(check("srflx", a, a).evidence, "inconclusive");
+    assert.equal(check("srflx", a, null).evidence, "inconclusive");
+    assert.equal(check("relay", a).evidence, "inconclusive");
+    assert.equal(summarize([], a, b).evidence, "inconclusive");
+    console.log("ICE attribution checks passed");
+    return;
+  }
+  assert.ok(mode === "--public" || mode === "--proxy");
+  const proxied = mode === "--proxy";
+  const direct = reference(false), exit = proxied ? reference(true) : null;
+  for (const restrict of [false, true]) {
+    const { state, candidates } = await gather(proxied, restrict);
+    const result = summarize(candidates, direct, exit);
+    console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default", state, ...result }));
+    if (result.evidence === "direct-match")
+      console.warn("::warning::Chrome ICE candidate matched the independent direct HTTPS reference");
+  }
+}
+
+main().catch(() => {
+  console.error("::error::ICE observation could not run");
+  process.exitCode = 1;
+});

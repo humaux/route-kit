@@ -115,6 +115,7 @@ jobs:
           node scripts/test-live-routes.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --self-test || status=1
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-dns.js || status=1
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --self-test || status=1
           exit "$status"
       - name: Compare public pages without a subscription
         if: github.event_name == 'workflow_dispatch'
@@ -127,6 +128,7 @@ jobs:
               -o /dev/null -w '%{http_code}' "https://news.qq.com${path}") || status=$?
             echo "Public news.qq.com${path} HTTP=${code} curl=${status}"
           done
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --public
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --public
       - name: Test next-release-tag.sh
         run: |
@@ -511,5 +513,6 @@ jobs:
           done
           curl -qfsS -H @controller.header http://127.0.0.1:19090/version | jq -r '"mihomo controller ready: " + .version'
           bash scripts/check-egress.sh
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --proxy
           node scripts/test-live-routes.js kernel.log
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js
