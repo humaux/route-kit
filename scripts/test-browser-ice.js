@@ -42,7 +42,8 @@ function summarize(candidates, direct, exit) {
 async function gather(proxied, restrict) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
-  const profile = fs.mkdtempSync("/dev/shm/route-kit-ice-");
+  const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
+  const profile = fs.mkdtempSync(require("node:path").join(base, "route-kit-ice-"));
   let context;
   try {
     if (restrict) {
@@ -55,6 +56,8 @@ async function gather(proxied, restrict) {
       channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
       proxy: proxied ? { server: proxy } : undefined, args
     });
+    const major = Number(context.browser()?.version().split(".")[0]);
+    if (!restrict && Number.isInteger(major)) console.log("Chrome major=" + major);
     const page = await context.newPage();
     // No external page, media, peer or signaling server. Only the two doctor STUN endpoints.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
@@ -85,7 +88,7 @@ async function gather(proxied, restrict) {
     try {
       await context?.close();
     } finally {
-      fs.rmSync(profile, { recursive: true, force: true });
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 }
@@ -100,6 +103,9 @@ async function main() {
     assert.equal(check("host", "198.18.0.1").evidence, "inconclusive");
     assert.equal(check("host", "random.local").mdns, 1);
     assert.equal(check("srflx", a).evidence, "direct-match");
+    const mixed = summarize([{ type: "host", address: "masked.local" }, { type: "srflx", address: a }], a, b);
+    assert.equal(mixed.mdns, 1);
+    assert.equal(mixed.evidence, "direct-match");
     assert.equal(check("srflx", b).evidence, "exit-observed");
     assert.equal(check("srflx", a, a).evidence, "inconclusive");
     assert.equal(check("srflx", a, null).evidence, "inconclusive");

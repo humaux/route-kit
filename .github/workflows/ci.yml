@@ -108,7 +108,8 @@ jobs:
           curl -fsSL --retry 2 --max-time 60 https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.0.tgz -o "$RUNNER_TEMP/pw.tgz"
           expected='vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA=='
           test "$(openssl dgst -sha512 -binary "$RUNNER_TEMP/pw.tgz" | openssl base64 -A)" = "$expected"
-          tar -xzf "$RUNNER_TEMP/pw.tgz" -C "$dest" --strip-components=1
+          cd "$RUNNER_TEMP"
+          tar -xzf pw.tgz -C node_modules/playwright-core --strip-components=1
       - name: Check route attribution and browser restrictions offline
         run: |
           status=0
@@ -165,6 +166,29 @@ jobs:
           fi
           rm -rf internal/domain/zzcanary canary.log
           echo "depguard gate is active"
+
+  desktop-ice:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *browser-tools
+      - name: Compare disposable Chrome profiles without a subscription
+        env:
+          NODE_PATH: ${{ runner.temp }}/node_modules
+        run: |
+          node scripts/test-browser-ice.js --self-test
+          node scripts/test-browser-ice.js --public
 
   vuln:
     runs-on: ubuntu-latest
