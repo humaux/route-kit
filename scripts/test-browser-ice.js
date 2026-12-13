@@ -185,6 +185,7 @@ function checkLauncherPorts() {
       assert.equal(result.status, 0);
       assert.equal(result.stdout.trim().split(/\r?\n/)[1], "--proxy-server=http://127.0.0.1:" + port);
     }
+    assert.equal(fs.readdirSync(root).length, 2, "consecutive launches must use separate profiles");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

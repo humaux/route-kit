@@ -34,8 +34,16 @@ if not exist "%chrome%" (
   exit /b 1
 )
 :prepare
+rem Rapid cmd launches can generate the same random sequence. Never reuse a profile.
+set /a attempts=0
+:newProfile
+set /a attempts+=1
+if %attempts% GTR 10 exit /b 1
 set "profileDir=%TEMP%\route-kit-chrome-%RANDOM%-%RANDOM%-%RANDOM%"
-mkdir "%profileDir%" || exit /b 1
+mkdir "%profileDir%" 2>nul || (
+  if not exist "%profileDir%" exit /b 1
+  goto newProfile
+)
 mkdir "%profileDir%\Default" || exit /b 1
 > "%profileDir%\Default\Preferences" echo {"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}
 if errorlevel 1 exit /b 1
