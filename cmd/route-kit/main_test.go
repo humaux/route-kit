@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -131,9 +133,21 @@ func TestDoctorWebRTCProxyGuidance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := app.DoctorConfig{Raw: tc.raw}
 			flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
-			doctorConfigFlags(flags, &cfg)
+			proxyURL := doctorConfigFlags(flags, &cfg)
 			if err := flags.Parse(tc.args); err != nil {
-				t.Fatal(err)
+				t.Fatal("doctor flags rejected")
+			}
+			geo, probe, err := doctorClients(*proxyURL)
+			if err != nil {
+				t.Fatal("doctor clients rejected proxy configuration")
+			}
+			// Environment proxies skip localhost. Explicit proxy URLs must still apply.
+			req := httptest.NewRequest(http.MethodGet, "https://localhost/", nil)
+			for name, client := range map[string]*http.Client{"GeoIP": geo.HTTPClient, "NetProbe": probe.HTTPClient} {
+				u, err := client.Transport.(*http.Transport).Proxy(req)
+				if err != nil || (u != nil) != tc.want || (tc.want && u.String() != tc.args[1]) {
+					t.Errorf("%s received the wrong proxy setting", name)
+				}
 			}
 			rep, err := app.Doctor(context.Background(), cfg, app.DoctorPorts{Stun: doctorProbes{}})
 			if err != nil {

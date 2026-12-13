@@ -65,8 +65,27 @@ function measure([path, set, policy], logFile) {
   return status === "ok";
 }
 
+function egressMatched(log, start, end) {
+  const check = bytes => observation(bytes.toString().replace(/\x1b\[[0-9;]*m/g, ""),
+    "api.ipify.org", "proxy", "route-kit") === "matched";
+  // Require curl's own hit and still reject wrong routes anywhere in the log.
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+    start >= 0 && start < end && end <= log.length && check(log.subarray(start, end)) && check(log);
+}
+
 if (process.argv[2] === "--self-test") {
   const line = "[TCP] test --> github.com:443 match RuleSet(rk-proxy) using route-kit[example]";
+  const hit = line.replace("github.com", "api.ipify.org") + "\n";
+  const other = "unrelated\n";
+  const egress = (before, curl, after) => egressMatched(Buffer.from(before + curl + after),
+    Buffer.byteLength(before), Buffer.byteLength(before + curl));
+  assert.equal(egress(other, other, hit), false, "a later browser hit cannot prove curl egress");
+  assert.equal(egress(hit, other, ""), false, "a stale hit cannot prove curl egress");
+  assert.equal(egress(other, hit, hit), true);
+  assert.equal(egress("", "", hit), false);
+  assert.equal(egressMatched(Buffer.from(hit), 0, Buffer.byteLength(hit) + 1), false);
+  assert.equal(egress("", hit + hit.replace("example", "DIRECT"), hit), false);
+  assert.equal(egress("", hit, hit.replace("example", "DIRECT")), false);
   const check = log => observation(log, "github.com", "proxy", "route-kit");
   assert.equal(check(line), "matched");
   assert.equal(check(line + "\n" + line.replace("example", "DIRECT")), "wrong-route");
@@ -102,9 +121,8 @@ if (process.argv[2] === "--self-test") {
   assert.equal(read(first + "\n" + first, line + "\n" + line, false).rows[1].visit, "reconnect");
   console.log("Verified policy, first match, fresh connections, reuse and direct fallback checks");
 } else {
-  assert.equal(process.argv.length, 3);
-  const log = fs.readFileSync(process.argv[2], "utf8").replace(/\x1b\[[0-9;]*m/g, "");
-  if (observation(log, "api.ipify.org", "proxy", "route-kit") !== "matched") {
+  assert.equal(process.argv.length, 5);
+  if (!egressMatched(fs.readFileSync(process.argv[2]), Number(process.argv[3]), Number(process.argv[4]))) {
     console.error("::error::egress endpoint did not use the expected proxy policy");
     process.exit(1);
   }
