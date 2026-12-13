@@ -13,7 +13,8 @@ function reference(proxied) {
   const res = spawnSync("curl", ["-qfs", ...args, "--max-time", "8", "--max-filesize", "128",
     "--write-out", "\n%{http_code}", "https://api.ipify.org/"], { encoding: "utf8", timeout: 9500 });
   if (res.status !== 0) return null;
-  const [ip, code] = res.stdout.trim().split(/\s+/);
+  const [ip, code, other] = res.stdout.trim().split(/\s+/);
+  if (other !== undefined) return null;
   return code === "200" && isIPv4(ip) ? ip : null;
 }
 
@@ -27,7 +28,7 @@ function summarize(candidates, direct, exit) {
     counts[type]++;
     if (!address) continue;
     if (/\.local\.?$/i.test(address)) counts.mdns++;
-    else if (isIPv4(address) && /^198\.1[89]\./.test(address)) counts.directMatches++; // RED: incorrectly treat benchmark candidates as a direct address.
+    else if (isIPv4(address) && /^198\.1[89]\./.test(address)) counts.benchmark++;
     else if (address === exit) counts.exitMatches++;
     else if (address === direct) counts.directMatches++;
   }
@@ -99,7 +100,8 @@ async function main() {
   for (const restrict of [false, true]) {
     const { state, candidates } = await gather(proxied, restrict);
     const result = summarize(candidates, direct, exit);
-    console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default", state, ...result }));
+    console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default", state,
+      directReady: !!direct, exitReady: !!exit, ...result }));
     if (result.evidence === "direct-match")
       console.warn("::warning::Chrome ICE candidate matched the independent direct HTTPS reference");
   }

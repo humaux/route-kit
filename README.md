@@ -22,7 +22,7 @@ Each release ships these nine sets in Mihomo, Surge and sing-box formats. Order 
 
 Unmatched traffic takes the final action, `PROXY`.
 
-> **WebRTC & UDP note (Windows):** System HTTP/SOCKS proxy alone does not capture raw UDP. On Windows, STUN traffic bypasses the system proxy and exposes the real ISP IP unless **TUN mode** is enabled (so UDP hits `rk-webrtc-guard`) or non-proxied UDP is disabled in the browser.
+> **WebRTC and DNS privacy.** A browser can send STUN over UDP outside an HTTP proxy. Only traffic reaching the client can match `rk-webrtc-guard`. A host candidate from the [benchmark range](https://www.iana.org/assignments/iana-ipv4-special-registry/) alone does not show a public IP leak. Compare a browser's ICE candidates with independent direct and proxy exits on the same device. A resolver in the same country as the proxy cannot establish which path a DNS query took. See [RFC 8828](https://www.rfc-editor.org/rfc/rfc8828.html#section-3).
 
 ### Choosing an AI node per client
 
@@ -357,6 +357,13 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 - 对同一目标，先在一个进程里请求两次，再用新进程建连。第二次成功且 `connects=0` 才算复用。只比较整组 `status=ok` 的结果。腾讯新闻测首页，其他目标仍用小请求，不跨站比较响应大小不同的资源。
 - 浏览器核对网页来源和正文，将登录、验证、跳转、超时和正文不足单列。首字节到首次内容绘制的间隔可以帮助定位首屏等待。脚本和样式只统计此时已完成的请求。若浏览器记录了长动画帧，另列绘制前开始的最长脚本及其强制布局耗时。它可能跨越首次绘制，无记录时留空。
 - 比较同一台机器、同一网站的结果。手机与电脑可以共用规则，首次连接、页面绘制和应用流畅度仍要分设备测量。
+
+### 如何读泄漏检查
+
+- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应发起解析，使用本地 HTTP 代理时应交出 6 个 CONNECT 且不在浏览器解析目标。这只测浏览器交给代理的环节，不检查代理上游、系统其他程序或加密 DNS 的实际去向。
+- **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
+- **浏览器对照**　手动 CI 与主线分别在独立 Chrome 中使用默认设置和请求限制非代理 UDP 的设置。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。主线在 TUN 关闭时比较直连与代理 HTTPS 的 IPv4 出口。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。
+- **命令行对照**　`doctor` 主动发起 STUN 探测，无法枚举浏览器候选。仅有特殊地址或缺少有效对照时报告 `blocked_or_unknown`。`aligned` 表示可比较的映射命中了已观察的出口。`possible_leak` 表示至少一个映射不同，请在同一设备复核。默认隐藏混合 DNS 结果中的真实地址以及 DNS、IPv6、STUN 的底层错误细节。分享报告前仍要检查自填的主机名和服务地址，避免公开 `--raw` 输出。
 
 ### 代理网页首次打开慢
 
