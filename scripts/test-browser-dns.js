@@ -91,6 +91,13 @@ async function main() {
     assert.equal(connected.size, hosts.length);
     assert.equal(proxied.jobs, 0);
     assert.equal(proxied.resolved, 0);
+    connected.clear();
+    const bypass = hosts.slice(0, 3);
+    const mixed = await observe({ server: "http://127.0.0.1:" + server.address().port, bypass: bypass.join(",") });
+    assert.deepEqual(connected, new Set(hosts.slice(3).map(host => host + ":443")));
+    assert.deepEqual(mixed.jobHosts, new Set(bypass));
+    assert.deepEqual(mixed.resolvedHosts, new Set(bypass));
+    console.log("Chrome mixed routes: 3 direct DNS targets and 3 different CONNECT targets");
   } finally {
     server.close();
   }

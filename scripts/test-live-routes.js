@@ -86,6 +86,14 @@ if (process.argv[2] === "--self-test") {
   assert.equal(egressMatched(Buffer.from(hit), 0, Buffer.byteLength(hit) + 1), false);
   assert.equal(egress("", hit + hit.replace("example", "DIRECT"), hit), false);
   assert.equal(egress("", hit, hit.replace("example", "DIRECT")), false);
+  const timing = "1 0 0.001 0.020 0.030 0.040";
+  assert.deepEqual(firstProxyTiming(hit, timing), [1, 20, 30, 40]);
+  assert.equal(firstProxyTiming(hit + hit, timing), null);
+  assert.equal(firstProxyTiming(other, timing), null);
+  for (const value of ["", "1  0.001 0.020 0.030 0.040", "1 1 0.001 0.020 0.030 0.040",
+    "0 0 0.001 0.020 0.030 0.040", "1 0 0.001 0.020 0.030 0.010", "1 0 0.001 0.020 0.030 private"]) {
+    assert.equal(firstProxyTiming(hit, value), null);
+  }
   const check = log => observation(log, "github.com", "proxy", "route-kit");
   assert.equal(check(line), "matched");
   assert.equal(check(line + "\n" + line.replace("example", "DIRECT")), "wrong-route");
