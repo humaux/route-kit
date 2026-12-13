@@ -25,6 +25,19 @@ function main(config, profileName) {
     behavior: "classical",
     format: "text",
     url: base + "/mihomo-webrtc-guard.list",
+    // Keep the same ports blocked while the first download is pending.
+    payload: [
+      "DST-PORT,19302",
+      "DST-PORT,19303",
+      "DST-PORT,19304",
+      "DST-PORT,19305",
+      "DST-PORT,19306",
+      "DST-PORT,19307",
+      "DST-PORT,19308",
+      "DST-PORT,19309",
+      "DST-PORT,3478",
+      "DST-PORT,5349"
+    ],
     interval: 86400
   };
   providers["rk-ai-block"] = {
