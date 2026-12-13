@@ -159,7 +159,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
     evidence: evidence(ipv4, ipv6) };
 }
 
-async function gather(proxied, restrict) {
+async function gather(proxied, restrict, localPort) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
@@ -178,14 +178,14 @@ async function gather(proxied, restrict) {
     });
     const major = Number(context.browser()?.version().split(".")[0]);
     if (!restrict && Number.isInteger(major)) console.log("Chrome major=" + major);
-    const [exit, exit6] = proxied ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
+    const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
     const page = await context.newPage();
     // The ICE page is local. No media, peer or signaling server.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto("https://privacy.invalid/", { timeout: 5000 });
-    const sample = await page.evaluate(async () => {
+    const sample = await page.evaluate(async port => {
       const pc = new RTCPeerConnection({ iceServers: [
-        { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
+        { urls: port ? ["stun:127.0.0.1:" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
       ] });
       const candidates = [];
       let timer;
@@ -204,7 +204,7 @@ async function gather(proxied, restrict) {
         clearTimeout(timer);
         pc.close();
       }
-    });
+    }, localPort);
     return { ...sample, exit, exit6 };
   } finally {
     try {
@@ -215,8 +215,38 @@ async function gather(proxied, restrict) {
   }
 }
 
+// Observe STUN Binding requests at the destination, without using external ICE
+// servers. A silent default profile must never make the restricted trial pass.
+async function localUDP(restrict) {
+  const socket = require("node:dgram").createSocket("udp4");
+  const { once } = require("node:events");
+  let requests = 0;
+  socket.on("message", packet => {
+    if (packet.length >= 20 && packet.readUInt16BE(0) === 1 &&
+        packet.readUInt16BE(2) === packet.length - 20 && packet.readUInt32BE(4) === 0x2112a442) requests++;
+  });
+  try {
+    socket.bind(0, "127.0.0.1");
+    await once(socket, "listening");
+    const { state } = await gather(true, restrict, socket.address().port);
+    console.log(JSON.stringify({ localSTUN: restrict ? "udp-policy-requested" : "default", requests, state }));
+    return { requests, state };
+  } finally {
+    socket.close();
+  }
+}
+
+async function checkLocalUDP() {
+  const baseline = await localUDP(false);
+  assert.ok(baseline.requests > 0, "no STUN control packet");
+  const restricted = await localUDP(true);
+  assert.equal(restricted.state, "complete", "incomplete ICE observation");
+  assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
+}
+
 async function main() {
   const mode = process.argv[2];
+  if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
     const a = "192.0.2.1", b = "203.0.113.7";
     const a6 = "2001:db8::1", b6 = "2001:db8::2";
