@@ -5,6 +5,7 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const { isIPv4 } = require("node:net");
+const fs = require("node:fs");
 const { chromium } = require("playwright-core");
 const proxy = "http://127.0.0.1:17890";
 
@@ -41,11 +42,20 @@ function summarize(candidates, direct, exit) {
 async function gather(proxied, restrict) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
-  if (restrict) args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
-  const browser = await chromium.launch({ channel: "chrome", chromiumSandbox: true,
-    proxy: proxied ? { server: proxy } : undefined, args });
+  const profile = fs.mkdtempSync("/dev/shm/route-kit-ice-");
+  let context;
   try {
-    const page = await browser.newPage({ serviceWorkers: "block" });
+    if (restrict) {
+      fs.mkdirSync(profile + "/Default", { mode: 0o700 });
+      fs.writeFileSync(profile + "/Default/Preferences", JSON.stringify({
+        webrtc: { ip_handling_policy: "disable_non_proxied_udp" }
+      }), { mode: 0o600 });
+    }
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
+      proxy: proxied ? { server: proxy } : undefined, args
+    });
+    const page = await context.newPage();
     // No external page, media, peer or signaling server. Only the two doctor STUN endpoints.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto("https://privacy.invalid/", { timeout: 5000 });
@@ -72,7 +82,11 @@ async function gather(proxied, restrict) {
       }
     });
   } finally {
-    await browser.close();
+    try {
+      await context?.close();
+    } finally {
+      fs.rmSync(profile, { recursive: true, force: true });
+    }
   }
 }
 
@@ -102,6 +116,8 @@ async function main() {
     const result = summarize(candidates, direct, exit);
     console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default", state,
       directReady: !!direct, exitReady: !!exit, ...result }));
+    if (restrict && (result.directMatches || result.srflx))
+      console.warn("::warning::ICE candidates persisted under the requested UDP policy");
     if (result.evidence === "direct-match")
       console.warn("::warning::Chrome ICE candidate matched the independent direct HTTPS reference");
   }
