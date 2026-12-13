@@ -10,7 +10,7 @@ curl() {
     http_error) printf '\n503'; return 22 ;;
     empty) printf '\n200' ;;
     invalid) printf '<html>no connection</html>\n200' ;;
-    nonpublic) printf '192.0.2.5\n200' ;;
+    nonpublic) printf '192.0.2.5\n200 1 0 0.001 0.020 0.030 0.040' ;;
     redirect) printf '192.0.2.5\n302' ;;
   esac
 }

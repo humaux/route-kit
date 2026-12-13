@@ -40,10 +40,11 @@ function resolverTargets(file) {
     if (type === system && jobs.has(source.id)) tasks.add(jobs.get(source.id));
   }
   assert.equal(requested.size, urls.length);
-  const result = { lookups: lookups.size, nqe: quality.size, jobs: new Set(jobs.values()).size,
-    transactions: transactions.size, system: tasks.size, resolved: new Set([...transactions, ...tasks]).size };
+  const jobHosts = new Set(jobs.values()), resolvedHosts = new Set([...transactions, ...tasks]);
+  const result = { lookups: lookups.size, nqe: quality.size, jobs: jobHosts.size,
+    transactions: transactions.size, system: tasks.size, resolved: resolvedHosts.size };
   console.log('DNS counts ' + JSON.stringify(result));
-  return result;
+  return { ...result, jobHosts, resolvedHosts };
 }
 
 async function observe(proxy) {

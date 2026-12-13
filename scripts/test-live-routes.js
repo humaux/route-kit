@@ -65,6 +65,15 @@ function measure([path, set, policy], logFile) {
   return status === "ok";
 }
 
+function firstProxyTiming(log, timing) {
+  // A retry or multiple hits cannot describe a single first request.
+  if (!/^1 0(?: \d+\.\d+){4}$/.test(timing) ||
+      observation(log, "api.ipify.org", "proxy", "route-kit", 1) !== "matched") return null;
+  const times = timing.split(" ").slice(2).map(Number);
+  if (times.some((t, i) => t <= 0 || t > 20 || (i > 0 && t < times[i - 1]))) return null;
+  return times.map(t => Math.round(t * 1000));
+}
+
 function egressMatched(log, start, end) {
   const check = bytes => observation(bytes.toString().replace(/\x1b\[[0-9;]*m/g, ""),
     "api.ipify.org", "proxy", "route-kit") === "matched";
@@ -129,11 +138,17 @@ if (process.argv[2] === "--self-test") {
   assert.equal(read(first + "\n" + first, line + "\n" + line, false).rows[1].visit, "reconnect");
   console.log("Verified policy, first match, fresh connections, reuse and direct fallback checks");
 } else {
-  assert.equal(process.argv.length, 5);
-  if (!egressMatched(fs.readFileSync(process.argv[2]), Number(process.argv[3]), Number(process.argv[4]))) {
+  assert.equal(process.argv.length, 6);
+  const log = fs.readFileSync(process.argv[2]);
+  const start = Number(process.argv[3]), end = Number(process.argv[4]);
+  if (!egressMatched(log, start, end)) {
     console.error("::error::egress endpoint did not use the expected proxy policy");
     process.exit(1);
   }
+  const windowLog = log.subarray(start, end).toString().replace(/\x1b\[[0-9;]*m/g, "");
+  const ms = firstProxyTiming(windowLog, process.argv[5]);
+  console.log("egress reachable through proxy: yes");
+  console.log(JSON.stringify({ probe: "first-explicit-proxy-request", status: ms ? "ok" : "excluded", ms }));
   console.log("First, repeat and separate fresh requests. Cumulative ms for local proxy connect, TLS, first byte and total. Compare only status=ok groups.");
   const seen = new Set();
   for (const target of checks) {
