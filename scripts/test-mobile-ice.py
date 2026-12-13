@@ -114,9 +114,13 @@ def policy(choice):
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
+    # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
+    # cannot discard it as a duplicate of a local candidate.
+    mapping = "192.0.2.1" if ios else "127.0.0.1"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.bind(("127.0.0.1", target))
         page = b"""<!doctype html><title>WebRTC control</title><script>
+fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
 let done = false, mapped = false, mdns = false;
 function finish(status) {
@@ -127,23 +131,29 @@ function finish(status) {
 }
 pc.onicecandidate = e => {
   if (!e.candidate) finish("complete");
-  else if (e.candidate.type === "srflx") mapped = true;
+  else if (e.candidate.type === "srflx") {
+    if (e.candidate.address !== "%s") finish("error");
+    else mapped = true;
+  }
   else if (e.candidate.type === "host" && (e.candidate.address || "").endsWith(".local")) mdns = true;
 };
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
 setTimeout(() => finish("timeout"), 9000);
-</script>""" % (host.encode(), udp.getsockname()[1])
+</script>""" % (host.encode(), udp.getsockname()[1], mapping.encode())
         state = []
         masked = []
+        ready = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_GET(self):
+                if self.path == "/ready":
+                    ready.set()
                 path = self.path.removeprefix("/mdns")
-                if path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped"):
+                if path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped", "/error-mapped"):
                     masked.append(self.path.startswith("/mdns/"))
                     state.append(path[1:])
                 self.send_response(200)
@@ -166,12 +176,12 @@ setTimeout(() => finish("timeout"), 9000);
                     shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
                 requests = 0
                 udp.settimeout(0.3)
-                deadline = time.monotonic() + 25
+                deadline = time.monotonic() + (60 if ios else 25)
                 while time.monotonic() < deadline:
                     try:
                         data, peer = udp.recvfrom(4096)
                     except socket.timeout:
-                        if state:
+                        if state and ready.is_set():
                             break
                         continue
                     if (len(data) >= 20 and data[:2] == b"\x00\x01"
@@ -180,16 +190,15 @@ setTimeout(() => finish("timeout"), 9000);
                         requests += 1
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
                         assert peer[0] == "127.0.0.1"
-                        # Safari runs on the responder host. Simulate a distinct NAT mapping
-                        # so ICE cannot discard a mapped candidate identical to its local one.
-                        ip = int.from_bytes(socket.inet_aton("192.0.2.1" if ios else peer[0]), "big")
+                        ip = int.from_bytes(socket.inet_aton(mapping), "big")
                         mapped = struct.pack("!HHHHI", 32, 8, 1, peer[1] ^ 0x2112, ip ^ 0x2112a442)
                         udp.sendto(b"\x01\x01\x00\x0c" + data[4:20] + mapped, peer)
             finally:
                 web.shutdown()
                 if not ios:
                     adb("reverse", "--remove", f"tcp:{port}")
-        print(f"ICE {label} requests={requests} state={state} mdns={masked}", flush=True)
+        print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} mdns={masked}", flush=True)
+        assert ready.is_set(), "browser did not start ICE control"
         if protected:
             assert state == ["complete"] and requests == 0, "incomplete or unexpected UDP"
         else:
