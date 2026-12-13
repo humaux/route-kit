@@ -148,15 +148,13 @@ async function main() {
       }));
       const initial = await page.goto("https://first.invalid/");
       assert.equal((await readPage(page, initial.url())).status, "observed");
-      await page.route("https://first.invalid/home", route => route.fulfill({
-        status: 302, headers: { location: "/feed" }
-      }));
-      const landing = await page.goto("https://first.invalid/home");
+      // Supply the two final responses directly. Offline routing cannot follow a real redirect.
+      const landing = await page.goto("https://first.invalid/feed");
       console.log("Checking different same-origin landing pages do not form a pair");
       assert.equal((await readPage(page, landing.url(), undefined, undefined, initial.url())).reason, "destination-changed");
-      const again = await page.goto("https://first.invalid/home");
+      const again = await page.goto("https://first.invalid/feed");
       assert.equal((await readPage(page, again.url(), undefined, undefined, landing.url())).status, "observed");
-      console.log("Chrome excluded changed destinations and retained a stable same-origin redirect");
+      console.log("Chrome excluded changed destinations and retained a stable same-origin destination");
       await page.goto(initial.url());
       const start = await page.evaluate(() => performance.timeOrigin);
       await page.reload();
