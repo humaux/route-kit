@@ -168,18 +168,44 @@ The script injects all 9 `rk-` rule-providers, creates a `route-kit` select grou
 2. In `route-kit`, try another existing test group or pin a node that works well for your sites. Compare the first request again after restarting the profile. Check that the client kept your selection.
 3. If AI traffic gets slower, test a separate node in `route-kit-ai` against each AI service you use. The same node may improve one service and slow another. Select `route-kit` there to follow the main group again, or restore both original selections.
 
-Clients without JS override script support (`Clash Meta for Android (CMFA)`, `OpenClash`, legacy `Clash for Windows`) should use the manual `rule-providers` + `rules` snippet below.
+#### Manual Mihomo profile
 
-Manual rule-provider config (if not using the script):
+If you cannot use a JS override in Clash Meta for Android (CMFA), OpenClash or legacy Clash for Windows, first check that your core supports these provider formats. This excerpt shows four of the nine sets. Replace `<tag>` with one release tag and `PROXY` with an existing policy. Add the omitted providers and insert their rules in [table order](#rule-sets) before your proxy fallback.
+
+On compatible cores, `payload` supplies the ten port rules while the first download is pending. The guard only sees traffic that reaches the core. The local exception takes precedence even on guarded ports.
 
 ```yaml
 rules:
   - DOMAIN,my-own-host.example.com,DIRECT   # your rules go first
+  - RULE-SET,rk-private,DIRECT
+  - RULE-SET,rk-webrtc-guard,REJECT
   - RULE-SET,rk-ai,PROXY
   - RULE-SET,rk-reject,REJECT
-  # ... other route-kit sets, in the order shown in the table above
 
 rule-providers:
+  rk-private:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-private.mrs"
+    interval: 86400
+  rk-webrtc-guard:
+    type: http
+    behavior: classical
+    format: text
+    url: "https://github.com/humaux/route-kit/releases/download/<tag>/mihomo-webrtc-guard.list"
+    payload:
+      - DST-PORT,19302
+      - DST-PORT,19303
+      - DST-PORT,19304
+      - DST-PORT,19305
+      - DST-PORT,19306
+      - DST-PORT,19307
+      - DST-PORT,19308
+      - DST-PORT,19309
+      - DST-PORT,3478
+      - DST-PORT,5349
+    interval: 86400
   rk-ai:
     type: http
     behavior: domain
@@ -222,11 +248,15 @@ Setting names were checked against `arb/intl_en.arb` and `arb/intl_zh.arb` in [c
 - Shadowrocket · Add a configuration by URL and select configuration routing. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
 - Surge · Install a module by URL. Set both `proxy` and `ai` to existing policies. They can use the same policy. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
 
-Manual profile snippet (replace `<your-proxy-group>` with a policy that exists in your profile):
+This manual **Surge** excerpt shows five of the nine sets. Replace `<tag>` with one release tag and `<your-proxy-group>` with an existing policy. Insert the omitted sets in [table order](#rule-sets) before `FINAL`.
+
+For **Shadowrocket**, change every `DOMAIN-SET` to `RULE-SET` and use `PROXY` for `<your-proxy-group>`. Both clients use `RULE-SET` for the guard.
 
 ```ini
 [Rule]
 DOMAIN,my-own-host.example.com,DIRECT
+DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-private.txt,DIRECT
+RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-webrtc-guard.list,REJECT
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
 DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
 RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve

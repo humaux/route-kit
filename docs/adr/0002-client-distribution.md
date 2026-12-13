@@ -148,7 +148,7 @@ v2rayN 使用专用规则集的地址栏导入 JSON，两个自定义 dat 仍需
 
 按 README 写清楚，不承诺单文件入口：
 
-- Clash Meta for Android（CMFA）、OpenClash、老版 Clash for Windows：没有 JS 覆写脚本（待核实）。改用单个 `mihomo-*.mrs` 地址手动配置。
+- Clash Meta for Android（CMFA）、OpenClash、老版 Clash for Windows 的 JS 覆写能力待核实。无法使用脚本且内核兼容时，可参考 [README 手工配置片段](../../README.md#manual-mihomo-profile)，按 §2.3 补齐各集。域名和 IP 集用 `mihomo-*.mrs`，`webrtc-guard` 用 `mihomo-webrtc-guard.list`（`behavior: classical`、`format: text`），排在 `private` 后执行 `REJECT`。支持 `payload` 的内核可在首次下载前使用相同的 10 条端口规则。
 
 ## 6. 被否决的方案
 
