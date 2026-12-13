@@ -4,10 +4,15 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+
+
+DNS_CORE = ("127.0.0.1", 1053)
+DNS_UPSTREAM = ("127.0.0.1", 1054)
 
 
 def ip(*args):
@@ -65,15 +70,77 @@ def probe(family, source, target, port, reject, log):
         print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
 
 
+def probe_dns():
+    label = os.urandom(8).hex().encode()
+    domain = label.decode() + ".test"
+    name = bytes([len(label)]) + label + b"\x04test\x00"
+    question = name + struct.pack("!HH", 1, 1)  # A, IN
+    question_end = 12 + len(question)
+    with (
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client,
+    ):
+        upstream.bind(DNS_UPSTREAM)
+        client.bind(("127.0.0.1", 0))
+        upstream.settimeout(1)
+        client.settimeout(1)
+        for path, server, expected in [
+            ("direct", DNS_UPSTREAM, "192.0.2.53"),
+            ("mihomo", DNS_CORE, "198.51.100.53"),
+        ]:
+            txid = os.urandom(2)
+            query = txid + struct.pack("!5H", 0x0100, 1, 0, 0, 0) + question
+            client.sendto(query, server)
+            try:
+                received, peer = upstream.recvfrom(4096)
+            except TimeoutError as exc:
+                raise AssertionError(f"{path}: upstream did not receive {domain}") from exc
+            assert received[12:question_end].lower() == question, (path, domain, peer)
+            assert struct.unpack_from("!H", received, 4)[0] == 1 and not received[2] & 0x80
+            direct = peer == client.getsockname()
+            assert direct == (path == "direct"), (path, domain, peer, client.getsockname())
+            answer_ip = "192.0.2.53" if direct else "198.51.100.53"
+            record = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + socket.inet_aton(answer_ip)
+            response = received[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0)
+            upstream.sendto(response + received[12:question_end] + record, peer)
+
+            reply, responder = client.recvfrom(4096)
+            assert responder == server and reply[:2] == txid, (path, domain, responder)
+            flags, questions, answers = struct.unpack_from("!3H", reply, 2)
+            assert flags & 0xFA0F == 0x8000, (path, "expected complete successful DNS response", flags)
+            assert (questions, answers) == (1, 1), (path, questions, answers)
+            assert reply[12:question_end].lower() == question, (path, domain)
+            rr = reply[question_end:]
+            if rr.startswith(b"\xc0\x0c"):
+                rr = rr[2:]
+            else:
+                assert rr[:len(name)].lower() == name, (path, domain)
+                rr = rr[len(name):]
+            rtype, rclass, _, size = struct.unpack_from("!HHIH", rr)
+            assert (rtype, rclass, size) == (1, 1, 4), (path, rtype, rclass, size)
+            answer = socket.inet_ntoa(rr[10:14])
+            assert answer == expected, (path, domain, answer, expected)
+            print(f"DNS {path} {domain} client={client.getsockname()} upstream_peer={peer} "
+                  f"responder={responder} A={answer}")
+
+
 def run(root, profile, seeded):
+    entries = json.loads(Path("data/sets/webrtc-guard.json").read_text())
+    ports = [int(entry["value"]) for entry in entries if entry["kind"] == "port"]
+    assert len(set(ports)) == len(ports) == 10 and 3479 not in ports, ports
     guard = profile["rule-providers"]["rk-webrtc-guard"]
     if not seeded:
         del guard["payload"]
     guard["url"] = "http://127.0.0.1:17891/unavailable.list"
     shutil.copyfile("dist/mihomo/private.mrs", root / "private.mrs")
+    nameserver = "udp://%s:%d" % DNS_UPSTREAM
     config = {
         "mixed-port": 17890, "ipv6": True, "mode": "rule", "find-process-mode": "off",
         "tun": {"enable": True, "stack": "gvisor", "device": "rk19", "auto-route": False},
+        "dns": {
+            "enable": True, "listen": "%s:%d" % DNS_CORE, "enhanced-mode": "redir-host",
+            "nameserver": [nameserver], "default-nameserver": [nameserver],
+        },
         "rule-providers": {
             "rk-private": {"type": "file", "behavior": "domain", "format": "mrs", "path": "private.mrs"},
             "rk-webrtc-guard": guard,
@@ -97,8 +164,10 @@ def run(root, profile, seeded):
                 ip(version, "rule", "del", "pref", "0", "lookup", "local")
                 ip(version, "rule", "add", "pref", "10", "fwmark", "19", "lookup", "19")
                 assert "dev rk19" in ip(version, "route", "get", dst, "from", src, "mark", "19")
-                for port in (3478, 19302, 3479):
-                    probe(family, src, dst, port, seeded and port != 3479, log)
+                for port in ports:
+                    probe(family, src, dst, port, seeded, log)
+                probe(family, src, dst, 3479, False, log)
+            probe_dns()
         except Exception:
             print(log.read_text()[-2000:])
             raise

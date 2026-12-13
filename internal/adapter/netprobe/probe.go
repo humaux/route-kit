@@ -2,6 +2,7 @@ package netprobe
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -29,7 +30,7 @@ func New(proxyURL string) (*Client, error) {
 	if proxyURL != "" {
 		u, err := url.Parse(proxyURL)
 		if err != nil {
-			return nil, err
+			return nil, errors.New("invalid --proxy URL")
 		}
 		transport.Proxy = http.ProxyURL(u)
 	}

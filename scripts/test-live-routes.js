@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 
+const { observation } = require("./route-observation");
 const proxy = "http://127.0.0.1:17890";
 const checks = [
   ["www.google.com/generate_204", "proxy", "route-kit"],
@@ -14,20 +15,6 @@ const checks = [
   ["news.qq.com/", "direct", "DIRECT"],
   ["www.baidu.com/robots.txt", "direct", "DIRECT"]
 ];
-
-function observation(log, host, set, policy, connections) {
-  const prefix = "--> " + host + ":443 ";
-  const routes = log.split("\n").filter(s => s.includes(prefix))
-    .map(s => s.split(prefix).pop().trim().replace(/"$/, ""))
-    .filter(route => /^(?:match |no match |using )/.test(route));
-  if (!routes.length) return "unobserved";
-  const expected = "match RuleSet(rk-" + set + ") using " + policy;
-  for (const route of routes) {
-    if (policy === "DIRECT" ? route !== expected :
-        !route.startsWith(expected + "[") || !route.endsWith("]") || route.includes("[DIRECT]")) return "wrong-route";
-  }
-  return connections === undefined || routes.length === connections ? "matched" : "incomplete";
-}
 
 function sample(result, log, host, set, policy, fresh) {
   const rows = (result.stdout || "").trim().split("\n").filter(Boolean).map((line, i) => {

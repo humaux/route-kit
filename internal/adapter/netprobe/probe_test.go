@@ -44,3 +44,10 @@ func TestCheckIPv6(t *testing.T) {
 		t.Fatalf("unexpected ipv6 check: %+v", got)
 	}
 }
+
+func TestMalformedProxyDoesNotEchoInput(t *testing.T) {
+	_, err := New("http://sample-user:sample-pass@proxy.example.invalid:%zz")
+	if err == nil || err.Error() != "invalid --proxy URL" {
+		t.Fatal("malformed proxy must produce a fixed error without the supplied URL")
+	}
+}

@@ -7,15 +7,55 @@ const { spawnSync } = require("node:child_process");
 const { isIP, BlockList } = require("node:net");
 const fs = require("node:fs");
 const { chromium } = require("playwright-core");
+const { observation } = require("./route-observation");
 const proxy = "http://127.0.0.1:17890";
 
-function reference(proxied, family = 4) {
-  const url = family === 6 ? "https://api6.ipify.org/" : "https://api.ipify.org/";
-  const args = proxied ? ["--proxy", proxy, "--noproxy", ""] : ["--noproxy", "*"];
-  const res = spawnSync("curl", ["-qfs", ...args, "--max-time", family === 6 ? "4" : "8", "--max-filesize", "128",
-    "--write-out", "\n%{http_code}", url], { encoding: "utf8", timeout: 9500 });
-  if (res.status !== 0) return null;
-  return parseReference(res.stdout, family);
+// Reference queries stay out of the browser's proxy context. Require agreement
+// on both sides of the ICE sample, even when a provider is intermittent.
+function directReference(family) {
+  const args = ["-qfs", "--ipv" + family, "--noproxy", "*", "--max-time", "5",
+    "--max-filesize", "4096", "--write-out", "\n%{http_code}"];
+  const fetch = url => spawnSync("curl", [...args, url], { encoding: "utf8", timeout: 6500 });
+  const plain = fetch("https://" + exitHost(family) + "/");
+  const ref = plain.status === 0 && parseReference(plain.stdout, family);
+  if (ref) return ref;
+  const trace = fetch("https://www.cloudflare.com/cdn-cgi/trace");
+  return trace.status === 0 ? traceReference(trace.stdout, family) : null;
+}
+
+function traceReference(text, family, classify = scope) {
+  const lines = text.trim().split(/\r?\n/);
+  const code = lines.pop();
+  const values = lines.filter(line => line.startsWith("ip="));
+  if (values.length !== 1) return null;
+  return parseReference(values[0].slice(3) + "\n" + code, family, classify);
+}
+
+function stableReference(before, after) {
+  return before && before === after ? before : null;
+}
+
+function exitHost(family) {
+  return family === 6 ? "api6.ipify.org" : "api.ipify.org";
+}
+
+async function browserExit(context, family) {
+  const host = exitHost(family);
+  const url = "https://" + host + "/";
+  const page = await context.newPage();
+  try {
+    const offset = fs.statSync("kernel.log").size;
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 10000 });
+    if (response?.status() !== 200 || response.url() !== url || response.request().redirectedFrom()) return null;
+    const body = await page.locator("body").innerText({ timeout: 2000 });
+    const log = fs.readFileSync("kernel.log").subarray(offset).toString().replace(/\x1b\[[0-9;]*m/g, "");
+    if (observation(log, host, "proxy", "route-kit") !== "matched") return null;
+    return parseReference(body.trim() + "\n200", family);
+  } catch {
+    return null;
+  } finally {
+    await page.close();
+  }
 }
 
 function ranges(...cidrs) {
@@ -40,6 +80,22 @@ function normalize(address) {
   return isIP(address) === 6 ? new URL("http://[" + address + "]").hostname.slice(1, -1) : address;
 }
 
+function candidateIP(address) {
+  if (typeof address !== "string") return null;
+  // Chrome may include brackets around an IPv6 ICE address. References stay strict.
+  if (address.startsWith("[") && address.endsWith("]")) {
+    address = address.slice(1, -1);
+    if (isIP(address) !== 6) return null;
+  }
+  const ip = normalize(address);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+  if (!mapped) return ip;
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt16BE(parseInt(mapped[1], 16), 0);
+  bytes.writeUInt16BE(parseInt(mapped[2], 16), 2);
+  return bytes.join(".");
+}
+
 function scope(ip) {
   if (/^198\.1[89]\./.test(ip)) return "benchmark";
   if (isIP(ip) === 6 && !globalV6(ip)) return "nonPublic";
@@ -47,10 +103,10 @@ function scope(ip) {
   return nonPublic(ip) ? "nonPublic" : "public";
 }
 
-function parseReference(text, family = 4) {
+function parseReference(text, family = 4, classify = scope) {
   const [body, code, other] = text.trim().split(/\s+/);
   const ip = normalize(body);
-  return code === "200" && other === undefined && ip && isIP(ip) === family && scope(ip) === "public" ? ip : null;
+  return code === "200" && other === undefined && ip && isIP(ip) === family && classify(ip) === "public" ? ip : null;
 }
 
 function summarize(candidates, direct, exit, { state = "complete", direct6, exit6, classify = scope } = {}) {
@@ -71,7 +127,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
       continue;
     }
     if (type === "host" && address) counts.visibleHost++;
-    const ip = normalize(address);
+    const ip = candidateIP(address);
     if (!ip) {
       counts.unknown++;
       continue;
@@ -103,7 +159,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
     evidence: evidence(ipv4, ipv6) };
 }
 
-async function gather(proxied, restrict) {
+async function gather(proxied, restrict, localPort) {
   const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
@@ -122,13 +178,14 @@ async function gather(proxied, restrict) {
     });
     const major = Number(context.browser()?.version().split(".")[0]);
     if (!restrict && Number.isInteger(major)) console.log("Chrome major=" + major);
+    const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
     const page = await context.newPage();
-    // No external page, media, peer or signaling server. Only the two doctor STUN endpoints.
+    // The ICE page is local. No media, peer or signaling server.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto("https://privacy.invalid/", { timeout: 5000 });
-    return await page.evaluate(async () => {
+    const sample = await page.evaluate(async port => {
       const pc = new RTCPeerConnection({ iceServers: [
-        { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
+        { urls: port ? ["stun:127.0.0.1:" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
       ] });
       const candidates = [];
       let timer;
@@ -147,7 +204,8 @@ async function gather(proxied, restrict) {
         clearTimeout(timer);
         pc.close();
       }
-    });
+    }, localPort);
+    return { ...sample, exit, exit6 };
   } finally {
     try {
       await context?.close();
@@ -157,8 +215,38 @@ async function gather(proxied, restrict) {
   }
 }
 
+// Observe STUN Binding requests at the destination, without using external ICE
+// servers. A silent default profile must never make the restricted trial pass.
+async function localUDP(restrict) {
+  const socket = require("node:dgram").createSocket("udp4");
+  const { once } = require("node:events");
+  let requests = 0;
+  socket.on("message", packet => {
+    if (packet.length >= 20 && packet.readUInt16BE(0) === 1 &&
+        packet.readUInt16BE(2) === packet.length - 20 && packet.readUInt32BE(4) === 0x2112a442) requests++;
+  });
+  try {
+    socket.bind(0, "127.0.0.1");
+    await once(socket, "listening");
+    const { state } = await gather(true, restrict, socket.address().port);
+    console.log(JSON.stringify({ localSTUN: restrict ? "udp-policy-requested" : "default", requests, state }));
+    return { requests, state };
+  } finally {
+    socket.close();
+  }
+}
+
+async function checkLocalUDP() {
+  const baseline = await localUDP(false);
+  assert.ok(baseline.requests > 0, "no STUN control packet");
+  const restricted = await localUDP(true);
+  assert.equal(restricted.state, "complete", "incomplete ICE observation");
+  assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
+}
+
 async function main() {
   const mode = process.argv[2];
+  if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
     const a = "192.0.2.1", b = "203.0.113.7";
     const a6 = "2001:db8::1", b6 = "2001:db8::2";
@@ -211,15 +299,40 @@ async function main() {
       assert.equal(parseReference(ip + "\n200"), null);
     for (const ip of [a6, "3fff::1", "fc00::1", "fe80::1%eth0", "::1", "::ffff:192.0.2.1", a])
       assert.equal(parseReference(ip + "\n200", 6), null);
+    console.log("Checking bracketed IPv6 and mapped IPv4 ICE addresses with mixed candidates");
+    assert.equal(compare([b, "[" + a6 + "]"], { direct6: a6, exit6: b6 }).ipv6.directMatches, 1);
+    for (const ip of ["::ffff:" + a, "[::FFFF:c000:201]"]) {
+      const result = compare([b, ip]);
+      assert.equal(result.ipv4.directMatches, 1);
+      assert.equal(result.evidence, "direct-match");
+    }
+    assert.equal(compare(["[::ffff:198.18.0.1]"]).benchmark, 1);
+    for (const bad of ["[" + a + "]", "[" + a6, "[fe80::1%eth0]", "[::1]:80"])
+      assert.equal(compare([bad]).unknown, 1);
+    assert.equal(parseReference(a + "\n200", 4, fixture.classify), a);
+    assert.equal(parseReference("2001:0DB8:0::1\n200", 6, fixture.classify), a6);
+    for (const bad of ["[" + a6 + "]\n200", a6 + "\n204", a6 + "\n200 extra", a + "\n200"])
+      assert.equal(parseReference(bad, 6, fixture.classify), null);
+    assert.equal(stableReference(a, a), a);
+    assert.equal(stableReference(a, b), null);
+    assert.equal(stableReference(null, a), null);
+    assert.equal(stableReference(a, null), null);
+    assert.equal(traceReference("test=x\nip=" + a + "\n200", 4, fixture.classify), a);
+    assert.equal(traceReference("ip=" + a6 + "\n200", 6, fixture.classify), a6);
+    assert.equal(traceReference("ip=" + a + "\nip=" + b + "\n200", 4, fixture.classify), null);
+    assert.equal(traceReference("ip=" + a + "\n502", 4, fixture.classify), null);
+    assert.equal(traceReference("ip=" + a + "\n200", 4), null);
     console.log("ICE attribution checks passed");
     return;
   }
   assert.ok(mode === "--public" || mode === "--proxy");
   const proxied = mode === "--proxy";
-  const direct = reference(false), exit = proxied ? reference(true) : null;
-  const direct6 = reference(false, 6), exit6 = proxied ? reference(true, 6) : null;
-  for (const restrict of [false, true]) {
-    const { state, candidates } = await gather(proxied, restrict);
+  const before = directReference(4), before6 = directReference(6);
+  const samples = [await gather(proxied, false), await gather(proxied, true)];
+  const direct = proxied ? stableReference(before, directReference(4)) : before;
+  const direct6 = proxied ? stableReference(before6, directReference(6)) : before6;
+  for (const [index, { state, candidates, exit, exit6 }] of samples.entries()) {
+    const restrict = index === 1;
     const result = summarize(candidates, direct, exit, { state, direct6, exit6 });
     console.log(JSON.stringify({ ice: restrict ? "udp-policy-requested" : "default",
       directReady: !!direct, exitReady: !!exit, ...result }));

@@ -9,11 +9,12 @@ import (
 )
 
 type DoctorConfig struct {
-	Raw           bool
-	SystemZone    string
-	DNSHost       string
-	StunEndpoints []string
-	Verify        *VerifyConfig
+	Raw             bool
+	ProxyConfigured bool
+	SystemZone      string
+	DNSHost         string
+	StunEndpoints   []string
+	Verify          *VerifyConfig
 }
 
 type DoctorPorts struct {
@@ -28,6 +29,7 @@ type DoctorPorts struct {
 type WebRTCReport struct {
 	Status             string               `json:"status"`
 	Scope              string               `json:"scope"`
+	ProxyGuidance      string               `json:"proxy_guidance,omitempty"`
 	SpecialUse         int                  `json:"special_use"`
 	SameFamilyMatch    int                  `json:"same_family_match"`
 	SameFamilyMismatch int                  `json:"same_family_mismatch"`
@@ -128,6 +130,12 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 	if ports.Stun != nil {
 		rawCandidates := ports.Stun.Probe(ctx, cfg.StunEndpoints)
 		report.WebRTC = evaluateWebRTC(rawCandidates, egressIPs, cfg.Raw)
+		if cfg.ProxyConfigured {
+			report.WebRTC.ProxyGuidance = "Browser WebRTC UDP can bypass an HTTP/SOCKS proxy. " +
+				"mDNS can hide local addresses while STUN still reveals a mapped address. " +
+				"Neither stun_only nor blocked_or_unknown proves browser safety. " +
+				"Restrict non-proxied UDP in the browser or verify tunnel coverage for WebRTC UDP. Test voice and video calls afterward."
+		}
 	}
 	if ports.Location != nil {
 		loc := ports.Location.ReadLocation(ctx)

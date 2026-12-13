@@ -193,7 +193,13 @@ func verifyPorts(a *fs.Adapter) app.VerifyPorts {
 	}
 }
 
-func doctorVerifyFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) {
+func doctorConfigFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) *string {
+	var proxyURL string
+	flags.Func("proxy", "HTTP/SOCKS5 proxy `URL` for GeoIP and IPv6 lookups", func(value string) error {
+		proxyURL = value
+		cfg.ProxyConfigured = value != ""
+		return nil
+	})
 	var inputs app.VerifyConfig
 	bind := func(name string, path *string, help string) {
 		flags.Func(name, help, func(value string) error {
@@ -209,17 +215,17 @@ func doctorVerifyFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) {
 	bind("webrtc", &inputs.WebRTCPath, "path to webrtc-guard.json for the first-match check")
 	bind("reject-extra", &inputs.RejectExtraPath, "optional path to reject-extra.json")
 	bind("samples", &inputs.SamplesPath, "path to first-match.json for the first-match check")
+	return &proxyURL
 }
 
 func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
-	proxyURL := fs2.String("proxy", "", "HTTP/SOCKS5 proxy URL for GeoIP and IPv6 lookups")
 	dnsHost := fs2.String("dns-host", "api.anthropic.com", "host to probe for DNS / fake-ip resolution")
 	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	var docCfg app.DoctorConfig
-	doctorVerifyFlags(fs2, &docCfg)
+	proxyURL := doctorConfigFlags(fs2, &docCfg)
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
 	asJSON := fs2.Bool("json", false, "output report as JSON")
 	mustParse(fs2, args)
@@ -304,6 +310,9 @@ func writeDoctorReport(w io.Writer, rep app.DoctorReport, raw, asJSON bool) erro
 	if rtc := rep.WebRTC; rtc != nil {
 		fmt.Fprintf(&text, "webrtc: status=%s\n", rtc.Status)
 		fmt.Fprintf(&text, "  scope=%s (browser ICE candidates not observable)\n", rtc.Scope)
+		if rtc.ProxyGuidance != "" {
+			fmt.Fprintln(&text, "  proxy_guidance:", rtc.ProxyGuidance)
+		}
 		fmt.Fprintf(&text, "  special_use=%d same_family_match=%d same_family_mismatch=%d no_same_family_egress=%d probe_failed=%d\n",
 			rtc.SpecialUse, rtc.SameFamilyMatch, rtc.SameFamilyMismatch, rtc.NoSameFamilyEgress, rtc.ProbeFailed)
 		for _, c := range rtc.Candidates {
