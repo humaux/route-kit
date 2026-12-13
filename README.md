@@ -336,6 +336,8 @@ Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go bui
 
 The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. The import also checks that old locked rules stay first and an old unlocked rule disappears. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Manual runs also visit eight public sites without a subscription. Compare timings within one runner and site. A desktop result cannot predict phone latency.
 
+The protected job reports `first-explicit-proxy-request` for the initial exit check, before the browser visits. Times are cumulative milliseconds to the local proxy connection, TLS handshake, first byte and completion. Retries, ambiguous route counts and missing timings are excluded. The client may already have run background checks.
+
 ## 简介（中文）
 
 route-kit 提供四样东西：
@@ -419,7 +421,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 ### 如何读泄漏检查
 
-- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。另用独立随机域名对比直达隔离解析器和经 TUN 透明接管的 IPv4 UDP 53 查询，核对收件方、来源和返回值。仅在一次性网络命名空间的测试网卡允许来自本机模拟解析器的回包。仍未验证手机或订阅的真实上游、系统其他程序及加密 DNS。
+- **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。再在同一浏览器中让 3 个目标直连、3 个走代理，分别按域名核对解析作业和 CONNECT。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。另用独立随机域名对比直达隔离解析器和经 TUN 透明接管的 IPv4 UDP 53 查询，核对收件方、来源和返回值。仅在一次性网络命名空间的测试网卡允许来自本机模拟解析器的回包。仍未验证手机或订阅的真实上游、系统其他程序及加密 DNS。
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
 - **Android · FlClash + Chrome**　在 FlClash 0.9.5 的「配置」中长按当前普通订阅，进入「扩展 → 前往配置脚本 → 添加 → 通过URL导入」，提交在线脚本链接。返回「扩展」，在「扩展脚本」中选中刚导入的脚本，若出现「立即应用」就点它。重新进入确认已选中，选择规则模式，保持 VPN 开启。检查[应用访问控制](https://developer.android.com/develop/connectivity/vpn#per-app)，黑名单中不要勾选 Chrome，白名单则勾选 Chrome。应用内打开网页时也要覆盖宿主应用。保持“允许应用绕过 VPN”关闭。系统代理的排除域名、绕过私有路由和应用名单分别生效。即使禁止应用绕过，仍可能看到 [FlClash 的虚拟网卡地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L278)。单凭本地 `host` 无需修改 DNS、IPv6、MTU 或协议栈。
 - **FlClash 接管核对**　可在工具的请求记录里核对规则。[模拟器对照](https://github.com/humaux/route-kit/actions/runs/49127937616/job/151124007777)使用本地镜像和私有测试地址。目标进入 VPN 后，3478 命中拒绝，3479 仍可用。这个结果不能证明 Chrome 真机的公网路径，无需据此调整绕过私有路由的开关。
@@ -441,6 +443,8 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 1. 记下 `route-kit` 和 `route-kit-ai` 的原选择。不同测速组的成员和测速网址可能不同。订阅的自动测速组（`url-test`）在启动时可能先用第一个节点。刚启动和测速结束后，分别向同一网站新建连接比较。复用旧连接可能看不出出口变化。
 2. 在 `route-kit` 中试另一个已有的测速组，或直接选访问常用网站较快的节点。重新启动配置，确认客户端保留了选择，再比较第一次请求。
 3. 如果 AI 访问变慢，在 `route-kit-ai` 里单独试一个节点，逐个测试常用的 AI 服务。同一节点可能让一个服务变快、另一个变慢。要恢复跟随主组，在这里选 `route-kit`。要撤销全部调整，把两个组都改回原选择。
+
+主线 CI 将首次显式代理请求标为 `first-explicit-proxy-request`。它在浏览器访问前检查出口，按顺序记录连接本地代理、完成 TLS 握手、收到首字节和请求完成的累计毫秒数。发生重试、路由记录不唯一或缺少计时时排除该样本。客户端可能已在后台测速，无法据此判断节点从启动到可用的总耗时。
 
 ### FlClash：国内外同时下载会变慢
 
