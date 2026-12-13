@@ -211,13 +211,13 @@ async function withChrome(proxied, profileMode, visit, options = {}) {
 async function gather(proxied, profileMode, localPort) {
   return withChrome(proxied, profileMode, async context => {
     const [exit, exit6] = proxied && !localPort ? await Promise.all([browserExit(context, 4), browserExit(context, 6)]) : [null, null];
-    const sample = await collectICE(context, localPort);
+    const sample = await collectICE(await context.newPage(), localPort);
     return { ...sample, exit, exit6 };
   });
 }
 
-async function collectICE(context, localPort) {
-  const page = await context.newPage();
+// Probe pages are disposable so routing never disables caching on a timed visit.
+async function collectICE(page, localPort) {
   try {
     // The ICE page is local. No media, peer or signaling server.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
@@ -251,7 +251,7 @@ async function collectICE(context, localPort) {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode, context) {
+async function localUDP(profileMode, page) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
@@ -263,7 +263,7 @@ async function localUDP(profileMode, context) {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
     const port = socket.address().port;
-    const { state } = context ? await collectICE(context, port) : await gather(true, profileMode, port);
+    const { state } = page ? await collectICE(page, port) : await gather(true, profileMode, port);
     console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state };
   } finally {
@@ -276,8 +276,8 @@ async function checkDefaultUDP() {
   assert.ok(baseline.requests > 0, "no STUN control packet");
 }
 
-async function checkRestrictedUDP(profile, context) {
-  const restricted = await localUDP(profile, context);
+async function checkRestrictedUDP(profile, page) {
+  const restricted = await localUDP(profile, page);
   assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
   assert.equal(restricted.state, "complete", "incomplete ICE observation");
 }

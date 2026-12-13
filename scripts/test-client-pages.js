@@ -100,7 +100,7 @@ async function withSitePage(directBrowser, visit) {
   }
   // A probe in a different browser cannot establish protection for this visit.
   return withChrome(true, "udp-launch", async context => {
-    await checkRestrictedUDP("client-pages", context);
+    await checkRestrictedUDP("client-pages", await context.newPage());
     return visit(await context.newPage());
   }, options);
 }
@@ -190,7 +190,7 @@ async function main() {
     }
     if (!direct) await checkDefaultUDP();
     let pairs = 0;
-    if (check) return await withSitePage(browser, () => {});
+    if (check) return await withSitePage(browser, page => checkRestrictedUDP("visit-page", page));
     for (const url of sites) {
       await withSitePage(browser, async page => {
         const host = new URL(url).hostname;
