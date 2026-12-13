@@ -115,20 +115,25 @@ def trial(bound):
     for port in (3479, *guards):
         measure(f"flclash-bound={bound}-{port}", False, package=WEBVIEW,
                 target=port, rejected=bound and port in guards)
-    shell("am", "force-stop", WEBVIEW)
-    open_app()
-    if bound:
+        if not bound or port not in guards:
+            continue
+        # Inspect the newest request before another STUN probe pushes it down the list.
+        shell("am", "force-stop", WEBVIEW)
+        open_app()
         tap(item("Tools"))
         tap(item("Requests"))
-        for port in reversed(guards):
-            endpoint = f"10.0.2.2:{port}"
-            tap(find(lambda n: endpoint in label(n) and "REJECT" in label(n), f"rejected {port}", scroll=True))
-            find(lambda n: "UDP " + endpoint in label(n), "UDP destination")
-            find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), "guard decision")
-            print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
-            tap(item("Close"))
+        endpoint = f"10.0.2.2:{port}"
+        tap(find(lambda n: endpoint in label(n) and "REJECT" in label(n), f"rejected {port}"))
+        find(lambda n: "UDP " + endpoint in label(n), f"UDP destination {port}")
+        find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
+        print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
+        tap(item("Close"))
         tap(item("Back"))
         tap(item("Dashboard"))
+        item("Stop")
+    if not bound:
+        shell("am", "force-stop", WEBVIEW)
+        open_app()
     tap(item("Stop"))
     item("Start")
     assert "dev tun0" not in shell("ip", "-4", "route", "show", "table", "all")
