@@ -472,7 +472,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: native
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webview, chrome]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -485,7 +489,7 @@ jobs:
         run: |
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          bash scripts/test-android-clients.sh --flclash
+          bash scripts/test-android-clients.sh --flclash "${{ matrix.browser }}"
 
   subscription-wiring:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')

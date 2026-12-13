@@ -19,6 +19,9 @@ mkdir "$ANDROID_AVD_HOME"
 
 # Android 12L predates the runtime notification prompt.
 image='system-images;android-32;default;x86_64'
+if [[ ${1:-} == --flclash && ${2:-} == chrome ]]; then
+  image='system-images;android-35;google_apis_playstore;x86_64'
+fi
 sdkmanager --install emulator "$image" >/dev/null
 avdmanager create avd -n route-kit -k "$image" -d pixel_2 >/dev/null
 adb start-server
@@ -91,7 +94,7 @@ JAVA
   apksigner sign --ks ci.p12 --ks-pass pass:changeit fixture.apk
   adb install fixture.apk
 )
-install_clipboard_fixture
+if [[ ${1:-} != --flclash ]]; then install_clipboard_fixture; fi
 
 check_routing() {
   python3 - <<'PY'
@@ -232,7 +235,7 @@ check_client com.follow.clash/.MainActivity \
   https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk \
   fae678434875ef83d93ca4fd73b7ed165933f627ee36f498fb122c5baa9e2a3d
 if [[ ${1:-} == --flclash ]]; then
-  python3 scripts/test-flclash-android.py
+  python3 scripts/test-flclash-android.py "${2:-webview}"
   exit 0
 fi
 check_client com.v2ray.ang/.ui.main.MainActivity \

@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 16355)
+Total output lines: 467
+
 # route-kit
 
 Verifiable routing rules, a read-only doctor, and egress-aligned device posture for Mihomo, Surge and sing-box.
@@ -31,6 +34,8 @@ Keep mDNS masking enabled where available. A visible Android VPN interface can s
 If the client shows rule matches, check a test request to UDP 3478 or 19302 for `REJECT`. In Mihomo look for `rk-webrtc-guard`. Surge and Shadowrocket reference `surge-webrtc-guard.list` by URL. If the app hides rule details, mark the match as unknown. The guard covers ten ports. A public mapping that matches the independent direct address and differs from the proxy of the same family needs attention even if gathering later times out. A local host alone, missing logs or no candidates cannot establish the public path. Retest on the same network and node after reconnecting. Check calls and games before keeping a change.
 
 **FlClash on Android.** When the script is attached, check Tools → Requests for the matching rule. In a local Android 15 emulator, Chrome 124 with the script attached still showed a local host. The VPN rejected UDP 3478 and 19302 while 3479 remained reachable in the [first run](https://github.com/humaux/route-kit/actions/runs/49140619072/job/151164447352) and [reverse order](https://github.com/humaux/route-kit/actions/runs/49141351511/job/151166794934). This does not establish a phone’s public path. Keep your private route settings unchanged for this check.
+
+**After switching networks.** Recheck VPN coverage and start a fresh ICE session. Compare with fresh direct and proxy references on the new network for each address family. If a public candidate matches the direct path, pause sensitive calls and check the active profile and the browser's latest request. If available, [Always-on VPN and blocking connections without VPN](https://developer.android.com/develop/connectivity/vpn#always-on) can limit exposure during disconnects. Excluded apps may lose connectivity. These settings leave the client's own DIRECT rules in effect. Record the original settings and restore them if necessary.
 
 **Optional Android browser control.** In Brave 1.101.63, open Settings → Brave Shields & privacy → WebRTC IP handling policy → [Disable non-proxied UDP](https://github.com/brave/brave-browser/wiki/WebRTC-Custom-Settings). Return to the browser through Settings, then retest after restart. To undo, restore your previous choice. Manual CI uses a local STUN responder on Android 12L. WebView must receive a mapping on both UDP 3478 and 3479. Brave must receive one by default and after restoring the setting. With the restriction on, ICE gathering must finish with zero requests, including after restart. This browser check covers neither Chrome nor a phone VPN or public exit.
 
@@ -242,90 +247,7 @@ If you keep the smaller `route-kit-mihomo.js` with external providers, follow th
 
 Open the connection details for the slow page. If a domestic host such as `www.toutiao.com` uses `MATCH` and the `route-kit` proxy, check the rule-provider downloads. Refresh failed sets and try a new connection after all nine have loaded. An empty `rk-reject` can also send requests that should be blocked to the default proxy.
 
-The online script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this initial list. [Windows test details](docs/adr/0002-client-distribution.md#4-客户端实测表)
-
-### FlClash: downloads get slow when domestic and overseas traffic run together
-
-Domestic direct traffic and proxied traffic share one uplink. Overseas nodes have high latency, so when bandwidth is tight the proxied side usually degrades first. In TUN mode, direct traffic also passes through FlClash, so the phone's CPU can become the bottleneck.
-
-Suggested settings:
-
-- **Access control** → app access control, in blacklist mode: select the apps that are domestic-only (app stores, video, music). The app describes this mode as “Selected apps are excluded from the VPN”, so those apps never enter FlClash. Keep browsers and apps that need WebRTC protection off this list.
-- **Stack mode** (in the network config page): if it is currently `gvisor`, try `system` or `mixed`.
-
-To find the slow connection, open the connections page, pick the slow connection, and check which rule it matched and which outbound it used.
-
-Setting names were checked against `arb/intl_en.arb` and `arb/intl_zh.arb` in [concord-net/FlClash](https://github.com/concord-net/FlClash) on 2026-12-11, and `stackMode` is defined in `lib/views/config/network.dart`. Menu paths differ between releases; if a name does not match your build, follow the client UI.
-
-### Shadowrocket and Surge
-
-- Shadowrocket · Add a configuration by URL and select configuration routing. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-shadowrocket.conf`
-- Surge · Install a module by URL. Set both `proxy` and `ai` to existing policies. They can use the same policy. `https://github.com/humaux/route-kit/releases/latest/download/route-kit-surge.sgmodule`
-
-This manual **Surge** excerpt shows five of the nine sets. Replace `<tag>` with one release tag and `<your-proxy-group>` with an existing policy. Insert the omitted sets in [table order](#rule-sets) before `FINAL`.
-
-For **Shadowrocket**, change every `DOMAIN-SET` to `RULE-SET` and use `PROXY` for `<your-proxy-group>`. Both clients use `RULE-SET` for the guard.
-
-```ini
-[Rule]
-DOMAIN,my-own-host.example.com,DIRECT
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-private.txt,DIRECT
-RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-webrtc-guard.list,REJECT
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-ai.txt,<your-proxy-group>
-DOMAIN-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-reject.txt,REJECT
-RULE-SET,https://github.com/humaux/route-kit/releases/download/<tag>/surge-cn-ip.list,DIRECT,no-resolve
-FINAL,<your-proxy-group>
-```
-
-### sing-box 1.14+
-
-Merge this route fragment into your profile. Keep existing local rules you need ahead of these rules. Define `direct`, `proxy` and an `ai` selector that defaults to `proxy`. Keep `{tag}` literal for sing-box to expand. If rule downloads return EOF, try HTTP/1 as shown. Omit `http_client` for the default transport. Neither transport guaranteed a successful download on the test network. The setting only affects rule downloads.
-
-```json
-{
-  "route": {
-    "rule_set": [{
-      "type": "remote",
-      "tag": ["private", "webrtc-guard", "ai-block", "ai", "ai-ip", "reject", "proxy", "direct", "cn-ip"],
-      "format": "binary",
-      "url": "https://github.com/humaux/route-kit/releases/latest/download/sing-box-{tag}.srs",
-      "http_client": { "version": 1 }
-    }],
-    "rules": [
-      {"rule_set": ["private"], "action": "route", "outbound": "direct"},
-      {"rule_set": ["webrtc-guard"], "action": "reject"},
-      {"rule_set": ["ai-block"], "action": "reject"},
-      {"rule_set": ["ai"], "action": "route", "outbound": "ai"},
-      {"rule_set": ["ai-ip"], "action": "route", "outbound": "ai"},
-      {"rule_set": ["reject"], "action": "reject"},
-      {"rule_set": ["proxy"], "action": "route", "outbound": "proxy"},
-      {"rule_set": ["direct"], "action": "route", "outbound": "direct"},
-      {"rule_set": ["cn-ip"], "action": "route", "outbound": "direct"}
-    ],
-    "final": "proxy"
-  }
-}
-```
-
-### v2rayN and v2rayNG
-
-Pin all three URLs to the same release before importing. Replace `latest/download` with the same `download/<tag>` in each URL. Refresh all three together and export your rules before replacing them.
-
-- GeoSite · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geosite.dat`
-- GeoIP · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-geoip.dat`
-- Routing · `https://github.com/humaux/route-kit/releases/latest/download/route-kit-v2rayn-routing.json`
-
-In v2rayN 7.25.6 keep both custom files beside the stock data files. Import the JSON URL in a dedicated routing rule set. In v2rayNG 2.3.15 add both data URLs under resource files, use the complete file names as remarks and download the resources. Import the JSON **contents** from the clipboard. See [replacement and backup details](docs/adr/0002-client-distribution.md#v2rayn-和-v2rayng-导入).
-
-## Commands
-
-The CLI is built into each release as `route-kit-<tag>-<os>-<arch>`.
-
-- `route-kit build --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --out dist` fetches the pinned upstreams and writes all client formats.
-- `route-kit verify --lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json` checks the first-match regression table. An empty table is an error.
-- `route-kit doctor [--mihomo <url>] [--secret <token>] [--proxy <url>] [--dns-host <host>] [--stun <hosts>] [--lock upstream.lock --ai data/sets/ai.json --ai-block data/sets/ai-block.json --ai-ip data/sets/ai-ip.json --webrtc data/sets/webrtc-guard.json --reject-extra data/sets/reject-extra.json --samples data/samples/first-match.json] [--raw] [--json]` runs a read-only check of dual-source egress location/timezone alignment, DNS fake-ip, IPv6 egress, WebRTC STUN leak candidates, OS location-services status, and Mihomo controller status (IPs redacted to prefix by default). Use `--dns-host` to choose the hostname to resolve for the DNS fake-IP check (default `api.anthropic.com`). Use `--stun` to supply a comma-separated list of endpoints for the WebRTC probe (default `stun.l.google.com:19302,stun.cloudflare.com:3478`). Supplying any first-match input requests verification. Input errors name the failing option or upstream stage without printing the file path or its contents. Doctor prints the full report and exits with status 1 on a sample mismatch, an empty or null sample table, missing required input, or failure to load or assemble rules or samples.
-- `route-kit posture plan [--proxy <url>] [--json]` prints the timezone/location posture plan without changing the system.
-- `route-kit posture apply [--proxy <url>] [--backup posture-backup.json] [--apply] [--force] [--yes]` previews changes by default. With `--apply`, review the system changes and type `CONFIRM` at the terminal. For non-interactive use, pass `--apply --yes`. The tool saves the original settings before the first change (`0600` on Unix) and logs each step to stderr. `--force` allows overwriting the backup and still requires confirmation.
+The online script supplies 13 exact hostnames while `rk-direct` is loading on the FlClash 0.9.5 Windows core. A count of 13 means the full list is still missing. Other cores may ignore this ini…1855 tokens truncated…equires confirmation.
 - `route-kit posture restore --backup posture-backup.json` restores system posture from a backup file.
 - `route-kit claude-clean <plan|apply> [--level low|medium|high|all] [--data <dir>] [--config-dir <dir>] [--json] [--apply] [--yes] [--old-backups <dir>] [--skip-process-check] [--verbose]` deletes the local Claude Code and Claude Desktop data; see [Cleaning the local Claude environment](#cleaning-the-local-claude-environment).
 - `route-kit version` prints the release tag.
@@ -431,13 +353,15 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
 - **Android · FlClash + Chrome**　在 FlClash 0.9.5 的「配置」中长按当前普通订阅，进入「扩展 → 前往配置脚本 → 添加 → 通过URL导入」，提交在线脚本链接。返回「扩展」，在「扩展脚本」中选中刚导入的脚本，若出现「立即应用」就点它。重新进入确认已选中，选择规则模式，保持 VPN 开启。检查[应用访问控制](https://developer.android.com/develop/connectivity/vpn#per-app)，黑名单中不要勾选 Chrome，白名单则勾选 Chrome。应用内打开网页时也要覆盖宿主应用。保持“允许应用绕过 VPN”关闭。系统代理的排除域名、绕过私有路由和应用名单分别生效。即使禁止应用绕过，仍可能看到 [FlClash 的虚拟网卡地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L278)。单凭本地 `host` 无需修改 DNS、IPv6、MTU 或协议栈。
 - **FlClash 接管核对**　可在工具的请求记录里核对规则。Android 15 模拟器中，FlClash 绑定脚本后，Chrome 124 仍可见本地候选。使用本地测试目标，[正序](https://github.com/humaux/route-kit/actions/runs/49140619072/job/151164447352)和[反序](https://github.com/humaux/route-kit/actions/runs/49141351511/job/151166794934)均拒绝 UDP 3478、19302，放行 3479。真机公网路径仍待验证，无需据此调整绕过私有路由的开关。
+- **Android 切网后**　等 VPN 重连，核对浏览器仍被接管，重新打开检测页发起新的 ICE 采集。分别重取新网络下同一地址族的直连和代理出口作对照。若公网候选匹配直连且与代理出口不同，先暂停敏感通话，核对当前配置、应用名单和当次请求。若设备与客户端支持，可在系统 VPN 设置中试用[始终开启 VPN 和阻止不使用 VPN 的连接](https://developer.android.com/develop/connectivity/vpn#always-on)。这能限制断线期间的直连，客户端内部的 DIRECT 规则仍会生效。被排除的应用可能断网，请先记下原设置，异常时恢复。
+- **手动 CI 范围**　Android 12L WebView 和 Android 15 Chrome 124 分别检查绑定前、绑定后和冷重启。Chrome 另在未绑定和绑定重启后切换模拟网络。等 VPN 底层网络切到蜂窝后测 UDP 19303，切回 Wi-Fi 后测 19304。每次用 3479 对照。只有接收端零送达且请求详情显示对应目标命中拒绝规则才算拦截。该测试不覆盖切换瞬间、真实蜂窝网或公网出口。
 - **Android 可选浏览器防护**　Brave 1.101.63 的设置路径为 Settings → Brave Shields & privacy → WebRTC IP handling policy → Disable non-proxied UDP。逐级返回浏览器，再重启复查。需要撤销时恢复原选项。手动 CI 在 Android 12L 模拟器里用本地 STUN 服务应答。WebView 先在 UDP 3478 和 3479 分别取得映射。Brave 默认和恢复后都须取得映射，限制后和重启后都须采集结束且零请求。该结果只适用于这项浏览器对照，未覆盖 Chrome、手机 VPN 或公网出口。
 - **iOS · Safari**　确认当前 VPN 覆盖 Safari，客户端已加载对应平台的规则并启用规则分流。保留 `.local` 隐藏。它只说明本地候选被遮蔽，公网映射需另查。[Safari 模拟器对照](https://github.com/humaux/route-kit/actions/runs/49127197338/job/151121632179)中，UDP 3478 和 3479 均同时出现 mDNS 隐藏的本地候选和模拟映射，采集正常结束。这只验证浏览器和本地应答，未连接真实 VPN。两端都不能套用桌面 Chrome 扩展的结果。
 - **手机复测**　记下原设置，每次只改一项并重连。在同一网络和节点复测。若客户端有日志，核对发往 UDP 3478 或 19302 的测试请求是否被 `REJECT`。Mihomo 查 `rk-webrtc-guard`，Surge 和 Shadowrocket 按 URL 查 `surge-webrtc-guard.list`。界面未显示规则详情时，命中情况记为未知。如果公网映射（`srflx`）与同一地址族的直连地址相同、与代理出口不同，即使随后超时也要排查直连风险。只有本地候选、未采集到候选或缺少可区分的同族对照时，公网路径仍未知。分别核对 IPv4 和 IPv6，再切换 Wi-Fi 与蜂窝网络重复对照。检查语音、视频和游戏，有影响时恢复原设置。只分享分类和计数。
 - **客户端接管**　`doctor` 的 `mihomo_webrtc` 行显示这个内核的 TUN 开关和是否列出 `rk-webrtc-guard` 拒绝规则。JSON 对应 `mihomo.tun_enabled`、`mihomo.webrtc_guard_listed`，信息不足为 `null`。还要核对规则模式和前置规则。客户端可能在系统层另建 VPN，开关和规则都不能证明浏览器流量经过该内核。若保护规则未列出，先核对当前启用的覆盖脚本和规则列表。桌面 Chrome 可按上方独立窗口命令复测。
 - **冷启动**　在线脚本给 `rk-webrtc-guard` 预置原有 10 个端口，供支持该行为的内核在首次下载失败时使用。内置版已有完整集合。CI 用 Mihomo v1.19.34 在隔离网络里对照空缓存有无预置规则的情况。IPv4、IPv6 都要同时核对接收端和内核日志，预置时，清单中的 10 个 UDP 端口均应拒绝。移除预置后，这些端口在隔离配置中应放行。两组都用 3479 验证放行路径。这只覆盖进入 TUN 的测试流量，其他端口及未被接管的应用需另查。
 - **浏览器对照**　在同一 Chrome 版本上按默认、偏好设置和上方脚本生成的配置分别创建一次性配置。后两组都限制非代理 UDP，不改用户配置。CI 用脚本准备配置并由自动化启动 Chrome，未操作桌面交互窗口。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。Linux 和手动任务的 Windows、macOS 用 IPv4 回环接收端检查 STUN 请求，默认组必须有包，两种限制组均须完成采集且无包。预检通过后，离线测试还会对传给访问回调的页面再做一次回环检查。公网测试中，限制组若出现直连匹配或映射候选，任务失败。主线在 TUN 关闭时，分别核对 IPv4 和 IPv6。采集前后的直连 HTTPS 出口须一致，代理出口须由采集 ICE 的同一浏览器配置访问并有内核代理记录，缺少同族对照时不归因。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。限制非代理 UDP 可能影响通话，调整后要验证语音、视频和游戏。
-- **Windows 实测**　使用 v2026.12.13.1、FlClash 0.9.5 随附内核和无头 Chrome 156，只给浏览器设置 HTTP 代理，关闭 TUN。在线版和内置版各测 5 次，默认组每次均有 mDNS 隐藏的本地候选和公网映射候选。最终双栈对照中两版的映射均匹配直连 IPv4 和 IPv6，均不同于同族代理出口。一次性配置限制非代理 UDP 后，10 次均未收集到候选。未实测扩展界面、Edge、Windows TUN 或手机。
+- **Windows 实测**　使用 v2026.12.13.1、FlClash 0.9.5 随附内核和无头 Chrome 156，只给浏览器设置 HTTP 代理，关闭 TUN。在线版和内置版各测 5 次，默认组每次均有 mDNS 隐藏的本地候选和公网映射候选。最终双栈对照中两版的映射均匹配直连 IPv4 和 IPv6，均不同于同族代理出口。一次性配置限制非代理 UDP 后，10 次均未收集到候选。这组测试未操作扩展界面。另在 [Windows CI 的 Chrome 158 商店扩展对照](https://github.com/humaux/route-kit/actions/runs/49150435760/job/151195856518)中，仅安装、选中限制非代理 UDP、重开浏览器、恢复原设置四个阶段，本地 STUN 接收请求数分别为 6、0、0、6。该对照不覆盖公网、Edge、Windows TUN 或手机。
 - **桌面防护与回退**　先记下当前选项。在桌面 Chrome 可使用 Google 的 [WebRTC Network Limiter](https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia)，安装后还需进入扩展选项，选择禁用非代理 UDP。受管理的桌面 Edge 可让管理员核对 [WebRtcLocalhostIpHandling](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/webrtclocalhostiphandling) 的 `disable_non_proxied_udp`。保持网络和节点不变，新开页面复测两个地址族，再检查语音、视频和游戏。若有兼容性问题，恢复原设置并重新检查暴露风险。使用 TUN 时应另核对浏览器是否纳入接管，以及两种地址族的 UDP 是否确实进入内核。
 - **手机与电脑**　[FlClash v0.9.5 在 Android 上设置 VPN 地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L295-L301)。网页显示数字还是随机的 `.local` 名称，取决于浏览器和站点权限。[Chromium 的 mDNS 构建条件](https://github.com/chromium/chromium/blob/4108dafc533a1211907d7c23661e2362e4a2580d/net/features.gni#L31-L33)在普通 Android 手机与桌面间有差别。[WebKit 可生成随机名称](https://github.com/WebKit/WebKit/blob/5597d1400b2698e48530561a28137ee1bce7a7b2/Source/WebKit/NetworkProcess/webrtc/NetworkMDNSRegister.cpp#L120-L125)。保留 mDNS 隐藏。分流脚本无法替浏览器隐藏本地候选。即使 `host` 已隐藏，仍要单独核对 STUN 返回的 `srflx`。手动 CI 在 Linux、Windows 和 macOS 的 Chrome 上分别测量，不代表手机实测。
 - **命令行对照**　`doctor` 主动发起 STUN 探测，无法枚举浏览器候选。`webrtc.scope=stun_only`，按同族匹配、同族不匹配、缺同族出口、特殊地址和探测失败分别计数。指定非空 `--proxy` 后，文本和 JSON 均显示 `proxy_guidance`，提醒用户单独验证浏览器 UDP。仅观察到基准测试段、私网等排除项，或没有同地址族的出口可比较时报告 `blocked_or_unknown`。`aligned` 表示可比较的映射命中了已观察的出口。`possible_leak` 表示至少一个映射不同，请在同一设备复核。默认隐藏混合 DNS 结果中的真实地址以及 DNS、IPv6、STUN 的底层错误细节。分享报告前仍要检查自填的主机名和服务地址，避免公开 `--raw` 输出。
