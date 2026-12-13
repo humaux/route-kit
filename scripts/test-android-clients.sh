@@ -142,26 +142,58 @@ def clipboard(*args):
     raise SystemExit("fixture did not receive a JSON array")
 
 
-payload = base64.b64encode(json.dumps(rules).encode()).decode()
-if clipboard("--es", "input", payload) != rules:
-    raise SystemExit("clipboard fixture changed the input")
-adb("shell", "input", "keyevent", "BACK")
-tap("Open navigation menu")
-tap("Routing Settings")
-tap("More options")
-tap("Import ruleset from clipboard")
-find(rules[0]["remarks"])
-tap("More options")
-tap("Export ruleset to clipboard")
-find(rules[0]["remarks"])
-exported = clipboard()
-# Client-assigned IDs distinguish the export from stale clipboard input.
-for item in exported:
-    if not item.pop("id", None) or not item.pop("enabled", False) or item.pop("locked", False):
-        raise SystemExit("missing client ID, disabled or locked rule")
-if exported != rules:
-    raise SystemExit("v2rayNG changed routing fields or rule order")
+def round_trip(incoming, *, first=False):
+    payload = base64.b64encode(json.dumps(incoming).encode()).decode()
+    if clipboard("--es", "input", payload) != incoming:
+        raise SystemExit("clipboard fixture changed the input")
+    adb("shell", "input", "keyevent", "BACK")
+    if first:
+        tap("Open navigation menu")
+        tap("Routing Settings")
+    tap("More options")
+    tap("Import ruleset from clipboard")
+    find(incoming[0]["remarks"])
+    tap("More options")
+    tap("Export ruleset to clipboard")
+    find(incoming[0]["remarks"])
+    exported = clipboard()
+    adb("shell", "input", "keyevent", "BACK")
+    # Client-assigned IDs distinguish the export from stale clipboard input.
+    if any(not item.get("id") or item.get("enabled") is not True for item in exported):
+        raise SystemExit("missing client ID or disabled rule")
+    return exported
+
+
+def check_route_kit(exported):
+    for item in exported:
+        del item["id"], item["enabled"]
+        if item.pop("locked", False):
+            raise SystemExit("locked route-kit rule")
+    if exported != rules:
+        raise SystemExit("v2rayNG changed routing fields or rule order")
+
+
+check_route_kit(round_trip(rules, first=True))
 print(f"v2rayNG imported and exported {len(rules)} rules in order")
+
+existing = [
+    {"remarks": "keep A", "domain": ["full:a.invalid"], "outboundTag": "direct", "locked": True},
+    {"remarks": "replace", "domain": ["full:old.invalid"], "outboundTag": "block", "locked": False},
+    {"remarks": "keep B", "domain": ["full:b.invalid"], "outboundTag": "proxy", "locked": True},
+]
+seeded = round_trip(existing)
+seeded_content = [{k: v for k, v in item.items() if k != "id"} for item in seeded]
+if seeded_content != [dict(item, enabled=True) for item in existing]:
+    raise SystemExit("v2rayNG did not establish the locked and unlocked fixture")
+print("v2rayNG confirmed two locked rules around an unlocked rule", flush=True)
+
+updated = round_trip(rules)
+if updated[:2] != [seeded[0], seeded[2]]:
+    raise SystemExit("v2rayNG did not preserve locked rules first with original order, fields and IDs")
+if any(item.get("remarks") == existing[1]["remarks"] for item in updated):
+    raise SystemExit("old unlocked rule present after reimport")
+check_route_kit(updated[2:])
+print(f"v2rayNG preserved both locked rules first and replaced the unlocked rule with {len(rules)} rules in order")
 PY
 }
 

@@ -8,11 +8,15 @@ if ! curl -qfsS --proxy http://127.0.0.1:17890 --noproxy '' --max-time 20 \
 import ipaddress, sys
 body, code = sys.stdin.read().rsplit("\n", 1)
 if code != "200":
-    sys.exit(1)
+    sys.exit(3)
 ip = ipaddress.ip_address(body.strip())
 sys.exit(not ip.is_global or ip.is_multicast or bool(getattr(ip, "scope_id", None)))
 ' 2>/dev/null; then
-  echo "::error::proxy egress check failed (request failed or invalid address)" >&2
+  if [[ ${PIPESTATUS[0]} == 0 && ${PIPESTATUS[1]} == 3 ]]; then
+    echo "::error::proxy egress check failed (unexpected HTTP status)" >&2
+  else
+    echo "::error::proxy egress check failed (request failed or invalid address)" >&2
+  fi
   exit 1
 fi
 echo "egress reachable through proxy: yes"

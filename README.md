@@ -275,7 +275,7 @@ route-kit has no override layer. Put your own rules in your client config **befo
 
 Builds and tests run only in CI (`.github/workflows/ci.yml`). Do not run `go build` or `go test` locally; see [AGENTS.md](AGENTS.md).
 
-The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Compare timings within the same runner and site. A desktop result cannot predict phone latency.
+The `native` job runs Mihomo, sing-box and Xray against local receivers. On an Android x86_64 emulator, CI launches FlClash and v2rayNG and checks that v2rayNG imports and exports all 10 routing rules in order. The import also checks that old locked rules stay first and an old unlocked rule disappears. This test leaves the VPN off. On `main` and manual runs, CI checks public release links separately from the current build. The separate Xray test checks outbound tags through local SOCKS. Only the protected subscription job uses the live subscription for requests and browser visits. Manual runs also visit eight public sites without a subscription. Compare timings within one runner and site. A desktop result cannot predict phone latency.
 
 ## 简介（中文）
 
@@ -352,8 +352,10 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 ### 怎样看 CI 的客户端测试结果
 
-- `native` 用回环接收端验证三个内核的实际出口。`android-clients` 在模拟器上启动 FlClash 和 v2rayNG，并核对 v2rayNG 导入和导出的 10 条规则及顺序。模拟器未启用 VPN。
-- 主线和手动触发的 CI 分别检查已发布的下载链接和本次构建的规则。`subscription-wiring` 通过 Mihomo 访问公开站点，记录命中策略、请求耗时与浏览器首访和复访。`connects=0` 表示成功请求复用了连接。受限和失败请求不计入速度对比。
+- `native` 用回环接收端验证三个内核的实际出口。`android-clients` 在模拟器上启动 FlClash 和 v2rayNG，并核对 v2rayNG 导入和导出的 10 条规则及顺序。重导时再检查两条已锁定规则是否保留在最前，以及未锁定的旧规则是否被替换。模拟器未启用 VPN。
+- 主线和手动 CI 都校验发布链接。手动 CI 还会直接访问 8 个公开站点，单独记录腾讯新闻首页和 `robots.txt` 响应。只有主线的 `subscription-wiring` 会用受保护的订阅通过 Mihomo 实访。
+- 对同一目标，先在一个进程里请求两次，再用新进程建连。第二次成功且 `connects=0` 才算复用。只比较整组 `status=ok` 的结果。腾讯新闻测首页，其他目标仍用小请求，不跨站比较响应大小不同的资源。
+- 浏览器核对网页来源和正文，将登录、验证、跨站跳转、超时和正文不足单列。同源跳转后，两次访问的最终地址也必须一致才计为一对。首字节到首次内容绘制的间隔可以帮助定位首屏等待。脚本和样式只统计此时已完成的请求。若浏览器记录了长动画帧，另列绘制前开始的最长脚本及其强制布局耗时。它可能跨越首次绘制，无记录时留空。
 - 比较同一台机器、同一网站的结果。手机与电脑可以共用规则，首次连接、页面绘制和应用流畅度仍要分设备测量。
 
 ### 代理网页首次打开慢

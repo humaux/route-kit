@@ -87,7 +87,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | Surge | 未记录 | macOS / iOS | 用模块 URL 安装 `route-kit-surge.sgmodule` | 已核对模块及九项资源，客户端未测 |
 | sing-box | 1.14.9 | Windows 10 x64 | 远程 `sing-box-{tag}.srs` 模板 | 公网 HTTP/1 固定版成功 3/4 次，latest 成功 0/3 次。成功轮各 55/55。定时刷新未测 |
 | v2rayN | 7.25.6 | Windows 10 x64 | 用链接导入路由 JSON，另放两个 dat | 随附 Xray 26.10.10 出站标签 55/55。GUI 未测 |
-| v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条路由规则导入、导出及顺序，客户端内下载 dat 和 VPN 未测 |
+| v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条规则往返、锁定规则保序及未锁定规则替换。客户端内下载 dat 和 VPN 未测 |
 
 ### 链接入口与实测边界（2026-12-12）
 
@@ -140,7 +140,7 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 
 v2rayN 使用专用规则集的地址栏导入 JSON，两个自定义 dat 仍需保留原名放入资源目录。v2rayNG 的[资源下载逻辑](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/ui/userasset/UserAssetViewModel.kt#L84-L132)支持 URL，备注填对应完整文件名，点云下载后检查各项结果。[编辑已保存的 URL](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/ui/userasset/UserAssetUrlActivity.kt#L87-L118) 可能删除旧文件，先备份。路由用剪贴板导入 JSON 正文。
 
-[v2rayN 7.25.6 的导入逻辑](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/ViewModels/RoutingRuleSettingViewModel.cs#L313-L341)支持追加或替换。[选择「否」](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Resx/ResUI.zh-Hans.resx#L321-L323)会替换当前路由页的全部规则。更新前先导出备份，只替换 route-kit 专用规则集，避免追加后旧的 `0-65535` 兜底规则先命中。[v2rayNG 2.3.15 的剪贴板导入](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt#L90-L122)会保留锁定规则并将其排在新规则前，未锁定的旧规则会被替换。上述替换行为据源码核对。CI 已在全新 Android 模拟器上用 v2rayNG 导入和导出这 10 条规则。已有锁定规则时的替换行为及 v2rayN 界面操作未实测。
+[v2rayN 7.25.6 的导入逻辑](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/ViewModels/RoutingRuleSettingViewModel.cs#L313-L341)支持追加或替换。[选择「否」](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Resx/ResUI.zh-Hans.resx#L321-L323)会替换当前路由页的全部规则。更新前先导出备份，只替换 route-kit 专用规则集，避免追加后旧的 `0-65535` 兜底规则先命中。[v2rayNG 2.3.15 的剪贴板导入](https://github.com/2dust/v2rayNG/blob/2.3.15/V2rayNG/app/src/main/java/com/v2ray/ang/handler/SettingsManager.kt#L90-L122)会保留锁定规则并将其排在新规则前，未锁定的旧规则会被替换。上述替换行为据源码核对。CI 已在全新 Android 模拟器上用 v2rayNG 导入和导出这 10 条规则。再次导入时，CI 核对两条已锁定规则的 ID、内容及前置顺序，并确认旧的未锁定规则被替换。v2rayN 界面操作未实测。
 
 改实测表时，同步更新 `.github/release-notes.md` 的客户端对照表，两处状态必须一致。
 
