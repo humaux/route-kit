@@ -176,6 +176,7 @@ function checkLauncherPorts() {
   try {
     for (const args of [[], ["0"], ["01"], ["65536"], ["-1"], ["127.0.0.1:80"], ["80", "extra"]]) {
       const result = prepareLauncher(root, "--proxy-port", ...args);
+      if (result.status !== 2) console.error("Expected invalid proxy port to stop before profile creation");
       assert.equal(result.status, 2, "launcher accepted invalid proxy port");
       assert.deepEqual(fs.readdirSync(root), []);
     }
@@ -307,6 +308,31 @@ async function checkRestrictedUDP(profile, page) {
 async function checkLocalUDP() {
   await checkDefaultUDP();
   for (const profile of profiles.slice(1)) await checkRestrictedUDP(profile);
+  await checkLauncherProxy();
+}
+
+async function checkLauncherProxy() {
+  const { once } = require("node:events");
+  const marker = require("node:crypto").randomUUID();
+  const url = "http://route-kit.invalid/" + marker;
+  const server = require("node:http").createServer((req, res) => {
+    if (req.url !== url) return res.writeHead(403).end();
+    res.writeHead(200, { "Content-Type": "text/plain" }).end(marker);
+  });
+  server.on("connect", (_, socket) => socket.destroy());
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    await withChrome(true, "udp-launch", async context => {
+      await checkRestrictedUDP("launcher-proxy", await context.newPage());
+      const page = await context.newPage();
+      const response = await page.goto(url, { timeout: 5000 });
+      assert.equal(await response.text(), marker);
+      console.log("Launcher passed local proxy and WebRTC checks in one profile");
+    }, {}, server.address().port);
+  } finally {
+    server.close();
+  }
 }
 
 async function main() {

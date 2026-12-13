@@ -111,9 +111,9 @@ async function main() {
   const direct = process.argv[2] === "--public";
   const check = process.argv[2] === "--check-proxy";
   assert.equal(process.argv.length, offline || direct || check ? 3 : 2);
-  const browser = offline || direct ? await chromium.launch({
+  const browser = offline || direct || check ? await chromium.launch({
     channel: "chrome", chromiumSandbox: true,
-    args: direct ? ["--disable-background-networking", "--no-proxy-server"] : ["--disable-background-networking"],
+    args: direct || check ? ["--disable-background-networking", "--no-proxy-server"] : ["--disable-background-networking"],
   }) : null;
   try {
     if (offline) {
@@ -191,7 +191,10 @@ async function main() {
     }
     if (!direct) await checkDefaultUDP();
     let pairs = 0;
-    if (check) return await withSitePage(browser, page => checkRestrictedUDP("visit-page", page));
+    if (check) {
+      await withSitePage(null, page => checkRestrictedUDP("visit-page", page));
+      return await withSitePage(browser, page => checkRestrictedUDP("public-visit-page", page));
+    }
     for (const url of sites) {
       await withSitePage(browser, async page => {
         const host = new URL(url).hostname;
