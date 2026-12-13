@@ -29,8 +29,15 @@ const sample = {
 
 const result = JSON.parse(JSON.stringify(sandbox.main(sample, "test-profile")));
 assert.deepStrictEqual(Object.keys(result["rule-providers"]).sort(), [...expectedProviders].sort());
-assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].behavior, "classical");
-assert.strictEqual(result["rule-providers"]["rk-webrtc-guard"].format, "text");
+const guard = result["rule-providers"]["rk-webrtc-guard"];
+assert.strictEqual(guard.type, "http");
+assert.strictEqual(guard.behavior, "classical");
+assert.strictEqual(guard.format, "text");
+const guardRules = require("../data/sets/webrtc-guard.json");
+assert.strictEqual(guardRules.length, 10);
+assert.ok(guardRules.every(rule => rule.kind === "port"));
+assert.deepStrictEqual(guard.payload, guardRules.map(rule => "DST-PORT," + rule.value).sort(),
+  "rk-webrtc-guard must cover exactly the listed ports before its first download");
 assert.strictEqual(result["rule-providers"]["rk-cn-ip"].behavior, "ipcidr");
 assert.strictEqual(result["rule-providers"]["rk-cn-ip"].format, "mrs");
 
@@ -140,7 +147,12 @@ for (const dnsCase of dnsCases) {
 }
 
 if (outJsonPath) {
-  if (process.argv[4]) useLocalProviders(result, process.argv[4], process.argv[5]);
+  if (process.argv[4]) {
+    const list = fs.readFileSync(process.argv[4] + "webrtc-guard.list", "utf8");
+    assert.strictEqual(guard.payload.join("\n") + "\n", list, "startup guard differs from release");
+    useLocalProviders(result, process.argv[4], process.argv[5]);
+    assert.ok(!("payload" in guard), "local guard must use only the packaged rules");
+  }
   fs.writeFileSync(outJsonPath, JSON.stringify(result, null, 2));
 }
 console.log("route-kit-mihomo.js unit tests passed");
