@@ -93,6 +93,42 @@ for (const [file, channel] of [["README.md", "latest/download"], [".github/relea
 }
 
 const readmeLines = read("README.md").split("\n");
+function manualExample(language) {
+  const start = readmeLines.indexOf("```" + language);
+  const end = readmeLines.indexOf("```", start + 1);
+  return start < 0 || end < 0 ? [] : readmeLines.slice(start + 1, end);
+}
+
+const ownRule = "DOMAIN,my-own-host.example.com,DIRECT";
+const sandbox = {};
+require("vm").runInNewContext(read("scripts/route-kit-mihomo.js.tmpl").replace("__TAG__", "<tag>"), sandbox);
+const mihomo = sandbox.main({ proxies: [{ name: "PROXY" }] }, "README");
+const yaml = manualExample("yaml").map(line => line.split(" #")[0].trimEnd());
+const firstRules = ["rules:", "  - " + ownRule, ...mihomo.rules.slice(0, 2).map(rule => "  - " + rule)];
+if (!firstRules.every((line, i) => yaml[i] === line)) {
+  report("README.md", 0, "manual Mihomo rules must start with the local example, private and webrtc-guard");
+}
+const providers = ["rule-providers:"];
+for (const name of ["rk-private", "rk-webrtc-guard"]) {
+  const p = mihomo["rule-providers"][name];
+  providers.push("  " + name + ":", "    type: " + p.type, "    behavior: " + p.behavior,
+    "    format: " + p.format, "    url: " + JSON.stringify(p.url));
+  if (p.payload) providers.push("    payload:", ...p.payload.map(rule => "      - " + rule));
+  providers.push("    interval: " + p.interval);
+}
+if (!yaml.join("\n").includes(providers.join("\n") + "\n")) {
+  report("README.md", 0, "manual private and webrtc-guard providers must match the Mihomo template, including startup ports");
+}
+
+const ini = manualExample("ini");
+for (const template of ["surge.sgmodule", "shadowrocket.conf"]) {
+  const rules = read("scripts/route-kit-" + template + ".tmpl").split("[Rule]\n")[1].replaceAll("__TAG__", "<tag>");
+  const lines = template === "shadowrocket.conf" ? ini.map(line => line.replace("DOMAIN-SET,", "RULE-SET,")) : ini;
+  if (!["[Rule]", ownRule, ...rules.split("\n").slice(0, 2)].every((line, i) => lines[i] === line)) {
+    report("README.md", 0, "manual private and webrtc-guard rules must match " + template + " after the local example");
+  }
+}
+
 const ciLines = read(".github/workflows/ci.yml").split("\n");
 const subscriptionJob = ciLines.indexOf("  subscription-wiring:");
 if (subscriptionJob < 0 || ciLines[subscriptionJob + 1] !== "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')") {
