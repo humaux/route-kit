@@ -82,7 +82,7 @@ function priorProxyRoute(log, start) {
   for (const line of before.split("\n")) {
     if (!/-->|\[(?:TCP|UDP)\]|using route-kit/.test(line)) continue;
     const parts = line.trimEnd().replace(/"$/, "").split(" --> ");
-    const policy = parts.length === 2
+    const policy = parts.length === 2 && /\[(?:TCP|UDP)\]\s+\S/.test(parts[0])
       ? parts[1].match(/^\S+:\d+ (?:match \S+ |no match )?using (.+)$/)?.[1] : null;
     if (policy === "DIRECT" || policy === "REJECT") continue;
     const member = policy?.match(/^route-kit(?:-ai)?\[([^[\]"]+)\]$/)?.[1].trim();
