@@ -26,6 +26,10 @@ Unmatched traffic takes the final action, `PROXY`.
 
 Keep mDNS masking enabled where available. A visible Android VPN interface can still appear as a local `host` when app bypass is off. Check that the VPN includes the browser. Compare IPv4 and IPv6 separately, with distinct direct and proxy references for each family. The online script seeds the ten existing guard ports for a cold start on supported cores. This cannot control browser address masking or UDP outside the tunnel. The `doctor` report covers STUN probes only. With `--proxy`, the text and JSON reports include `webrtc.proxy_guidance`.
 
+**Phones.** In FlClash for Android, import the online script by URL, attach it to the active regular profile and use rule mode with the VPN on. Keep Chrome and any app hosting the page inside the [VPN app list](https://developer.android.com/develop/connectivity/vpn#per-app). Leave app bypass off. On iOS, check that the active VPN covers Safari and that your client actually loaded the guard. Keep `.local` masking. Desktop Chrome extensions do not apply to either test.
+
+If the client shows rule matches, look for a test request to UDP 3478 or 19302 handled by `rk-webrtc-guard` with `REJECT`. The guard covers ten ports. Missing logs, a local host alone, a timeout or no candidates leave the public path unknown. Retest on the same network and node after reconnecting. Check calls and games before keeping a change.
+
 **Desktop browser protection.** Check the browser as well as the client. In a Windows test with FlClash 0.9.5, Chrome 156 and only an HTTP proxy, both the online and bundled scripts exposed direct IPv4 and IPv6 through WebRTC even with mDNS masking. In Chrome, the [WebRTC Network Limiter](https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia) requires selecting the option to disable non-proxied UDP. In managed desktop Edge, check [WebRtcLocalhostIpHandling](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/webrtclocalhostiphandling). Record the previous setting, retest on the same network and node, then check calls. Restore that setting if needed. The test applied the Chrome preference in a disposable profile. No candidates appeared under that setting. This observation does not establish protection on other devices.
 
 ### Desktop Chrome in a separate profile / 桌面 Chrome 独立窗口
@@ -236,7 +240,7 @@ Domestic direct traffic and proxied traffic share one uplink. Overseas nodes hav
 
 Suggested settings:
 
-- **Access control** → app access control, in blacklist mode: select the apps that are domestic-only (app stores, video, music). The app describes this mode as “Selected apps are excluded from the VPN”, so those apps never enter FlClash.
+- **Access control** → app access control, in blacklist mode: select the apps that are domestic-only (app stores, video, music). The app describes this mode as “Selected apps are excluded from the VPN”, so those apps never enter FlClash. Keep browsers and apps that need WebRTC protection off this list.
 - **Stack mode** (in the network config page): if it is currently `gvisor`, try `system` or `mixed`.
 
 To find the slow connection, open the connections page, pick the slow connection, and check which rule it matched and which outbound it used.
@@ -413,7 +417,9 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 - **DNS**　`doctor` 查询系统解析结果。命中 Fake-IP，或解析器与网页出口同国，都不能确定上游走向。CI 对照 6 个随机测试域名。直连时 Chrome 应为全部目标发起 DNS 事务或系统解析任务，使用本地 HTTP 代理时应交出 6 个 CONNECT 且无目标解析作业或 DNS 事务。单纯查询缓存不算网络请求。这项检查只覆盖浏览器交给代理的环节。另一个隔离测试对同一随机域名先直接询问本地 DNS，再询问 Mihomo 的 DNS 监听器。用上游实际收到的请求来源和两次不同的回答验证转发。它未测试透明 DNS 劫持、订阅使用的真实上游、系统其他程序或加密 DNS 的去向。
 - **WebRTC**　[ICE 的 host 候选](https://www.rfc-editor.org/rfc/rfc8445.html#section-5.1.1.1)来自本地接口。`198.18.0.0/15` 属于非全球可达的测试网段，可能是虚拟接口。浏览器仍可看见这类信息。只出现它，不能判定真实公网地址泄漏。网页代理未必接管 UDP，TUN 也要核对实际命中。
-- **Android 排查**　先确认 Chrome 在 VPN 接管范围内。如果“允许应用绕过 VPN”已关闭，仍可能看到本地虚拟网卡地址。系统代理的排除域名、绕过私有路由地址和[应用能否绕过 VPN](https://developer.android.com/reference/android/net/VpnService.Builder#allowBypass())是不同设置。单凭一个 `host` 不建议修改 DNS、IPv6、MTU 或协议栈。客户端设置有变时，确认 VPN 已重新连接，再在同一网络、同一节点重测。
+- **Android · FlClash + Chrome**　通过链接导入在线脚本并绑定当前普通配置，选择规则模式，保持 VPN 开启。检查[应用访问控制](https://developer.android.com/develop/connectivity/vpn#per-app)，黑名单中不要勾选 Chrome，白名单则勾选 Chrome。应用内打开网页时也要覆盖宿主应用。保持“允许应用绕过 VPN”关闭。系统代理的排除域名、绕过私有路由和应用名单分别生效。即使禁止应用绕过，仍可能看到 [FlClash 的虚拟网卡地址](https://github.com/concord-net/FlClash/blob/v0.9.5/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L278)。单凭本地 `host` 无需修改 DNS、IPv6、MTU 或协议栈。
+- **iOS · Safari**　确认当前 VPN 覆盖 Safari，客户端已加载对应平台的规则并启用规则分流。保留 `.local` 隐藏。它只说明本地候选被遮蔽，公网映射需另查。两端都不能套用桌面 Chrome 扩展的结果。
+- **手机复测**　记下原设置，每次只改一项并重连。在同一网络和节点复测。若客户端有日志，核对发往 UDP 3478 或 19302 的测试请求是否命中 `rk-webrtc-guard` 并被 `REJECT`。未见记录、只有本地候选、超时、缺少同族对照时保留“未知”。分别核对 IPv4 和 IPv6，再切换 Wi-Fi 与蜂窝网络重复对照。检查语音、视频和游戏，有影响时恢复原设置。只分享分类和计数。
 - **客户端接管**　`doctor` 的 `mihomo_webrtc` 行显示这个内核的 TUN 开关和是否列出 `rk-webrtc-guard` 拒绝规则。JSON 对应 `mihomo.tun_enabled`、`mihomo.webrtc_guard_listed`，信息不足为 `null`。还要核对规则模式和前置规则。客户端可能在系统层另建 VPN，开关和规则都不能证明浏览器流量经过该内核。若保护规则未列出，先核对当前启用的覆盖脚本和规则列表。桌面 Chrome 可按上方独立窗口命令复测。
 - **冷启动**　在线脚本给 `rk-webrtc-guard` 预置原有 10 个端口，供支持该行为的内核在首次下载失败时使用。内置版已有完整集合。CI 用 Mihomo v1.19.34 在隔离网络里对照空缓存有无预置规则的情况。IPv4、IPv6 都要同时核对接收端和内核日志，预置时，清单中的 10 个 UDP 端口均应拒绝。移除预置后，这些端口在隔离配置中应放行。两组都用 3479 验证放行路径。这只覆盖进入 TUN 的测试流量，其他端口及未被接管的应用需另查。
 - **浏览器对照**　在同一 Chrome 版本上按默认、偏好设置和上方脚本生成的配置分别创建一次性配置。后两组都限制非代理 UDP，不改用户配置。CI 用脚本准备配置并由自动化启动 Chrome，未操作桌面交互窗口。仅使用数据通道与两个默认 STUN 服务，不申请麦克风或摄像头。Linux 和手动任务的 Windows、macOS 用 IPv4 回环接收端检查 STUN 请求，默认组必须有包，两种限制组均须完成采集且无包。公网测试中，限制组若出现直连匹配或映射候选，任务失败。主线在 TUN 关闭时，分别核对 IPv4 和 IPv6。采集前后的直连 HTTPS 出口须一致，代理出口须由采集 ICE 的同一浏览器配置访问并有内核代理记录，缺少同族对照时不归因。两出口明确不同且候选命中直连时，`direct-match` 提示暴露风险。`exit-observed` 仅表示看到了代理出口。`inconclusive`、超时或没有候选都不能证明安全。CI 不记录候选地址。限制非代理 UDP 可能影响通话，调整后要验证语音、视频和游戏。
@@ -434,7 +440,7 @@ Windows 若经常缺集，优先用上面的内置版链接。Android 的内置�
 
 国内直连和代理流量共用一条宽带；海外节点延迟高，带宽不够时代理那一边通常先变慢。TUN 模式下直连流量也要经过 FlClash 处理，手机 CPU 可能成为瓶颈。
 
-- **访问控制 → 应用访问控制**：用黑名单模式选中纯国内的 App（应用商店、视频、音乐）。黑名单模式的界面说明是“选中应用将会被排除在VPN之外”，这些 App 完全不经过 FlClash。
+- **访问控制 → 应用访问控制**：用黑名单模式选中纯国内的 App（应用商店、视频、音乐）。黑名单模式的界面说明是“选中应用将会被排除在VPN之外”，这些 App 完全不经过 FlClash。浏览器和需要 WebRTC 防护的应用不要加入黑名单。
 - **栈模式**（在网络配置页）：如果当前是 `gvisor`，可以试 `system` 或 `mixed`。
 - **判断哪条连接慢**：在连接页选一条连接，看它命中了哪条规则、走的是哪个出口。
 
