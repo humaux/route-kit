@@ -100,8 +100,7 @@ def probe_dns(family, src, dst, qtype):
             ("tun53", routed, resolver, upstream, tun_name, forwarded_ip),
         ])
         for path, client, server, receiver, label, expected in cases:
-            # Negative control: leave IPv6 DNS unmarked so it reaches the original resolver.
-            if path == "tun53" and family == socket.AF_INET:
+            if path == "tun53":
                 client.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, 19)
             client.settimeout(1)
             receiver.settimeout(1)
