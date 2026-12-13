@@ -470,7 +470,16 @@ if __name__ == "__main__":
         prepare_chrome()
         browser_pid = shell("pidof", CHROME).strip()
         assert browser_pid.isdecimal()
-    run()
+    try:
+        run()
+    except Exception:
+        if BROWSER == CHROME:
+            focus = shell("dumpsys", "window").splitlines()
+            print("Chrome failure context",
+                  "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
+                  "same process", shell("pidof com.android.chrome || true").strip() == browser_pid,
+                  "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
+        raise
     if BROWSER == CHROME:
         assert shell("pidof", CHROME).strip() == browser_pid, "Chrome process changed during the control"
         print("Chrome process retained across the FlClash restart and network changes")

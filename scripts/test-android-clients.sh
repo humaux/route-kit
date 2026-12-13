@@ -72,6 +72,7 @@ import org.json.JSONArray;
 
 public class Fixture extends Instrumentation {
   private final JSONArray rows = new JSONArray();
+  private boolean complete = true;
 
   public void onCreate(Bundle args) {
     super.onCreate(args);
@@ -82,12 +83,17 @@ public class Fixture extends Instrumentation {
     // The request list may never reach the idle state required by uiautomator dump.
     collect(getUiAutomation().getRootInActiveWindow());
     Bundle result = new Bundle();
-    result.putString("rows", rows.toString());
+    result.putString("rows", complete ? rows.toString() : "[]");
     finish(-1, result);
   }
 
   private void collect(AccessibilityNodeInfo node) {
-    if (node == null || !"com.follow.clash".equals(String.valueOf(node.getPackageName()))) return;
+    // A disappearing child invalidates the entire view, including any Back control.
+    if (node == null) {
+      complete = false;
+      return;
+    }
+    if (!"com.follow.clash".equals(String.valueOf(node.getPackageName()))) return;
     CharSequence desc = node.getContentDescription();
     String name = String.valueOf(desc == null || desc.length() == 0 ? node.getText() : desc);
     if (name.startsWith("Back\n")) name = "Back";
@@ -96,7 +102,7 @@ public class Fixture extends Instrumentation {
       node.getBoundsInScreen(bounds);
       rows.put(new JSONArray().put(name).put(bounds.toShortString()));
     }
-    for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i));
+    for (int i = 0; complete && i < node.getChildCount(); i++) collect(node.getChild(i));
   }
 }
 JAVA
