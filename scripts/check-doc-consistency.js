@@ -132,9 +132,9 @@ for (const template of ["surge.sgmodule", "shadowrocket.conf"]) {
 for (const prefix of ["If the client shows rule matches", "- **手机复测**"]) {
   const index = readmeLines.findIndex(line => line.startsWith(prefix));
   const line = readmeLines[index] || "";
-  if (!line.includes("Mihomo") || !line.includes("rk-webrtc-guard") ||
-      !line.includes("Surge") || !line.includes("Shadowrocket") ||
-      !line.includes("surge-webrtc-guard.list") || !line.includes("REJECT")) {
+  const labels = line.match(/Mihomo|Surge|Shadowrocket|`rk-webrtc-guard`|`surge-webrtc-guard\.list`/g) || [];
+  if (labels.join(" ") !== "Mihomo `rk-webrtc-guard` Surge Shadowrocket `surge-webrtc-guard.list`" ||
+      !line.includes("`REJECT`")) {
     report("README.md", index + 1, "mobile checks must identify the guard for each client: " + prefix);
   }
 }

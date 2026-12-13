@@ -260,6 +260,17 @@ check_layout() {
   node "${here}/test-single-file-configs.js" "${tmp}/route-kit-shadowrocket.conf" "${tmp}/route-kit-surge.sgmodule" "${tmp}/layout"
 }
 check_layout
+for entry in route-kit-shadowrocket.conf route-kit-surge.sgmodule; do
+  sed 's|/surge-webrtc-guard.list,REJECT|/surge-webrtc-guard.list,DIRECT|' "${tmp}/${entry}" > "${tmp}/wrong"
+  mv "${tmp}/${entry}" "${tmp}/original"
+  mv "${tmp}/wrong" "${tmp}/${entry}"
+  if check_layout; then fail "${entry} accepted DIRECT for the WebRTC guard"; fi
+  mv "${tmp}/original" "${tmp}/${entry}"
+done
+sed '/^DEST-PORT,3478$/d' dist/surge/webrtc-guard.list > "${tmp}/layout/surge-webrtc-guard.list"
+if check_layout; then fail "accepted a WebRTC guard missing port 3478"; fi
+rm "${tmp}/layout/surge-webrtc-guard.list"
+echo "ok: both mobile configs reject an incorrect WebRTC action or missing guard port"
 : > "${tmp}/layout/surge-ai.txt"
 if check_layout; then fail "nonempty nested asset masked an empty release asset"; fi
 rm "${tmp}/layout/surge-ai.txt"
