@@ -167,21 +167,23 @@ async function main() {
   } finally {
     socket?.destroy();
     server.close();
-    if (!socket) child?.kill();
     try {
+      if (!socket) child?.kill();
       if (exited) {
         const status = await Promise.race([exited, delay(5000, null, { ref: false })]);
         if (!status) {
+          console.error("::error::FlClash core exit timed out");
+          process.exitCode = 1;
           child.kill();
           const stopped = await Promise.race([exited, delay(2000, null, { ref: false })]);
-          if (!stopped) child.unref();
-          console.error("::error::FlClash core exit timed out, termination confirmed=" + !!stopped);
-          process.exitCode = 1;
+          console.error("FlClash termination confirmed=" + !!stopped);
         } else assert.equal(status[0], 0);
       }
     } catch (error) {
       report(error);
     } finally {
+      // A failed signal rejects once(child, "exit") even if the child is still running.
+      child?.unref();
       try {
         fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
       } catch (error) {
