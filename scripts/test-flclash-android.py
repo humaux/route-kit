@@ -10,12 +10,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from mobile_ice import adb, measure, screen, select, shell, tap
+from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, setup, shell, tap
 
 
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
-BROWSER = CHROME if sys.argv[1:] == ["chrome"] else "org.chromium.webview_shell"
+BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": "org.chromium.webview_shell"}
+BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
@@ -354,6 +355,27 @@ def probes(phase, bound, guards):
         return_to_flclash()
 
 
+def brave_controls():
+    # Keep the same tunnel. Port 3479 is outside the ten guard ports.
+    vpn_pid = shell("pidof", APP).strip()
+    assert vpn_pid.isdecimal()
+    measure("brave-default-3479", False, target=3479)
+    first = shell("pidof", BRAVE).strip()
+    assert first.isdecimal()
+    for phase in ("restricted", "restart"):
+        if phase == "restart":
+            shell("am", "force-stop", BRAVE)
+        for port in (3479, 3478):
+            check_tunnel()
+            measure(f"brave-{phase}-{port}", True, target=port)
+        current = shell("pidof", BRAVE).strip()
+        assert current.isdecimal() and (current == first) == (phase == "restricted")
+        assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during browser comparison"
+    policy("default")
+    check_tunnel()
+    # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
+
+
 def trial(bound, *, restarted=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
@@ -382,6 +404,8 @@ def trial(bound, *, restarted=False):
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
         print("FlClash restart request view has no prior guard rejections", flush=True)
         leave_requests()
+    if BROWSER == BRAVE and bound and not restarted:
+        brave_controls()
     probes(phase, bound, guards)
     if BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
@@ -466,8 +490,10 @@ if __name__ == "__main__":
             or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
-    if sys.argv[1:] not in (["webview"], ["chrome"]):
-        raise SystemExit("expected webview or chrome")
+    if not BROWSER:
+        raise SystemExit("expected webview, chrome or brave")
+    if BROWSER == BRAVE:
+        setup()
     if BROWSER == CHROME:
         prepare_chrome()
         browser_pid = shell("pidof", CHROME).strip()
