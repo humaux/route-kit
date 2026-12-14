@@ -443,15 +443,23 @@ def return_to_flclash():
     open_app()
 
 
-def chrome_window():
+def window_kind(focus):
+    if "Application Not Responding" in focus:
+        if focus.endswith(" Application Not Responding: com.android.systemui}"):
+            return "System UI not responding"
+        return "Application Not Responding"
     # Never print arbitrary window titles, UI text or package names.
-    focus = next((s for s in shell("dumpsys", "window").splitlines() if "mCurrentFocus=" in s), "")
     for marker in (CHROME + "/", "permissioncontroller/", "com.android.systemui/",
-                   "com.google.android.gms/", "com.android.vending/", "launcher", "Application Not Responding",
+                   "com.google.android.gms/", "com.android.vending/", "launcher",
                    "Application Error", "StatusBar", "NotificationShade", "Keyguard"):
         if marker in focus:
             return marker
     return "other" if "Window{" in focus else "unknown"
+
+
+def chrome_window():
+    return window_kind(next((s.strip() for s in shell("dumpsys", "window").splitlines()
+                             if "mCurrentFocus=" in s), ""))
 
 
 def boot_provisioned_emulator(play_version):
@@ -474,8 +482,22 @@ def boot_provisioned_emulator(play_version):
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
     shell("input", "keyevent", "KEYCODE_HOME")
+    waited = False
     for _ in range(30):
-        if chrome_window() == "launcher" and screen(None) and chrome_window() == "launcher":
+        focus = chrome_window()
+        if focus == "System UI not responding":
+            # Only Android's own UI during boot, never an app under test or a measurement.
+            assert not waited, "System UI unresponsive again during boot"
+            buttons = [n for n in screen(None) if n.get("package") == "android" and
+                       n.get("resource-id") == "android:id/aerr_wait" and n.get("text") == "Wait" and
+                       n.get("enabled") == "true" and n.get("clickable") == "true"]
+            assert len(buttons) == 1 and chrome_window() == focus, "ambiguous System UI wait action"
+            print("Android boot: waiting once for System UI", flush=True)
+            tap(buttons[0])
+            waited = True
+        elif focus == "Application Not Responding":
+            raise RuntimeError("unexpected app not responding during Android boot")
+        elif focus == "launcher" and screen(None) and chrome_window() == "launcher":
             break
         time.sleep(1)
     else:
@@ -691,6 +713,11 @@ if __name__ == "__main__":
         assert play_version(packages.splitlines()[0]) is None and play_version(packages * 2) is None
         assert not provisioned("242335041", "242335041") and not provisioned(None, None)
         assert not provisioned("1", "2") and provisioned("2", "2")
+        dialog = "mCurrentFocus=Window{abc u0 Application Not Responding: "
+        assert window_kind(dialog + "com.android.systemui}") == "System UI not responding"
+        for process in (CHROME, APP, "com.android.systemui.extra", "launcher", "unknown"):
+            assert window_kind(dialog + process + "}") == "Application Not Responding"
+        assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
