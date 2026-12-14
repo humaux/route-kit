@@ -434,17 +434,36 @@ def return_to_flclash():
     open_app()
 
 
+def chrome_window():
+    # Never print arbitrary window titles, UI text or package names.
+    focus = next((s for s in shell("dumpsys", "window").splitlines() if "mCurrentFocus=" in s), "")
+    for marker in (CHROME + "/", "permissioncontroller/", "com.android.systemui/",
+                   "com.google.android.gms/", "com.android.vending/", "launcher", "Application Not Responding",
+                   "Application Error", "StatusBar", "NotificationShade", "Keyguard"):
+        if marker in focus:
+            return marker
+    return "other" if "Window{" in focus else "unknown"
+
+
 def chrome_page(phase):
     global browser_pid
     path = "/" + phase
     ready = HANDOFF_PAGES[path]
     assert not ready.is_set(), "stale browser callback"
     if phase == "startup":
+        # The disposable emulator can go idle while its Play image is provisioning.
+        awake = "mWakefulness=Awake" in shell("dumpsys", "power")
+        print("Chrome before startup awake", awake, "window", chrome_window(), flush=True)
+        if not awake:
+            shell("input", "keyevent", "KEYCODE_WAKEUP")
+            shell("wm", "dismiss-keyguard")
         shell("am", "force-stop", CHROME)
         assert not shell("pidof com.android.chrome || true").strip(), "first-run Chrome still alive"
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
     assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
     if phase == "startup":
+        print("Chrome launch foreground", chrome_window(), "target Chrome",
+              "Activity: " + CHROME + "/" in launch, flush=True)
         browser_pid = wait_for_chrome_start()
         chrome_toolbar()
     assert ready.wait(20), f"no page callback for {phase}"
@@ -666,11 +685,11 @@ if __name__ == "__main__":
             assert play_end == play_start, "Play services changed during the Chrome comparison"
     except Exception:
         if BROWSER == CHROME:
-            focus = shell("dumpsys", "window").splitlines()
+            focus = chrome_window()
             same = browser_pid is not None and shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
                   "Play services", active_play_version(),
-                  "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
+                  "foreground", focus == CHROME + "/", "window", focus,
                   "startup ready", HANDOFF_PAGES["/startup"].is_set(),
                   "same process", same,
                   "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
