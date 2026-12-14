@@ -171,7 +171,7 @@ import json
 import re
 import base64
 import subprocess
-import xml.etree.ElementTree as ET
+from scripts.mobile_ice import screen
 
 with open("dist/route-kit-v2rayn-routing.json") as f:
     rules = json.load(f)
@@ -184,9 +184,8 @@ def adb(*args):
 
 
 def tree():
-    xml = adb("shell", "rm -f /data/local/tmp/rk.xml && "
-              "uiautomator dump /data/local/tmp/rk.xml >/dev/null && cat /data/local/tmp/rk.xml")
-    return list(ET.fromstring(xml).iter("node"))
+    # Wait only for a fresh hierarchy. Never replay a tap or a clipboard operation.
+    return screen(None)
 
 
 def find(label):
