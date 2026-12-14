@@ -20,6 +20,23 @@ HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 
 
 def self_test():
+    from unittest.mock import patch
+
+    def settings_row(bounds):
+        return list(ET.fromstring(f'<node resource-id="" scrollable="true" bounds="[0,210][1080,1920]">'
+                                  f'<node resource-id="" clickable="true" enabled="true" bounds="{bounds}">'
+                                  f'<node resource-id="android:id/title" text="WebRTC IP handling policy" '
+                                  f'bounds="{bounds}"/></node></node>').iter())
+
+    for edge in ("[42,1784][1038,1920]", "[42,1710][1038,1882]"):
+        screens = [settings_row(edge), settings_row("[42,1000][1038,1200]"),
+                   [ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})],
+                   [ET.Element("node", {"resource-id": "menu_button"})]]
+        with patch(__name__ + ".screen", side_effect=screens), \
+                patch(__name__ + ".shell") as commands:
+            policy("default")
+            assert commands.call_args_list[0].args[:2] == ("input", "swipe"), f"tapped edge row {edge}"
+            assert commands.call_args_list[1].args == ("input", "tap", "540", "1100"), "stale tap after scroll"
     subprocess.run(["node", "-"], input=HOST_JS + rb"""
 const assert = require("node:assert/strict");
 function check(addresses, mdns, benchmark) {
@@ -85,8 +102,12 @@ def select(nodes, *labels):
     )), None)
 
 
+def bounds(node):
+    return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+
 def tap(node):
-    x, y, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    x, y, x2, y2 = bounds(node)
     shell("input", "tap", str((x + x2) // 2), str((y + y2) // 2))
 
 
@@ -137,6 +158,22 @@ def policy(choice):
             target = select(nodes, "menu_button")
         if target is not None:
             stage = next((title for title in titles if select([target], title) is not None), "menu")
+            if stage == titles[0]:
+                # The navigation bar can cover a row even when its bounds fit the scroll view.
+                parents = [n for n in reversed(nodes) if target in n.iter()]
+                target = next((n for n in parents if n.get("clickable") == "true"), target)
+                viewport = next((n for n in parents if n.get("scrollable") == "true"), None)
+                if viewport is not None:
+                    left, top, right, bottom = bounds(viewport)
+                    _, y, _, end = bounds(target)
+                    mid = (top + bottom) // 2
+                    step = (bottom - top) // 4
+                    offset = (y + end) // 2 - mid
+                    print("Brave policy row", choice, y, end, "viewport", top, bottom, flush=True)
+                    if abs(offset) > step:
+                        x = str((left + right) // 2)
+                        shell("input", "swipe", x, str(mid), x, str(mid - step if offset > 0 else mid + step), "400")
+                        continue
             tap(target)
         else:
             shell("input", "swipe", "500", "1500", "500", "500", "450")
@@ -152,7 +189,7 @@ def policy(choice):
 
 
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
-            incoming=None, next_port=None):
+            incoming=None, next_port=None, startup=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
@@ -164,6 +201,8 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
         if next_port is not None:
             navigate = (b'Promise.all([ready, report]).then(() => '
                         b'location.replace("http://127.0.0.1:%d/"));' % next_port)
+        # Chrome 124's STUN_TOTAL_TIMEOUT is 39.75 s. Startup has no client rejection to corroborate a timeout.
+        gather_ms = 45000 if startup else 9000
         page = b"""<!doctype html><title>WebRTC control</title><script>
 const ready = fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
@@ -192,8 +231,8 @@ pc.onicecandidate = e => {
 };
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
-setTimeout(() => finish("timeout"), 9000);
-</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, navigate, mapping.encode())
+setTimeout(() => finish("timeout"), %d);
+</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, navigate, mapping.encode(), gather_ms)
         state = []
         visibility = []
         benchmark = []
@@ -238,7 +277,7 @@ setTimeout(() => finish("timeout"), 9000);
                     assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
                 udp.settimeout(0.3)
-                deadline = time.monotonic() + (60 if ios else 25)
+                deadline = time.monotonic() + (60 if ios or startup else 25)
                 while time.monotonic() < deadline:
                     try:
                         data, peer = udp.recvfrom(4096)
@@ -250,6 +289,8 @@ setTimeout(() => finish("timeout"), 9000);
                             and int.from_bytes(data[2:4], "big") == len(data) - 20
                             and data[4:8] == b"\x21\x12\xa4\x42"):
                         requests += 1
+                        if startup and requests == 1:
+                            print("First STUN receipt", label, "route at observation", startup(), flush=True)
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
                         assert peer[0] == "127.0.0.1"
                         ip = int.from_bytes(socket.inet_aton(mapping), "big")
@@ -263,6 +304,10 @@ setTimeout(() => finish("timeout"), 9000);
               f"hostVisibility={visibility} benchmarkHost={benchmark}", flush=True)
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
+        if startup:
+            assert state in (["complete"], ["complete-mapped"]), "incomplete startup ICE"
+            assert requests or state != ["complete-mapped"], "unaccounted startup mapping"
+            return requests
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
             assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"

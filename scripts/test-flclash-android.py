@@ -12,14 +12,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, setup, shell, tap
+from mobile_ice import PACKAGE as BRAVE, adb, bounds, measure, policy, screen, select, setup, shell, tap
 
 
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
 WEBVIEW = "org.chromium.webview_shell"
-BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
+BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "chrome-startup": CHROME, "brave": BRAVE,
+            "webview": WEBVIEW, "webview-http": WEBVIEW, "webview-startup": WEBVIEW}
 VARIANT = sys.argv[1] if len(sys.argv) == 2 else None
+STARTUP = VARIANT in ("webview-startup", "chrome-startup")
 BROWSER = BROWSERS.get(VARIANT)
 HTTP_NODE = VARIANT in ("webview-http", "chrome-http")
 BASE = "http://127.0.0.1:18084"
@@ -125,14 +127,21 @@ def prepare_chrome():
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
                    "http://127.0.0.1:18089/", CHROME)
     assert "Status: ok" in launch
+    views = []
     for _ in range(6):
         try:
-            if select(screen(CHROME), "signin_fre_footer") is not None:
+            nodes = screen(CHROME)
+            if select(nodes, "signin_fre_footer") is not None:
                 break
+            views.append("no footer" if nodes else "no Chrome")
         except RuntimeError as exc:
             if str(exc) != "no fresh Android UI hierarchy":
                 raise
+            views.append("no tree")
     else:
+        print("Chrome first-run page", views, "window", chrome_window(),
+              "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
+              "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
         raise RuntimeError("missing Chrome first-run page")
 
     def manage():
@@ -213,6 +222,7 @@ def find(predicate, name, *, package=APP, scroll=False):
     for i in range(7):
         nodes = screen(None)
         if BROWSER == CHROME and decline_notification(nodes):
+            print("Declined notification while waiting for", name, flush=True)
             continue
         for node in reversed(nodes):
             if node.get("package") == package and predicate(node):
@@ -340,11 +350,15 @@ def rejection_detail(node, rule):
     return expected in label(node).splitlines() and "REJECT" in label(node)
 
 
-def check_tunnel():
+def tunnel_present():
     routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
-    assert any("dev tun0" in line and (line.startswith("default ") or
+    return any("dev tun0" in line and (line.startswith("default ") or
                (line[0].isdigit() and ipaddress.ip_address("10.0.2.2") in
-                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes), "fixture outside TUN"
+                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes)
+
+
+def check_tunnel():
+    assert tunnel_present(), "fixture outside TUN"
 
 
 def wait_for_network(transport):
@@ -626,11 +640,92 @@ def brave_controls():
     # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
 
 
-def trial(bound, *, restarted=False):
+def check_lockdown(enabled):
+    owner = shell("settings", "get", "secure", "always_on_vpn_app").strip()
+    block = shell("settings", "get", "secure", "always_on_vpn_lockdown").strip()
+    assert owner == (APP if enabled else "null"), "unexpected always-on VPN owner"
+    assert block in (("1",) if enabled else ("null", "0")), "unexpected VPN lockdown state"
+
+
+def vpn_gear(nodes):
+    # The detail screen also says FlClash. Match the list row and its gear in one snapshot.
+    gears = [n for n in nodes if n.get("resource-id", "").endswith("/settings_button")]
+    assert len(gears) <= 1, "ambiguous VPN settings entries"
+    if gears:
+        _, top, _, bottom = bounds(gears[0])
+        for node in nodes:
+            if label(node).split("\n")[0] == "FlClash":
+                _, y, _, end = bounds(node)
+                if max(top, y) < min(bottom, end):
+                    return gears[0]
+
+
+def set_lockdown(enable):
+    # Exercise the public Settings UI only on the fresh, dedicated CI emulator.
+    assert STARTUP and os.environ["ANDROID_SERIAL"] == "emulator-5554" and shell("getprop", "ro.kernel.qemu").strip() == "1"
+    settings = "com.android.settings"
+
+    check_lockdown(not enable)
+    launch = shell("am", "start", "-W", "--activity-clear-top", "-a", "android.settings.VPN_SETTINGS")
+    assert "Status: ok" in launch, "VPN settings did not open"
+    for _ in range(7):
+        nodes = screen(settings)
+        gear = vpn_gear(nodes)
+        if gear is not None:
+            tap(gear)
+            break
+        print("Waiting for FlClash VPN row", "settings", bool(nodes),
+              "detail", select(nodes, "Always-on VPN") is not None, flush=True)
+    else:
+        raise RuntimeError("missing FlClash VPN settings row")
+    always = "Always-on VPN"
+    block = "Block connections without VPN"
+    if enable:
+        tap(item(always, package=settings))
+        tap(item(block, package=settings))
+        item("Require VPN connection?", package=settings)
+        tap(find(lambda n: n.get("resource-id") == "android:id/button1" and
+                 label(n).lower() == "turn on", "lockdown confirmation", package=settings))
+    else:
+        tap(item(block, package=settings))
+        tap(item(always, package=settings))
+    item(always, package=settings)
+    check_lockdown(enable)
+    print("Verified FlClash always-on and block connections without VPN", enable, flush=True)
+
+
+def wait_for_shutdown(phase):
+    # A force-stop can return before Android removes tun0. Wait only before the off control.
+    started = time.monotonic()
+    print("First route after force-stop", phase, tunnel_present(), flush=True)
+    while True:
+        running = bool(shell("pidof " + APP + " || true").strip())
+        route = tunnel_present()
+        if (not running and not route) or time.monotonic() - started >= 10:
+            break
+        time.sleep(0.25)
+    print("Shutdown check", phase, "route", route, "running", running,
+          "elapsed", round(time.monotonic() - started, 2), flush=True)
+    assert not running and not route, "FlClash not down for off control"
+
+
+def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
         shell("am", "force-stop", APP)
+        if STARTUP:
+            phase = "lockdown" if lockdown else "ordinary"
+            wait_for_shutdown(phase)
+            check_lockdown(lockdown)
+            if lockdown:
+                count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
+                assert count == 0, "UDP delivered with VPN down under lockdown"
+            else:
+                measure("ordinary-off-19303", False, package=BROWSER, target=19303)
+            assert not tunnel_present()
+            check_lockdown(lockdown)
+            check_chrome("with VPN down " + phase)
         open_app()
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
@@ -643,6 +738,31 @@ def trial(bound, *, restarted=False):
         find(lambda n: "FlClash wants to set up a VPN" in label(n), "FlClash VPN prompt", package=dialog)
         tap(item("OK", package=dialog))
     item("Stop")
+    if STARTUP and restarted:
+        observed = time.monotonic()
+        covered = tunnel_present()
+        print("First route at Stop", phase, covered, flush=True)
+        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304, startup=tunnel_present)
+        if lockdown or covered:
+            assert count == 0, "UDP delivered during protected startup"
+        return_to_flclash()
+        item("Stop")
+        # Android 15 can present FlClash's notification prompt after the dashboard is visible.
+        dismissed = False
+        while not tunnel_present() and time.monotonic() - observed < 20:
+            if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
+                dialog = [n for n in screen(None) if n.get("package") in
+                          ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
+                if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
+                    raise RuntimeError("unexpected permission request during FlClash startup")
+                dismissed = True
+                print("Declined late FlClash notification", phase, flush=True)
+                item("Stop")
+                continue
+            time.sleep(0.25)
+        assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
+        print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)
+        check_lockdown(lockdown)
     check_tunnel()
     guards = (3478, 19302)
     restored = BROWSER == BRAVE and bound and not restarted
@@ -660,7 +780,16 @@ def trial(bound, *, restarted=False):
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
     probes(phase, bound, guards)
-    if BROWSER == CHROME and (not bound or restarted):
+    if STARTUP and restarted:
+        set_lockdown(not lockdown)
+        if lockdown:
+            shell("am", "force-stop", APP)
+            wait_for_shutdown("restored")
+            measure("restored-off-19303", False, package=BROWSER, target=19303)
+            assert not tunnel_present()
+            check_lockdown(False)
+        return
+    if not STARTUP and BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
     tap(item("Stop"))
     item("Start")
@@ -679,9 +808,12 @@ def run():
                                    "rules": ["MATCH,DIRECT"]}).encode(),
         "/guard.js": template.replace(remote, BASE).encode(),
     }
-    for name in re.findall(r'url: base \+ "/mihomo-([\w.-]+)"', template):
-        assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
-    assert len(assets) == 11 and all(assets.values())
+    if STARTUP:
+        assets["/guard.js"] = Path("dist/route-kit-flclash.js").read_bytes()
+    else:
+        for name in re.findall(r'url: base \+ "/mihomo-([\w.-]+)"', template):
+            assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
+    assert len(assets) == (2 if STARTUP else 11) and all(assets.values())
     served = set()
     via_node = set()
 
@@ -707,7 +839,7 @@ def run():
                 self.send_error(403)
                 return
             if self.path in HANDOFF_PAGES:
-                print("Chrome handoff page requested", self.path, flush=True)
+                print("Chrome control page requested", self.path, flush=True)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
@@ -763,8 +895,11 @@ requestAnimationFrame(ready);
             trial(True)
             print("FlClash provider requests through HTTP node", len(via_node), flush=True)
             assert served == assets.keys(), f"missing mirrored assets: {sorted(assets.keys() - served)}"
-            print("FlClash requested the URL override and all nine mirrored providers")
+            print("FlClash requested the bundled script" if STARTUP else
+                  "FlClash requested the URL override and all nine mirrored providers")
             trial(True, restarted=True)
+            if STARTUP:
+                trial(True, restarted=True, lockdown=True)
         finally:
             web.shutdown()
             adb("reverse", "--remove", "tcp:18084")
@@ -772,6 +907,11 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        title = {"text": "FlClash", "bounds": "[80,245][540,304]"}
+        gear = {"resource-id": "com.android.settings:id/settings_button", "bounds": "[920,220][1040,340]"}
+        assert vpn_gear([title, gear]) is gear
+        assert vpn_gear([title]) is None and vpn_gear([gear]) is None
+        assert vpn_gear([dict(title, bounds="[80,90][540,149]"), gear]) is None
         assert rejection_detail({"text": "Network,udp\nRule\nREJECT"}, "Network")
         assert rejection_detail({"text": "RuleSet,rk-webrtc-guard\nRule\nREJECT"}, "rk-webrtc-guard")
         composite = {"text": "AND,((Network,udp) && (RuleSet,rk-proxy))\nRule\nREJECT"}
@@ -870,4 +1010,4 @@ if __name__ == "__main__":
                 print("Chrome signal sender", signal_sender(signals, target, record), flush=True)
         raise
     if BROWSER == CHROME:
-        print("Chrome process retained across the FlClash restart and network changes")
+        print("Chrome process retained throughout", VARIANT)
