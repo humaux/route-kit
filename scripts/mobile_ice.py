@@ -196,6 +196,7 @@ setTimeout(() => finish("timeout"), 9000);
         masked = []
         benchmark = []
         ready = threading.Event()
+        page_written = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -215,6 +216,7 @@ setTimeout(() => finish("timeout"), 9000);
                 self.end_headers()
                 if self.path == "/":
                     self.wfile.write(page)
+                    page_written.set()
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as web:
             port = web.server_port
@@ -226,7 +228,8 @@ setTimeout(() => finish("timeout"), 9000);
                 if ios:
                     subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
                 else:
-                    shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
+                    launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
+                    assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
                 udp.settimeout(0.3)
                 deadline = time.monotonic() + (60 if ios else 25)
@@ -252,7 +255,8 @@ setTimeout(() => finish("timeout"), 9000);
                     adb("reverse", "--remove", f"tcp:{port}")
         print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} "
               f"mdns={masked} benchmarkHost={benchmark}", flush=True)
-        assert ready.is_set(), "browser did not start ICE control"
+        assert page_written.is_set(), f"browser control page not written for {label}"
+        assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
             assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"

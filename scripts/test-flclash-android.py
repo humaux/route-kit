@@ -34,6 +34,23 @@ def pinned_chrome(dump):
     return versions == {"versionName=124.0.6367.219"}
 
 
+def chrome_exit(dump, pid):
+    # Android 15 ApplicationExitInfo.dump. Never emit the full process history.
+    records = [r for r in re.split(r"ApplicationExitInfo #\d+:", dump)[1:]
+               if re.search(rf"\bpid={re.escape(pid)}\b", r)]
+    if len(records) != 1:
+        return None
+    fields = re.search(r"\btimestamp=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) pid=\d+[^\n]*\n"
+                       r"\s*process=com\.android\.chrome reason=(\d+) \([^)]*\) "
+                       r"subreason=(\d+) \([^)]*\) status=(\d+)\b", records[0])
+    return fields.groups() if fields else None
+
+
+def check_chrome(phase):
+    if BROWSER == CHROME:
+        assert shell("pidof com.android.chrome || true").strip() == browser_pid, "Chrome process changed " + phase
+
+
 def prepare_chrome():
     assert pinned_chrome(shell("dumpsys", "package", CHROME)), "unexpected Chrome version"
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
@@ -325,6 +342,7 @@ def return_to_flclash():
 
 
 def probes(phase, bound, guards):
+    check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
         # Verify a distinct loopback page after each handoff before starting ICE.
         path = "/" + phase
@@ -333,12 +351,14 @@ def probes(phase, bound, guards):
         launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
         assert "Status: ok" in launch, "Chrome did not launch after handoff"
         assert ready.wait(20), "no page callback after handoff"
+        check_chrome("after page callback " + phase)
         assert any("mCurrentFocus=" in line and CHROME + "/" in line
                    for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
         print("Chrome foreground ready after handoff", phase, flush=True)
     for port in (3479, *guards):
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=bound and port in guards)
+        check_chrome(f"after {phase}-{port}")
         if not bound or port not in guards:
             continue
         # Inspect the newest request before another STUN probe pushes it down the list.
@@ -362,6 +382,7 @@ def brave_controls():
     measure("brave-default-3479", False, target=3479)
     first = shell("pidof", BRAVE).strip()
     assert first.isdecimal()
+    policy("disable_non_proxied_udp")
     for phase in ("restricted", "restart"):
         if phase == "restart":
             shell("am", "force-stop", BRAVE)
@@ -373,6 +394,8 @@ def brave_controls():
         assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during browser comparison"
     policy("default")
     check_tunnel()
+    assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during policy restoration"
+    print("Brave restarted with UDP restriction and restored the default on the same FlClash process", flush=True)
     # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
 
 
@@ -483,6 +506,12 @@ if __name__ == "__main__":
         assert pinned_chrome(pinned)
         assert not pinned_chrome("") and not pinned_chrome(updated)
         assert not pinned_chrome(updated + "Hidden system packages:\n" + pinned), "ambiguous Chrome version"
+        exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
+                       "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
+        unrelated = exit_record.replace("pid=42", "pid=421")
+        assert chrome_exit(unrelated + exit_record, "42") == ("2026-12-01 01:02:03.004", "2", "0", "9")
+        assert chrome_exit(unrelated, "42") is None and chrome_exit(exit_record * 2, "42") is None
+        assert chrome_exit(exit_record.replace("status=9", "status=unknown"), "42") is None
         raise SystemExit(0)
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
@@ -500,14 +529,18 @@ if __name__ == "__main__":
         assert browser_pid.isdecimal()
     try:
         run()
+        check_chrome("during the control")
     except Exception:
         if BROWSER == CHROME:
             focus = shell("dumpsys", "window").splitlines()
+            same = shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
                   "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
-                  "same process", shell("pidof com.android.chrome || true").strip() == browser_pid,
+                  "same process", same,
                   "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
+            if not same:
+                record = chrome_exit(shell("dumpsys", "activity", "exit-info", CHROME), browser_pid)
+                print("Chrome original exit (device time, reason, subreason, status)", record or "UNKNOWN", flush=True)
         raise
     if BROWSER == CHROME:
-        assert shell("pidof", CHROME).strip() == browser_pid, "Chrome process changed during the control"
         print("Chrome process retained across the FlClash restart and network changes")
