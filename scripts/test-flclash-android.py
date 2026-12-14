@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, setup, shell, tap
+from mobile_ice import PACKAGE as BRAVE, adb, bounds, measure, policy, screen, select, setup, shell, tap
 
 
 APP = "com.follow.clash"
@@ -647,17 +647,37 @@ def check_lockdown(enabled):
     assert block in (("1",) if enabled else ("null", "0")), "unexpected VPN lockdown state"
 
 
+def vpn_gear(nodes):
+    # The detail screen also says FlClash. Match the list row and its gear in one snapshot.
+    gears = [n for n in nodes if n.get("resource-id", "").endswith("/settings_button")]
+    assert len(gears) <= 1, "ambiguous VPN settings entries"
+    if gears:
+        _, top, _, bottom = bounds(gears[0])
+        for node in nodes:
+            if label(node).split("\n")[0] == "FlClash":
+                _, y, _, end = bounds(node)
+                if max(top, y) < min(bottom, end):
+                    return gears[0]
+
+
 def set_lockdown(enable):
     # Exercise the public Settings UI only on the fresh, dedicated CI emulator.
     assert STARTUP and os.environ["ANDROID_SERIAL"] == "emulator-5554" and shell("getprop", "ro.kernel.qemu").strip() == "1"
     settings = "com.android.settings"
 
     check_lockdown(not enable)
-    shell("am", "start", "-W", "-a", "android.settings.VPN_SETTINGS")
-    item("FlClash", package=settings)
-    gears = [n for n in screen(settings) if n.get("resource-id").endswith("/settings_button")]
-    assert len(gears) == 1, "expected one VPN settings entry"
-    tap(gears[0])
+    launch = shell("am", "start", "-W", "--activity-clear-top", "-a", "android.settings.VPN_SETTINGS")
+    assert "Status: ok" in launch, "VPN settings did not open"
+    for _ in range(7):
+        nodes = screen(settings)
+        gear = vpn_gear(nodes)
+        if gear is not None:
+            tap(gear)
+            break
+        print("Waiting for FlClash VPN row", "settings", bool(nodes),
+              "detail", select(nodes, "Always-on VPN") is not None, flush=True)
+    else:
+        raise RuntimeError("missing FlClash VPN settings row")
     always = "Always-on VPN"
     block = "Block connections without VPN"
     if enable:
@@ -887,6 +907,11 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        title = {"text": "FlClash", "bounds": "[80,245][540,304]"}
+        gear = {"resource-id": "com.android.settings:id/settings_button", "bounds": "[920,220][1040,340]"}
+        assert vpn_gear([title, gear]) is gear
+        assert vpn_gear([title]) is None and vpn_gear([gear]) is None
+        assert vpn_gear([dict(title, bounds="[80,90][540,149]"), gear]) is None
         assert rejection_detail({"text": "Network,udp\nRule\nREJECT"}, "Network")
         assert rejection_detail({"text": "RuleSet,rk-webrtc-guard\nRule\nREJECT"}, "rk-webrtc-guard")
         composite = {"text": "AND,((Network,udp) && (RuleSet,rk-proxy))\nRule\nREJECT"}
