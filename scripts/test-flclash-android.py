@@ -477,9 +477,20 @@ def window_kind(focus):
     return "other" if "Window{" in focus else "unknown"
 
 
+def focused_window():
+    return next((s.strip() for s in shell("dumpsys", "window").splitlines()
+                 if "mCurrentFocus=" in s), "")
+
+
 def chrome_window():
-    return window_kind(next((s.strip() for s in shell("dumpsys", "window").splitlines()
-                             if "mCurrentFocus=" in s), ""))
+    return window_kind(focused_window())
+
+
+def system_ui_dialog_id(window):
+    # Android 15 WindowState keeps the window identity through the EXITING animation.
+    match = re.fullmatch(r"mCurrentFocus=Window\{([0-9a-f]+) u0 Application Not Responding: "
+                         r"com\.android\.systemui(?: EXITING)?\}", window)
+    return match[1] if match else None
 
 
 def boot_provisioned_emulator(play_version):
@@ -503,15 +514,24 @@ def boot_provisioned_emulator(play_version):
     shell("wm", "dismiss-keyguard")
     shell("input", "keyevent", "KEYCODE_HOME")
     waited = False
+    closing = None
     for _ in range(30):
-        focus = chrome_window()
+        window = focused_window()
+        if closing is not None and system_ui_dialog_id(window) == closing:
+            # The same dialog still has focus. Do not click again or renew the boot budget.
+            time.sleep(1)
+            continue
+        closing = None
+        focus = window_kind(window)
         if focus == "System UI not responding":
             # Only Android's own UI during boot, never an app under test or a measurement.
             assert not waited, "System UI unresponsive again during boot"
+            closing = system_ui_dialog_id(window)
+            assert closing, "missing System UI window identity"
             buttons = [n for n in screen(None) if n.get("package") == "android" and
                        n.get("resource-id") == "android:id/aerr_wait" and n.get("text") == "Wait" and
                        n.get("enabled") == "true" and n.get("clickable") == "true"]
-            assert len(buttons) == 1 and chrome_window() == focus, "ambiguous System UI wait action"
+            assert len(buttons) == 1 and focused_window() == window, "ambiguous System UI wait action"
             print("Android boot: waiting once for System UI", flush=True)
             tap(buttons[0])
             waited = True
@@ -769,9 +789,14 @@ if __name__ == "__main__":
         assert not provisioned("242335041", "242335041") and not provisioned(None, None)
         assert not provisioned("1", "2") and provisioned("2", "2")
         dialog = "mCurrentFocus=Window{abc u0 Application Not Responding: "
-        assert window_kind(dialog + "com.android.systemui}") == "System UI not responding"
+        system_ui = dialog + "com.android.systemui}"
+        assert window_kind(system_ui) == "System UI not responding"
+        assert system_ui_dialog_id(system_ui) == system_ui_dialog_id(system_ui[:-1] + " EXITING}") == "abc"
+        assert system_ui_dialog_id(system_ui.replace("abc", "def")) == "def"
+        assert system_ui_dialog_id(system_ui.replace("abc", "")) is None
         for process in (CHROME, APP, "com.android.systemui.extra", "launcher", "unknown"):
             assert window_kind(dialog + process + "}") == "Application Not Responding"
+            assert system_ui_dialog_id(dialog + process + "}") is None
         assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
