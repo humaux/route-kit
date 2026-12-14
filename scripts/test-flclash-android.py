@@ -451,19 +451,17 @@ def chrome_page(phase):
     ready = HANDOFF_PAGES[path]
     assert not ready.is_set(), "stale browser callback"
     if phase == "startup":
-        # The disposable emulator can go idle while its Play image is provisioning.
-        awake = "mWakefulness=Awake" in shell("dumpsys", "power")
-        print("Chrome before startup awake", awake, "window", chrome_window(), flush=True)
-        if not awake:
-            shell("input", "keyevent", "KEYCODE_WAKEUP")
-            shell("wm", "dismiss-keyguard")
         shell("am", "force-stop", CHROME)
         assert not shell("pidof com.android.chrome || true").strip(), "first-run Chrome still alive"
+        # A cold VIEW intent can return Status: ok but leave the launcher in front.
+        opened = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                       "-c", "android.intent.category.LAUNCHER", CHROME)
+        assert "Status: ok" in opened and "Activity: " + CHROME + "/" in opened, "Chrome launcher failed"
+        print("Chrome application foreground", chrome_window(), flush=True)
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
     assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
     if phase == "startup":
-        print("Chrome launch foreground", chrome_window(), "target Chrome",
-              "Activity: " + CHROME + "/" in launch, flush=True)
+        print("Chrome navigation foreground", chrome_window(), flush=True)
         browser_pid = wait_for_chrome_start()
         chrome_toolbar()
     assert ready.wait(20), f"no page callback for {phase}"
