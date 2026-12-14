@@ -176,6 +176,8 @@ pc.onicecandidate = e => {
   }
   else if (e.candidate.type === "host") {
     kinds.add(hostKind(e.candidate.address));
+  } else if (e.candidate.candidate) {
+    finish("error");
   }
 };
 pc.createDataChannel("control");
