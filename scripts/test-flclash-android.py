@@ -667,6 +667,21 @@ def set_lockdown(enable):
     print("Verified FlClash always-on and block connections without VPN", enable, flush=True)
 
 
+def wait_for_shutdown(phase):
+    # A force-stop can return before Android removes tun0. Wait only before the off control.
+    started = time.monotonic()
+    print("First route after force-stop", phase, tunnel_present(), flush=True)
+    while True:
+        running = bool(shell("pidof " + APP + " || true").strip())
+        route = tunnel_present()
+        if (not running and not route) or time.monotonic() - started >= 10:
+            break
+        time.sleep(0.25)
+    print("Shutdown check", phase, "route", route, "running", running,
+          "elapsed", round(time.monotonic() - started, 2), flush=True)
+    assert not running and not route, "FlClash not down for off control"
+
+
 def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
@@ -674,14 +689,15 @@ def trial(bound, *, restarted=False, lockdown=False):
         shell("am", "force-stop", APP)
         if STARTUP:
             phase = "lockdown" if lockdown else "ordinary"
+            wait_for_shutdown(phase)
             check_lockdown(lockdown)
-            assert not tunnel_present()
             if lockdown:
                 count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
                 assert count == 0, "UDP delivered with VPN down under lockdown"
             else:
                 measure("ordinary-off-19303", False, package=BROWSER, target=19303)
             assert not tunnel_present()
+            check_lockdown(lockdown)
             check_chrome("with VPN down " + phase)
         open_app()
         tap(item("Dashboard"))
@@ -741,9 +757,10 @@ def trial(bound, *, restarted=False, lockdown=False):
         set_lockdown(not lockdown)
         if lockdown:
             shell("am", "force-stop", APP)
-            assert not tunnel_present()
+            wait_for_shutdown("restored")
             measure("restored-off-19303", False, package=BROWSER, target=19303)
             assert not tunnel_present()
+            check_lockdown(False)
         return
     if not STARTUP and BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
