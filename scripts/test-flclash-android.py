@@ -564,17 +564,20 @@ def trial(bound, *, restarted=False):
     item("Stop")
     check_tunnel()
     guards = (3478, 19302)
-    if restarted:
+    restored = BROWSER == BRAVE and bound and not restarted
+    if restored:
+        brave_controls()
+        open_app()
+        item("Stop")
+    if restarted or restored:
         # Search as far back as tap_rejection before reusing any guard ports.
         tap(item("Tools"))
         tap(item("Requests"))
         for entries in requests_view():
             for port in guards:
-                assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
-        print("FlClash restart request view has no prior guard rejections", flush=True)
+                assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
+        print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
-    if BROWSER == BRAVE and bound and not restarted:
-        brave_controls()
     probes(phase, bound, guards)
     if BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
