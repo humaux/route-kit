@@ -3,13 +3,17 @@
 // Shared by the disposable browser page and the desktop ICE observer.
 function hostKind(address) {
   if (typeof address !== "string") return "unknown";
-  if (address.length <= 254 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local\.?$/i.test(address))
+  if (address.length <= (address.endsWith(".") ? 254 : 253) &&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local\.?$/i.test(address))
     return "mdns";
   if (address.startsWith("[") && address.endsWith("]") && address.includes(":"))
     address = address.slice(1, -1);
   if (!/^[\da-f:.]+$/i.test(address)) return "unknown";
   // Parse dotted IPv4 as mapped IPv6 so URL requires four decimal octets.
-  if (!address.includes(":")) address = "::ffff:" + address;
+  if (!address.includes(":")) {
+    if (!address.includes(".")) return "unknown";
+    address = "::ffff:" + address;
+  }
   let canonical;
   try {
     canonical = new URL("http://[" + address + "]").hostname;

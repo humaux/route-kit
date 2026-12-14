@@ -273,7 +273,8 @@ async function collectICE(page, localPort, localAddress = "127.0.0.1") {
         const done = new Promise(resolve => {
           pc.onicecandidate = ({ candidate }) => {
             if (!candidate) resolve("complete");
-            else candidates.push({ type: candidate.type, address: candidate.address });
+            // An empty candidate ends one generation. Only null finishes gathering.
+            else if (candidate.candidate !== "") candidates.push({ type: candidate.type, address: candidate.address });
           };
           timer = setTimeout(() => resolve("timeout"), 8500);
         });

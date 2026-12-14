@@ -151,6 +151,9 @@ async function main() {
         const removeRoute = win ? null : addMacPeerRoute();
         try {
           await checkGuard(call, decisions);
+        } catch (error) {
+          report(error);
+          return;
         } finally {
           removeRoute?.();
         }
@@ -169,14 +172,21 @@ async function main() {
       if (exited) {
         const status = await Promise.race([exited, delay(5000, null, { ref: false })]);
         if (!status) {
-          child.unref();
           child.kill();
-          assert.fail("FlClash core exit timed out");
-        }
-        assert.equal(status[0], 0);
+          const stopped = await Promise.race([exited, delay(2000, null, { ref: false })]);
+          if (!stopped) child.unref();
+          console.error("::error::FlClash core exit timed out, termination confirmed=" + !!stopped);
+          process.exitCode = 1;
+        } else assert.equal(status[0], 0);
       }
+    } catch (error) {
+      report(error);
     } finally {
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      try {
+        fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      } catch (error) {
+        report(error);
+      }
       await verifyInterface(null);
     }
   }
