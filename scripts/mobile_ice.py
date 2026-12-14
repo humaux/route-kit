@@ -124,6 +124,7 @@ def setup():
 def policy(choice):
     key = "webrtc_policy_" + choice
     stage = "browser"
+    titles = ("WebRTC IP handling policy", "Brave Shields & privacy", "Settings")
     # Navigate by the visible menu entry. The next screen repeats its label as a heading.
     for _ in range(18):
         nodes = screen()
@@ -139,11 +140,11 @@ def policy(choice):
         target = select(nodes, "tvNotNow")
         if target is None:
             entries = [n for n in nodes if n.get("resource-id").endswith(("/title", "/menu_item_text"))]
-            target = select(entries, "WebRTC IP handling policy", "Brave Shields & privacy", "Settings")
+            target = select(entries, *titles)
         if target is None:
             target = select(nodes, "menu_button")
         if target is not None:
-            stage = target.get("resource-id").split("/")[-1]
+            stage = next((title for title in titles if select([target], title) is not None), "menu")
             tap(target)
         else:
             shell("input", "swipe", "500", "1500", "500", "500", "450")

@@ -35,6 +35,34 @@ def pinned_chrome(dump):
     return versions == {"versionName=124.0.6367.219"}
 
 
+def play_version(packages):
+    versions = re.findall(r"^package:com\.google\.android\.gms versionCode:(\d+)$", packages, re.M)
+    return versions[0] if len(versions) == 1 else None
+
+
+def active_play_version():
+    return play_version(shell("cmd package list packages --show-versioncode --user 0 com.google.android.gms"))
+
+
+def wait_for_play_services():
+    # The API 35 image can replace its factory Play services during Chrome's first run.
+    # Observe provisioning without requesting an update or depending on a particular release.
+    deadline = time.monotonic() + 240
+    first = previous = active_play_version()
+    while True:
+        time.sleep(3)
+        current = active_play_version()
+        stable = current and current == previous
+        if stable and current != "242335041":
+            break
+        if time.monotonic() >= deadline:
+            assert stable, "Play services version not stable before Chrome launch"
+            break
+        previous = current
+    print("Chrome Play services before first run", first, "to", current, flush=True)
+    return current
+
+
 def chrome_exit(dump, pid):
     # Android 15 ApplicationExitInfo.dump. Never emit the full process history.
     records = [r for r in re.split(r"ApplicationExitInfo #\d+:", dump)[1:]
@@ -539,6 +567,9 @@ if __name__ == "__main__":
         assert pinned_chrome(pinned)
         assert not pinned_chrome("") and not pinned_chrome(updated)
         assert not pinned_chrome(updated + "Hidden system packages:\n" + pinned), "ambiguous Chrome version"
+        packages = "package:com.google.android.gms.extra versionCode:1\npackage:com.google.android.gms versionCode:2\n"
+        assert play_version(packages) == "2"
+        assert play_version(packages.splitlines()[0]) is None and play_version(packages * 2) is None
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
@@ -568,17 +599,23 @@ if __name__ == "__main__":
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:
+        play_start = wait_for_play_services()
         prepare_chrome()
         browser_pid = shell("pidof", CHROME).strip()
         assert browser_pid.isdecimal()
     try:
         run()
         check_chrome("during the control")
+        if BROWSER == CHROME:
+            play_end = active_play_version()
+            print("Chrome Play services after control", play_end, flush=True)
+            assert play_end == play_start, "Play services changed during the Chrome comparison"
     except Exception:
         if BROWSER == CHROME:
             focus = shell("dumpsys", "window").splitlines()
             same = shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
+                  "Play services", active_play_version(),
                   "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
                   "same process", same,
                   "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
