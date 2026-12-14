@@ -50,7 +50,7 @@ for (const name of ["masked.local", "MASKED.LOCAL.", "198.18.0.1.local", "198.19
 for (const ip of ["198.18.0.0", "198.19.255.255", "::ffff:198.18.0.1", "[::FFFF:c613:ffff]",
                   "0:0:0:0:0:ffff:c612:0"])
   check([ip], false, true);
-for (const bad of ["", "192.0.2.1", "198.18.1", "198.18.1.256", "198.19.01.1", "198.19.1.2:80",
+for (const bad of ["", ".local", "a..local", "a b.local", "192.0.2.1", "198.18.1", "198.18.1.256", "198.19.01.1", "198.19.1.2:80",
                    "198.18.invalid", "[198.18.0.1]", "::ffff:198.18.1.256", "[::ffff:c612:1]:80",
                    "2001:db8::ffff:c612:1", "::ffff:c614:1"])
   check([bad], false, false);
