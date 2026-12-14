@@ -17,8 +17,10 @@ from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, s
 
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
-BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": "org.chromium.webview_shell"}
+WEBVIEW = "org.chromium.webview_shell"
+BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
 BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
+HTTP_NODE = sys.argv[1:] == ["webview-http"]
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
@@ -537,10 +539,11 @@ def probes(phase, bound, guards):
     if phase.endswith(("-wifi", "-cellular")):
         chrome_page(phase)
     for port in (3479, *guards):
+        blocked = bound and (port in guards or HTTP_NODE)
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
-                target=port, rejected=bound and port in guards)
+                target=port, rejected=blocked)
         check_chrome(f"after {phase}-{port}")
-        if not bound or port not in guards:
+        if not blocked:
             continue
         # Inspect the newest request before another STUN probe pushes it down the list.
         return_to_flclash()
@@ -548,8 +551,9 @@ def probes(phase, bound, guards):
         tap(item("Requests"))
         tap_rejection(port)
         find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
-        find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
-        print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
+        rule = "rk-webrtc-guard" if port in guards else "Network"
+        find(lambda n: rule in label(n) and "REJECT" in label(n), f"{rule} decision {port}")
+        print(f"FlClash verified UDP {port} hit {rule} REJECT", flush=True)
         tap(item("Close"))
         leave_requests()
     if not bound:
@@ -609,7 +613,7 @@ def trial(bound, *, restarted=False):
         tap(item("Tools"))
         tap(item("Requests"))
         for entries in requests_view():
-            for port in guards:
+            for port in ((3479, *guards) if HTTP_NODE else guards):
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
@@ -625,8 +629,11 @@ def run():
     template = Path("scripts/route-kit-mihomo.js.tmpl").read_text()
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
+    # An HTTP node cannot carry UDP. Keep the unbound profile explicitly direct.
+    node = ({"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 1}
+            if HTTP_NODE else {"name": "Observer", "type": "direct"})
     assets = {
-        "/r25.yaml": json.dumps({"mode": "rule", "proxies": [{"name": "Observer", "type": "direct"}],
+        "/r25.yaml": json.dumps({"mode": "rule", "proxies": [node],
                                    "rules": ["MATCH,DIRECT"]}).encode(),
         "/guard.js": template.replace(remote, BASE).encode(),
     }
@@ -745,7 +752,7 @@ if __name__ == "__main__":
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
     if not BROWSER:
-        raise SystemExit("expected webview, chrome or brave")
+        raise SystemExit("expected webview, webview-http, chrome or brave")
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:
