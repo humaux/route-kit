@@ -445,6 +445,34 @@ def chrome_window():
     return "other" if "Window{" in focus else "unknown"
 
 
+def boot_provisioned_emulator(play_version):
+    # On the Play image, launching immediately after provisioning can strand VIEW on Home.
+    # Boot once before the first measurement. Never reboot or replay a trial on failure.
+    assert os.environ["ANDROID_SERIAL"] == "emulator-5554" and shell("getprop ro.kernel.qemu").strip() == "1"
+    boot = shell("cat /proc/sys/kernel/random/boot_id").strip()
+    assert boot
+    adb("reboot")
+    adb("wait-for-device")
+    for _ in range(120):
+        if shell("getprop sys.boot_completed").strip() == "1":
+            current = shell("cat /proc/sys/kernel/random/boot_id").strip()
+            if current and current != boot:
+                break
+        time.sleep(1)
+    else:
+        raise RuntimeError("disposable emulator did not finish a fresh boot")
+    assert shell("getprop ro.kernel.qemu").strip() == "1"
+    shell("wm", "dismiss-keyguard")
+    for _ in range(10):
+        if chrome_window() == "launcher" and screen(None) and chrome_window() == "launcher":
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Android home screen not ready")
+    assert active_play_version() == play_version, "Play services changed during boot"
+    print("Chrome emulator ready after provisioning and fresh boot", flush=True)
+
+
 def chrome_page(phase):
     global browser_pid
     path = "/" + phase
@@ -458,6 +486,7 @@ def chrome_page(phase):
                        "-c", "android.intent.category.LAUNCHER", CHROME)
         assert "Status: ok" in opened and "Activity: " + CHROME + "/" in opened, "Chrome launcher failed"
         print("Chrome application foreground", chrome_window(), flush=True)
+        assert screen(CHROME) and chrome_window() == CHROME + "/", "Chrome did not open before navigation"
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
     assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
     if phase == "startup":
@@ -671,6 +700,7 @@ if __name__ == "__main__":
         first_run_pid = shell("pidof", CHROME).strip()
         assert first_run_pid.isdecimal()
         play_start = wait_for_play_services()
+        boot_provisioned_emulator(play_start)
         signal.alarm(22 * 60)
         assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
         browser_pid = None
