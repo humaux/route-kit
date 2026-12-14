@@ -839,7 +839,7 @@ def run():
                 self.send_error(403)
                 return
             if self.path in HANDOFF_PAGES:
-                print("Chrome handoff page requested", self.path, flush=True)
+                print("Chrome control page requested", self.path, flush=True)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
@@ -1010,4 +1010,4 @@ if __name__ == "__main__":
                 print("Chrome signal sender", signal_sender(signals, target, record), flush=True)
         raise
     if BROWSER == CHROME:
-        print("Chrome process retained across the FlClash restart and network changes")
+        print("Chrome process retained throughout", VARIANT)
