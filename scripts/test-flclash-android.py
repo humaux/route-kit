@@ -78,6 +78,11 @@ def chrome_exit(dump, pid):
     return fields.groups() if fields else None
 
 
+def latest_chrome_pid(history):
+    latest = re.search(r"\bpid=(\d+) [^\n]*\n\s*process=com\.android\.chrome reason=", history)
+    return latest[1] if latest else None
+
+
 def signal_sender(log, pid, record):
     # Only Android's logged sendSignal calls identify a sender. Native kills can be silent.
     if not record or record[1] != "2":
@@ -99,6 +104,17 @@ def signal_sender(log, pid, record):
 def check_chrome(phase):
     if BROWSER == CHROME:
         assert shell("pidof com.android.chrome || true").strip() == browser_pid, "Chrome process changed " + phase
+
+
+def wait_for_chrome_start():
+    # Only the preflight may wait for a PID. Never reacquire it during a measurement.
+    for _ in range(20):
+        pid = shell("pidof com.android.chrome || true").strip()
+        if pid:
+            assert pid.isdecimal() and pid != first_run_pid, "expected one fresh Chrome process"
+            return pid
+        time.sleep(1)
+    raise RuntimeError("Chrome launch returned ok but no process appeared before the comparison")
 
 
 def prepare_chrome():
@@ -423,12 +439,13 @@ def chrome_page(phase):
     path = "/" + phase
     ready = HANDOFF_PAGES[path]
     assert not ready.is_set(), "stale browser callback"
-    flags = ["-S"] if phase == "startup" else []
-    launch = shell("am", "start", "-W", *flags, "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
+    if phase == "startup":
+        shell("am", "force-stop", CHROME)
+        assert not shell("pidof com.android.chrome || true").strip(), "first-run Chrome still alive"
+    launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
     assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
     if phase == "startup":
-        browser_pid = shell("pidof", CHROME).strip()
-        assert browser_pid.isdecimal() and browser_pid != first_run_pid, "expected a fresh Chrome process"
+        browser_pid = wait_for_chrome_start()
         chrome_toolbar()
     assert ready.wait(20), f"no page callback for {phase}"
     check_chrome("after page callback " + phase)
@@ -604,6 +621,8 @@ if __name__ == "__main__":
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
+        assert latest_chrome_pid(unrelated + exit_record) == "421"
+        assert latest_chrome_pid(exit_record.replace("chrome reason", "chrome:child reason")) is None
         assert chrome_exit(unrelated + exit_record, "42") == ("2026-12-01 01:02:03.004", "2", "0", "9")
         assert chrome_exit(unrelated, "42") is None and chrome_exit(exit_record * 2, "42") is None
         assert chrome_exit(exit_record.replace("status=9", "status=unknown"), "42") is None
@@ -646,19 +665,29 @@ if __name__ == "__main__":
             print("Chrome Play services after control", play_end, flush=True)
             assert play_end == play_start, "Play services changed during the Chrome comparison"
     except Exception:
-        if BROWSER == CHROME and browser_pid and browser_pid.isdecimal():
+        if BROWSER == CHROME:
             focus = shell("dumpsys", "window").splitlines()
-            same = shell("pidof com.android.chrome || true").strip() == browser_pid
+            same = browser_pid is not None and shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
                   "Play services", active_play_version(),
                   "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
+                  "startup ready", HANDOFF_PAGES["/startup"].is_set(),
                   "same process", same,
                   "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
             if not same:
-                record = chrome_exit(shell("dumpsys", "activity", "exit-info", CHROME), browser_pid)
-                print("Chrome original exit (device time, reason, subreason, status)", record or "UNKNOWN", flush=True)
+                history = shell("dumpsys", "activity", "exit-info", CHROME)
+                target = browser_pid
+                if target is None:
+                    # Report the newest main-process exit separately from the measured session.
+                    target = latest_chrome_pid(history)
+                    if not target or target == first_run_pid:
+                        print("Chrome startup exit UNKNOWN", flush=True)
+                        raise
+                record = chrome_exit(history, target)
+                stage = "original" if browser_pid else "latest startup"
+                print(f"Chrome {stage} exit (device time, reason, subreason, status)", record or "UNKNOWN", flush=True)
                 signals = shell("logcat -d -b main -b system -v threadtime -s Process:I")
-                print("Chrome signal sender", signal_sender(signals, browser_pid, record), flush=True)
+                print("Chrome signal sender", signal_sender(signals, target, record), flush=True)
         raise
     if BROWSER == CHROME:
         print("Chrome process retained across the FlClash restart and network changes")
