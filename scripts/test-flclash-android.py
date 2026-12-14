@@ -18,8 +18,10 @@ from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, s
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
 WEBVIEW = "org.chromium.webview_shell"
-BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
+BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "brave": BRAVE, "webview": WEBVIEW,
+            "webview-http": WEBVIEW, "webview-startup": WEBVIEW}
 VARIANT = sys.argv[1] if len(sys.argv) == 2 else None
+STARTUP = VARIANT == "webview-startup"
 BROWSER = BROWSERS.get(VARIANT)
 HTTP_NODE = VARIANT in ("webview-http", "chrome-http")
 BASE = "http://127.0.0.1:18084"
@@ -340,11 +342,15 @@ def rejection_detail(node, rule):
     return expected in label(node).splitlines() and "REJECT" in label(node)
 
 
-def check_tunnel():
+def tunnel_present():
     routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
-    assert any("dev tun0" in line and (line.startswith("default ") or
+    return any("dev tun0" in line and (line.startswith("default ") or
                (line[0].isdigit() and ipaddress.ip_address("10.0.2.2") in
-                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes), "fixture outside TUN"
+                ipaddress.ip_network(line.split()[0], strict=False))) for line in routes)
+
+
+def check_tunnel():
+    assert tunnel_present(), "fixture outside TUN"
 
 
 def wait_for_network(transport):
@@ -626,11 +632,16 @@ def brave_controls():
     # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
 
 
-def trial(bound, *, restarted=False):
+def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
         shell("am", "force-stop", APP)
+        if STARTUP:
+            phase = "lockdown" if lockdown else "ordinary"
+            assert not tunnel_present()
+            measure(phase + "-off-19303", False, package=BROWSER, target=19303, rejected=lockdown)
+            assert not tunnel_present()
         open_app()
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
@@ -643,6 +654,13 @@ def trial(bound, *, restarted=False):
         find(lambda n: "FlClash wants to set up a VPN" in label(n), "FlClash VPN prompt", package=dialog)
         tap(item("OK", package=dialog))
     item("Stop")
+    if STARTUP and restarted:
+        print("First route at Stop", phase, tunnel_present(), flush=True)
+        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304, startup=tunnel_present)
+        if lockdown:
+            assert count == 0, "UDP delivered during protected startup"
+        return_to_flclash()
+        item("Stop")
     check_tunnel()
     guards = (3478, 19302)
     restored = BROWSER == BRAVE and bound and not restarted
@@ -679,9 +697,12 @@ def run():
                                    "rules": ["MATCH,DIRECT"]}).encode(),
         "/guard.js": template.replace(remote, BASE).encode(),
     }
-    for name in re.findall(r'url: base \+ "/mihomo-([\w.-]+)"', template):
-        assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
-    assert len(assets) == 11 and all(assets.values())
+    if STARTUP:
+        assets["/guard.js"] = Path("dist/route-kit-flclash.js").read_bytes()
+    else:
+        for name in re.findall(r'url: base \+ "/mihomo-([\w.-]+)"', template):
+            assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
+    assert len(assets) == (2 if STARTUP else 11) and all(assets.values())
     served = set()
     via_node = set()
 
@@ -763,8 +784,11 @@ requestAnimationFrame(ready);
             trial(True)
             print("FlClash provider requests through HTTP node", len(via_node), flush=True)
             assert served == assets.keys(), f"missing mirrored assets: {sorted(assets.keys() - served)}"
-            print("FlClash requested the URL override and all nine mirrored providers")
+            print("FlClash requested the bundled script" if STARTUP else
+                  "FlClash requested the URL override and all nine mirrored providers")
             trial(True, restarted=True)
+            if STARTUP:
+                trial(True, restarted=True, lockdown=True)
         finally:
             web.shutdown()
             adb("reverse", "--remove", "tcp:18084")

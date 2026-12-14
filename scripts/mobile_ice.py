@@ -20,6 +20,21 @@ HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 
 
 def self_test():
+    from unittest.mock import patch
+
+    row = ET.fromstring('<node clickable="true" enabled="true" bounds="[42,1784][1038,1920]">'
+                        '<node resource-id="title" text="WebRTC IP handling policy" bounds="[84,1816][581,1873]"/>'
+                        '</node>')
+    viewport = ET.Element("node", scrollable="true", bounds="[0,210][1080,1920]")
+    viewport.append(row)
+    for n in viewport.iter():
+        n.set("resource-id", n.get("resource-id", ""))
+    radio = ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})
+    with patch(__name__ + ".screen", side_effect=[list(viewport.iter()), [radio],
+                                                 [ET.Element("node", {"resource-id": "menu_button"})]]), \
+            patch(__name__ + ".shell") as commands:
+        policy("default")
+        assert commands.call_args_list[0].args[:2] == ("input", "swipe"), "tapped a clipped policy row"
     subprocess.run(["node", "-"], input=HOST_JS + rb"""
 const assert = require("node:assert/strict");
 function check(addresses, mdns, benchmark) {
@@ -152,7 +167,7 @@ def policy(choice):
 
 
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
-            incoming=None, next_port=None):
+            incoming=None, next_port=None, startup=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
@@ -250,6 +265,8 @@ setTimeout(() => finish("timeout"), 9000);
                             and int.from_bytes(data[2:4], "big") == len(data) - 20
                             and data[4:8] == b"\x21\x12\xa4\x42"):
                         requests += 1
+                        if startup and requests == 1:
+                            print("First STUN receipt", label, "route at observation", startup(), flush=True)
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
                         assert peer[0] == "127.0.0.1"
                         ip = int.from_bytes(socket.inet_aton(mapping), "big")
@@ -263,6 +280,9 @@ setTimeout(() => finish("timeout"), 9000);
               f"hostVisibility={visibility} benchmarkHost={benchmark}", flush=True)
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
+        if startup:
+            assert state in (["complete"], ["timeout"], ["complete-mapped"]), "invalid startup ICE"
+            return requests
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
             assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"
