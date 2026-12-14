@@ -60,6 +60,7 @@ func TestStartupGuardFirstMatch(t *testing.T) {
 	mismatches := Check(rs, []Sample{
 		{Host: host, Port: 3478, Action: ActionReject, Set: "webrtc-guard"},
 		{Host: host, Port: 3479, Action: ActionDirect, Set: "direct"},
+		{Host: "off-list.example", Port: 3479, Action: ActionProxy},
 	})
 	if len(mismatches) != 0 {
 		t.Fatalf("startup first match: %+v", mismatches)

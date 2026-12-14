@@ -374,7 +374,7 @@ jobs:
           set -euo pipefail
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > "$RUNNER_TEMP/online.js"
           node scripts/test-mihomo-override.js "$RUNNER_TEMP/online.js" "$RUNNER_TEMP/online.json"
-          for mode in unseeded seeded; do
+          for mode in unseeded seeded udp tcp-only; do
             sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
               python3 -I scripts/test-webrtc-tun.py "$RUNNER_TEMP/online.json" "$mode"
           done
