@@ -270,23 +270,35 @@ def wait_for_network(transport):
     raise RuntimeError("VPN did not follow " + transport)
 
 
+def has_wifi(info):
+    return any("NetworkAgentInfo{" in row and re.search(r"Transports:\s*WIFI(?=\s|\])", row)
+               for row in info.splitlines())
+
+
+def use_wifi():
+    # svc returns before Wi-Fi connects. Keep cellular until the physical network exists.
+    shell("svc", "wifi", "enable")
+    for _ in range(20):
+        if has_wifi(shell("dumpsys", "connectivity")):
+            shell("svc", "data", "disable")
+            return wait_for_network("WIFI")
+        time.sleep(1)
+    raise RuntimeError("no physical Wi-Fi network before handoff")
+
+
 def handoff(phase, bound):
     pid = shell("pidof", APP).strip()
     assert pid.isdecimal()
     try:
         # Make the starting transport deterministic even if Android prefers mobile data.
-        shell("svc", "wifi", "enable")
-        shell("svc", "data", "disable")
-        wifi = wait_for_network("WIFI")
+        wifi = use_wifi()
         shell("svc", "data", "enable")
         shell("svc", "wifi", "disable")
         cell = wait_for_network("CELLULAR")
         assert cell != wifi
         probes(phase + "-cellular", bound, (19303,))
         assert wait_for_network("CELLULAR") == cell and shell("pidof", APP).strip() == pid
-        shell("svc", "wifi", "enable")
-        shell("svc", "data", "disable")
-        restored = wait_for_network("WIFI")
+        restored = use_wifi()
         assert restored != cell
         probes(phase + "-wifi", bound, (19304,))
         assert wait_for_network("WIFI") == restored and shell("pidof", APP).strip() == pid
@@ -438,6 +450,7 @@ def trial(bound, *, restarted=False):
 
 
 def run():
+    global browser_pid
     template = Path("scripts/route-kit-mihomo.js.tmpl").read_text()
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
@@ -488,8 +501,16 @@ def run():
         try:
             configure()
             assert served == {"/r25.yaml"}
+            # Avoid leaving Chrome idle in the background during first-run profile setup.
+            if BROWSER == CHROME:
+                prepare_chrome()
+                browser_pid = shell("pidof", CHROME).strip()
+                assert browser_pid.isdecimal()
+                open_app()
             trial(False)
+            check_chrome("before attaching the script")
             attach()
+            check_chrome("after attaching the script")
             trial(True)
             assert served == assets.keys(), "expected profile, script and all nine provider requests"
             print("FlClash requested the URL override and all nine mirrored providers")
@@ -512,6 +533,9 @@ if __name__ == "__main__":
         assert chrome_exit(unrelated + exit_record, "42") == ("2026-12-01 01:02:03.004", "2", "0", "9")
         assert chrome_exit(unrelated, "42") is None and chrome_exit(exit_record * 2, "42") is None
         assert chrome_exit(exit_record.replace("status=9", "status=unknown"), "42") is None
+        vpn_only = "NetworkAgentInfo{network{102} Transports: WIFI|VPN UnderlyingNetworks: [100]}"
+        assert not has_wifi(vpn_only) and not has_wifi("NetworkAgentInfo{network{102} Transports: VPN }")
+        assert has_wifi(vpn_only + "\nNetworkAgentInfo{network{100} Transports: WIFI Capabilities: INTERNET }")
         raise SystemExit(0)
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
@@ -523,15 +547,12 @@ if __name__ == "__main__":
         raise SystemExit("expected webview, chrome or brave")
     if BROWSER == BRAVE:
         setup()
-    if BROWSER == CHROME:
-        prepare_chrome()
-        browser_pid = shell("pidof", CHROME).strip()
-        assert browser_pid.isdecimal()
+    browser_pid = None
     try:
         run()
         check_chrome("during the control")
     except Exception:
-        if BROWSER == CHROME:
+        if browser_pid:
             focus = shell("dumpsys", "window").splitlines()
             same = shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
