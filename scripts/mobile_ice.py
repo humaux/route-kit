@@ -8,53 +8,44 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 PACKAGE = "com.brave.browser"
 
 
-HOST_JS = rb"""
-function observeHost(flags, address) {
-  if (/\.local\.?$/i.test(address)) {
-    flags.mdns = true;
-    return;
-  }
-  if (address.startsWith("[") && address.endsWith("]") && address.includes(":"))
-    address = address.slice(1, -1);
-  if (!/^[\da-f:.]+$/i.test(address)) return;
-  // Parse dotted IPv4 as mapped IPv6 so URL requires four decimal octets.
-  if (!address.includes(":")) address = "::ffff:" + address;
-  let canonical;
-  try {
-    canonical = new URL("http://[" + address + "]").hostname;
-  } catch {
-    return;
-  }
-  // c612 and c613 are the two high words of mapped 198.18.0.0/15.
-  if (/^\[::ffff:c61[23]:[\da-f]{1,4}\]$/.test(canonical)) flags.benchmark = true;
-}
-"""
+HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 
 
 def self_test():
     subprocess.run(["node", "-"], input=HOST_JS + rb"""
 const assert = require("node:assert/strict");
 function check(addresses, mdns, benchmark) {
-  const flags = {mdns: false, benchmark: false};
-  for (const address of addresses) observeHost(flags, address);
-  assert.deepEqual(flags, {mdns, benchmark});
+  const kinds = new Set(addresses.map(hostKind));
+  assert.equal(kinds.has("mdns"), mdns);
+  assert.equal(kinds.has("benchmark"), benchmark);
+  return hostVisibility(kinds, "complete");
 }
 for (const name of ["masked.local", "MASKED.LOCAL.", "198.18.0.1.local", "198.19.device.local."])
   check([name], true, false);
 for (const ip of ["198.18.0.0", "198.19.255.255", "::ffff:198.18.0.1", "[::FFFF:c613:ffff]",
                   "0:0:0:0:0:ffff:c612:0"])
   check([ip], false, true);
-for (const bad of ["", "192.0.2.1", "198.18.1", "198.18.1.256", "198.19.01.1", "198.19.1.2:80",
+for (const bad of ["", ".local", "a..local", "a b.local", "192.0.2.1", "198.18.1", "198.18.1.256", "198.19.01.1", "198.19.1.2:80",
                    "198.18.invalid", "[198.18.0.1]", "::ffff:198.18.1.256", "[::ffff:c612:1]:80",
                    "2001:db8::ffff:c612:1", "::ffff:c614:1"])
   check([bad], false, false);
-check(["masked.local", "198.18.0.1"], true, true);
+assert.equal(check(["masked.local", "198.18.0.1"], true, true), "mixed");
+assert.equal(check(["masked.local", "2001:db8::1"], true, false), "mixed");
+assert.equal(check(["masked.local", ""], true, false), "unknown");
+assert.equal(check(["masked.local", "a.local."], true, false), "mdns-only");
+assert.equal(check([], false, false), "none");
+assert.equal(check(["198.18.0.1"], false, true), "numeric");
+assert.equal(hostVisibility(new Set(["mdns"]), "timeout"), "incomplete");
+const longest = ("a".repeat(63) + ".").repeat(3) + "b".repeat(55) + ".local";
+assert.equal(check([longest + "."], true, false), "mdns-only");
+assert.equal(check([longest.replace(".local", "c.local")], false, false), "unknown");
 check(["198.19.0.1", "masked.local."], true, true);
 """, check=True, timeout=10)
 
@@ -171,13 +162,14 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
 fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
 %s
-const flags = {mdns: false, benchmark: false};
+const kinds = new Set();
 let done = false, mapped = false;
 function finish(status) {
   if (done) return;
   done = true;
   pc.close();
-  fetch("/" + (flags.benchmark ? "benchmark/" : "") + (flags.mdns ? "mdns/" : "") + status + (mapped ? "-mapped" : ""));
+  fetch("/" + (kinds.has("benchmark") ? "benchmark/" : "") + hostVisibility(kinds, status) + "/" +
+        status + (mapped ? "-mapped" : ""));
 }
 pc.onicecandidate = e => {
   if (!e.candidate) finish("complete");
@@ -186,7 +178,9 @@ pc.onicecandidate = e => {
     else mapped = true;
   }
   else if (e.candidate.type === "host") {
-    observeHost(flags, e.candidate.address || "");
+    kinds.add(hostKind(e.candidate.address));
+  } else if (e.candidate.candidate) {
+    finish("error");
   }
 };
 pc.createDataChannel("control");
@@ -194,7 +188,7 @@ pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish
 setTimeout(() => finish("timeout"), 9000);
 </script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, mapping.encode())
         state = []
-        masked = []
+        visibility = []
         benchmark = []
         ready = threading.Event()
         page_written = threading.Event()
@@ -206,11 +200,12 @@ setTimeout(() => finish("timeout"), 9000);
             def do_GET(self):
                 if self.path == "/ready":
                     ready.set()
-                path = self.path.removeprefix("/benchmark").removeprefix("/mdns")
-                if path in ("/timeout", "/complete", "/error", "/timeout-mapped", "/complete-mapped", "/error-mapped"):
-                    masked.append("/mdns/" in self.path)
-                    benchmark.append(self.path.startswith("/benchmark/"))
-                    state.append(path[1:])
+                result = re.fullmatch(r"/(benchmark/)?(none|mdns-only|mixed|numeric|unknown|incomplete)/"
+                                      r"((?:timeout|complete|error)(?:-mapped)?)", self.path)
+                if result:
+                    benchmark.append(bool(result[1]))
+                    visibility.append(result[2])
+                    state.append(result[3])
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
@@ -255,7 +250,7 @@ setTimeout(() => finish("timeout"), 9000);
                 if not ios:
                     adb("reverse", "--remove", f"tcp:{port}")
         print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} "
-              f"mdns={masked} benchmarkHost={benchmark}", flush=True)
+              f"hostVisibility={visibility} benchmarkHost={benchmark}", flush=True)
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if rejected:
@@ -263,8 +258,11 @@ setTimeout(() => finish("timeout"), 9000);
             assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"
         elif protected:
             assert state == ["complete"] and requests == 0, "incomplete or unexpected UDP"
+            assert visibility in (["none"], ["mdns-only"]) and benchmark == [False], "unmasked host"
         else:
             assert state == ["complete-mapped"] and requests > 0, "missing STUN response or mapping"
+            if ios or package == PACKAGE:
+                assert visibility == ["mdns-only"], "missing fully masked Brave or Safari control"
 
 
 if __name__ == "__main__":

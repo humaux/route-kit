@@ -145,12 +145,15 @@ async function main() {
       const client = net.connect(17890, "127.0.0.1");
       await once(client, "connect");
       client.destroy();
-      console.log("proxy=ready interface=" + (expected ? phase + "/30" : "absent"));
+      console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
       await checkDesktopUDP(expected);
       if (phase === "tun") {
         const removeRoute = win ? null : addMacPeerRoute();
         try {
           await checkGuard(call, decisions);
+        } catch (error) {
+          report(error);
+          return;
         } finally {
           removeRoute?.();
         }
@@ -158,21 +161,43 @@ async function main() {
       await verifyInterface(expected);
     }
     await call("listener.stop");
+  } catch (error) {
+    // Keep the primary failure even if shutdown or interface cleanup also fails.
+    report(error);
   } finally {
     socket?.destroy();
     server.close();
-    if (!socket) child?.kill();
     try {
-      if (exited) assert.equal((await exited)[0], 0);
+      if (!socket) child?.kill();
+      if (exited) {
+        const status = await Promise.race([exited, delay(5000, null, { ref: false })]);
+        if (!status) {
+          console.error("::error::FlClash core exit timed out");
+          process.exitCode = 1;
+          child.kill();
+          const stopped = await Promise.race([exited, delay(2000, null, { ref: false })]);
+          console.error("FlClash termination confirmed=" + !!stopped);
+        } else assert.equal(status[0], 0);
+      }
+    } catch (error) {
+      report(error);
     } finally {
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      // A failed signal rejects once(child, "exit") even if the child is still running.
+      child?.unref();
+      try {
+        fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      } catch (error) {
+        report(error);
+      }
       await verifyInterface(null);
     }
   }
 }
 
-main().catch(error => {
+function report(error) {
   const line = error.stack?.match(/test-(?:flclash-desktop|browser-ice)\.js:\d+:\d+/)?.[0] || "setup";
   console.error("::error::FlClash desktop check failed at " + line);
   process.exitCode = 1;
-});
+}
+
+main().catch(report);

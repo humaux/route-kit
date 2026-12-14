@@ -8,6 +8,7 @@ const { isIP, BlockList } = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
+const { hostKind, hostVisibility } = require("./ice-host");
 const { observation } = require("./route-observation");
 const proxy = "http://127.0.0.1:17890";
 
@@ -116,6 +117,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
       nonPublic: 0, documentation: 0, unattributed: 0, otherPublic: 0, directMatches: 0, exitMatches: 0 };
   }
   const ipv4 = family(direct, exit), ipv6 = family(direct6, exit6);
+  const kinds = new Set();
   const counts = { host: 0, srflx: 0, other: 0, mdns: 0, visibleHost: 0, benchmark: 0, benchmarkHost: 0, unknown: 0 };
   for (const { type, address } of candidates) {
     if (type !== "host" && type !== "srflx") {
@@ -123,11 +125,15 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
       continue;
     }
     counts[type]++;
-    if (/\.local\.?$/i.test(address)) {
-      counts.mdns++;
-      continue;
+    if (type === "host") {
+      const kind = hostKind(address);
+      kinds.add(kind);
+      if (kind === "mdns") {
+        counts.mdns++;
+        continue;
+      }
+      if (address) counts.visibleHost++;
     }
-    if (type === "host" && address) counts.visibleHost++;
     const ip = candidateIP(address);
     if (!ip) {
       counts.unknown++;
@@ -155,7 +161,7 @@ function summarize(candidates, direct, exit, { state = "complete", direct6, exit
   ipv4.evidence = evidence(ipv4);
   ipv6.evidence = evidence(ipv6);
   // Legacy readiness and distinct flags describe IPv4. Either family can trigger a warning.
-  return { ...counts, state, ipv4, ipv6, distinct: ipv4.distinct,
+  return { ...counts, hostVisibility: hostVisibility(kinds, state), state, ipv4, ipv6, distinct: ipv4.distinct,
     directMatches: ipv4.directMatches + ipv6.directMatches, exitMatches: ipv4.exitMatches + ipv6.exitMatches,
     evidence: evidence(ipv4, ipv6) };
 }
@@ -267,7 +273,8 @@ async function collectICE(page, localPort, localAddress = "127.0.0.1") {
         const done = new Promise(resolve => {
           pc.onicecandidate = ({ candidate }) => {
             if (!candidate) resolve("complete");
-            else candidates.push({ type: candidate.type, address: candidate.address });
+            // An empty candidate ends one generation. Only null finishes gathering.
+            else if (candidate.candidate !== "") candidates.push({ type: candidate.type, address: candidate.address });
           };
           timer = setTimeout(() => resolve("timeout"), 8500);
         });
@@ -322,14 +329,18 @@ function bindingReply(packet, port) {
 
 async function checkDesktopUDP(tunAddress) {
   for (const profileMode of ["default", "udp-launch"]) {
-    const { state, requests, candidates } = await localUDP(profileMode, null, true, bindingReply);
-    const { host, mdns, benchmarkHost } = summarize(candidates, null, null, { state });
+    const sample = await localUDP(profileMode, null, true, bindingReply);
+    const { state, requests, candidates } = sample;
+    const result = summarize(candidates, null, null, { state });
+    const { host, mdns, benchmarkHost, hostVisibility } = result;
     const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === "192.0.2.1");
     const tunHost = !!tunAddress && candidates.some(c => c.type === "host" && candidateIP(c.address) === tunAddress);
-    console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, benchmarkHost, tunHost }));
+    console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, hostVisibility, benchmarkHost, tunHost }));
     assert.equal(state, "complete");
     assert.equal(mapped, profileMode === "default");
     assert.equal(requests > 0, mapped);
+    if (profileMode === "default") assert.equal(hostVisibility, "mdns-only");
+    else assertRestricted(sample, result);
   }
 }
 
@@ -338,10 +349,16 @@ async function checkDefaultUDP(proxied = true) {
   assert.ok(baseline.requests > 0, "no STUN control packet");
 }
 
+function assertRestricted({ requests, state, candidates }, result = summarize(candidates, null, null, { state })) {
+  assert.equal(requests, 0, "non-proxied UDP was observed");
+  assert.equal(state, "complete", "incomplete ICE observation");
+  assert.equal(result.srflx, 0, "unexpected reflexive candidate");
+  assert.equal(result.host, result.mdns, "unmasked host candidate");
+  assert.equal(result.other, 0, "unexpected candidate type");
+}
+
 async function checkRestrictedUDP(profile, page) {
-  const restricted = await localUDP(profile, page);
-  assert.equal(restricted.requests, 0, "non-proxied UDP was observed");
-  assert.equal(restricted.state, "complete", "incomplete ICE observation");
+  assertRestricted(await localUDP(profile, page));
 }
 
 async function checkLocalUDP() {
@@ -403,6 +420,24 @@ async function main() {
     assert.equal(check("host", "198.18.0.1").benchmark, 1);
     assert.equal(check("host", "198.18.0.1").evidence, "inconclusive");
     assert.equal(check("host", "random.local").mdns, 1);
+    assert.equal(check("srflx", "random.local").mdns, 0);
+    assert.equal(check("host", ".local").mdns, 0);
+    assert.equal(check("host", "a..local").hostVisibility, "unknown");
+    for (const address of ["face", "123", "bad"])
+      assert.equal(check("host", address).hostVisibility, "unknown");
+    assert.equal(check("host", a6).hostVisibility, "numeric");
+    assert.equal(summarize([], a, b).hostVisibility, "none");
+    const hosts = [{ type: "host", address: "masked.local" }, { type: "host", address: "198.18.0.1" }];
+    assert.equal(summarize(hosts, a, b).hostVisibility, "mixed");
+    assert.equal(summarize(hosts.slice(0, 1), a, b).hostVisibility, "mdns-only");
+    assert.equal(summarize(hosts.slice(0, 1), a, b, { state: "timeout" }).hostVisibility, "incomplete");
+    const restricted = candidates => assertRestricted({ state: "complete", requests: 0, candidates });
+    restricted([]);
+    restricted(hosts.slice(0, 1));
+    assert.throws(() => restricted(hosts), /unmasked/);
+    assert.throws(() => restricted([{ type: "host", address: "" }]), /unmasked/);
+    assert.throws(() => restricted([{ type: "srflx", address: b }]), /reflexive/);
+    assert.throws(() => restricted([{ type: null, address: null }]), /unexpected candidate type/);
     assert.equal(check("srflx", a).evidence, "direct-match");
     const mixed = summarize([{ type: "host", address: "masked.local" }, { type: "srflx", address: a }], a, b, fixture);
     assert.equal(mixed.mdns, 1);
@@ -483,7 +518,7 @@ async function main() {
     const result = summarize(candidates, direct, exit, { state, direct6, exit6 });
     console.log(JSON.stringify({ ice: profile,
       directReady: !!direct, exitReady: !!exit, ...result }));
-    if (profile !== "default" && (result.directMatches || result.srflx)) {
+    if (profile !== "default" && (result.directMatches || result.srflx || result.host !== result.mdns || result.other)) {
       console.error("::error::ICE candidates persisted under the requested UDP policy");
       process.exitCode = 1;
     }
