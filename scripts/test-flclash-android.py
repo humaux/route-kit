@@ -319,6 +319,10 @@ def rejected(node, port):
     return "REJECT" in label(node) and re.search(rf"\b10\.0\.2\.2:{port}\b", label(node))
 
 
+def rejection_detail(node, rule):
+    return rule in label(node) and "REJECT" in label(node)
+
+
 def check_tunnel():
     routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
     assert any("dev tun0" in line and (line.startswith("default ") or
@@ -554,7 +558,7 @@ def probes(phase, bound, guards):
         tap_rejection(port)
         find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
         rule = "rk-webrtc-guard" if port in guards else "Network"
-        find(lambda n: rule in label(n) and "REJECT" in label(n), f"{rule} decision {port}")
+        find(lambda n: rejection_detail(n, rule), f"{rule} decision {port}")
         print(f"FlClash verified UDP {port} hit {rule} REJECT", flush=True)
         tap(item("Close"))
         leave_requests()
@@ -732,6 +736,12 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        assert rejection_detail({"text": "Network,udp\nRule\nREJECT"}, "Network")
+        assert rejection_detail({"text": "RuleSet,rk-webrtc-guard\nRule\nREJECT"}, "rk-webrtc-guard")
+        composite = {"text": "AND,((Network,udp) && (RuleSet,rk-proxy))\nRule\nREJECT"}
+        assert not rejection_detail(composite, "Network"), "compound rule mistaken for Network"
+        assert not rejection_detail({"text": "Network,tcp\nRule\nREJECT"}, "Network")
+        assert not rejection_detail({"text": "Network,udp\nRule\nDIRECT"}, "Network")
         pinned = "    versionName=124.0.6367.219\n"
         updated = "    versionName=125.0.0.0\n"
         assert pinned_chrome(pinned)
