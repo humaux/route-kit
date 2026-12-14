@@ -101,8 +101,12 @@ def select(nodes, *labels):
     )), None)
 
 
+def bounds(node):
+    return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+
 def tap(node):
-    x, y, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    x, y, x2, y2 = bounds(node)
     shell("input", "tap", str((x + x2) // 2), str((y + y2) // 2))
 
 
@@ -153,6 +157,20 @@ def policy(choice):
             target = select(nodes, "menu_button")
         if target is not None:
             stage = next((title for title in titles if select([target], title) is not None), "menu")
+            if stage == titles[0]:
+                # Android can expose a clipped title directly behind the navigation bar.
+                parents = [n for n in reversed(nodes) if target in n.iter()]
+                target = next((n for n in parents if n.get("clickable") == "true"), target)
+                viewport = next((n for n in parents if n.get("scrollable") == "true"), None)
+                if viewport is not None:
+                    left, top, right, bottom = bounds(viewport)
+                    _, y, _, end = bounds(target)
+                    if end >= bottom or y <= top:
+                        mid = (top + bottom) // 2
+                        step = (bottom - top) // 4
+                        x = str((left + right) // 2)
+                        shell("input", "swipe", x, str(mid), x, str(mid - step if end >= bottom else mid + step), "400")
+                        continue
             tap(target)
         else:
             shell("input", "swipe", "500", "1500", "500", "500", "450")
@@ -283,6 +301,7 @@ setTimeout(() => finish("timeout"), 9000);
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if startup:
             assert state in (["complete"], ["timeout"], ["complete-mapped"]), "invalid startup ICE"
+            assert requests or state != ["complete-mapped"], "unaccounted startup mapping"
             return requests
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.

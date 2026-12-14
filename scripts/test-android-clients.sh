@@ -20,7 +20,7 @@ mkdir "$ANDROID_AVD_HOME"
 # Android 12L predates the runtime notification prompt.
 image='system-images;android-32;default;x86_64'
 avd_options=()
-if [[ ${1:-} == --flclash && ( ${2:-} == chrome || ${2:-} == chrome-http ) ]]; then
+if [[ ${1:-} == --flclash && ( ${2:-} == chrome || ${2:-} == chrome-http || ${2:-} == chrome-startup ) ]]; then
   image='system-images;android-35;google_apis_playstore;x86_64'
   # Keep the browser resident alongside the VPN and the UI reader.
   avd_options=(-memory 4096)
