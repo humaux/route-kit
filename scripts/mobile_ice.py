@@ -159,18 +159,20 @@ def policy(choice):
         if target is not None:
             stage = next((title for title in titles if select([target], title) is not None), "menu")
             if stage == titles[0]:
-                # Android can expose a clipped title directly behind the navigation bar.
+                # The navigation bar can cover a row even when its bounds fit the scroll view.
                 parents = [n for n in reversed(nodes) if target in n.iter()]
                 target = next((n for n in parents if n.get("clickable") == "true"), target)
                 viewport = next((n for n in parents if n.get("scrollable") == "true"), None)
                 if viewport is not None:
                     left, top, right, bottom = bounds(viewport)
                     _, y, _, end = bounds(target)
-                    if end >= bottom or y <= top:
-                        mid = (top + bottom) // 2
-                        step = (bottom - top) // 4
+                    mid = (top + bottom) // 2
+                    step = (bottom - top) // 4
+                    offset = (y + end) // 2 - mid
+                    print("Brave policy row", choice, y, end, "viewport", top, bottom, flush=True)
+                    if abs(offset) > step:
                         x = str((left + right) // 2)
-                        shell("input", "swipe", x, str(mid), x, str(mid - step if end >= bottom else mid + step), "400")
+                        shell("input", "swipe", x, str(mid), x, str(mid - step if offset > 0 else mid + step), "400")
                         continue
             tap(target)
         else:

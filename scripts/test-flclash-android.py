@@ -127,14 +127,21 @@ def prepare_chrome():
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
                    "http://127.0.0.1:18089/", CHROME)
     assert "Status: ok" in launch
+    views = []
     for _ in range(6):
         try:
-            if select(screen(CHROME), "signin_fre_footer") is not None:
+            nodes = screen(CHROME)
+            if select(nodes, "signin_fre_footer") is not None:
                 break
+            views.append("no footer" if nodes else "no Chrome")
         except RuntimeError as exc:
             if str(exc) != "no fresh Android UI hierarchy":
                 raise
+            views.append("no tree")
     else:
+        print("Chrome first-run page", views, "window", chrome_window(),
+              "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
+              "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
         raise RuntimeError("missing Chrome first-run page")
 
     def manage():
