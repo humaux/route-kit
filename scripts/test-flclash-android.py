@@ -166,22 +166,32 @@ def prepare_chrome():
         tap(done)
     dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
     assert dismiss.get("text") == "Use without an account"
+    setup_pid = shell("pidof", CHROME).strip()
+    assert setup_pid.isdecimal(), "missing Chrome setup process"
     tap(dismiss)
     dismissed = 0
     for _ in range(5):
         nodes = screen(CHROME)
         if select(nodes, "url_bar") is not None:
-            break
+            # A UI dump can outlive the process. Require both in one preflight observation.
+            current = shell("pidof com.android.chrome || true").strip()
+            if current:
+                assert current.isdecimal(), "ambiguous Chrome first-run process"
+                print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+                return current
+            print("Chrome address bar without a running process", flush=True)
+            continue
         deny = select(nodes, "No thanks", "Not now")
         if deny is not None:
             tap(deny)
             dismissed += 1
     else:
+        history = shell("dumpsys", "activity", "exit-info", CHROME)
         print("Chrome first run", "window", chrome_window(), "dismissed", dismissed,
+              "setup exit", chrome_exit(history, setup_pid) or "UNKNOWN",
               "visible", bool(nodes), "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
               "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
-        raise RuntimeError("missing Chrome address bar")
-    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+        raise RuntimeError("missing Chrome address bar with a live process")
 
 
 def decline_notification(nodes):
@@ -214,6 +224,11 @@ def find(predicate, name, *, package=APP, scroll=False):
     print("FlClash controls at failure", [key for key in markers if any(
         n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
         "window", chrome_window(), "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
+    if name.startswith("UDP destination") or " decision " in name:
+        detail = "\n".join(label(n) for n in nodes if n.get("package") == APP)
+        print("FlClash detail markers", [s for s in ("Network,udp", "RuleSet,rk-webrtc-guard",
+              "AND,", "REJECT", "UDP") if s in detail], "fixture ports",
+              re.findall(r"\b10\.0\.2\.2:(347[89]|348[01]|1930[234])\b", detail), flush=True)
     raise RuntimeError("missing FlClash control: " + name)
 
 
@@ -320,7 +335,9 @@ def rejected(node, port):
 
 
 def rejection_detail(node, rule):
-    return rule in label(node) and "REJECT" in label(node)
+    # FlClash renders rule type and payload as one line. AND payloads can contain Network,udp.
+    expected = "Network,udp" if rule == "Network" else "RuleSet," + rule
+    return expected in label(node).splitlines() and "REJECT" in label(node)
 
 
 def check_tunnel():
@@ -419,24 +436,23 @@ def requests_view():
 
 
 def tap_rejection(port):
-    def visible(node):
-        if not rejected(node, port):
-            return False
-        top, bottom = list(map(int, re.findall(r"-?\d+", node.get("bounds"))))[1::2]
-        return top >= 0 and bottom - top > 72 and (top + bottom) // 2 < 1720
-
     for page, entries in enumerate(requests_view()):
-        row = next((n for n in entries if visible(n)), None)
-        if row is None:
-            continue
-        if BROWSER != CHROME and (BROWSER == BRAVE or HTTP_NODE):
-            # Re-read the current page before tapping a moving list.
-            if not any(visible(n) and n["bounds"] == row["bounds"] for n in next(requests_view())):
-                print("FlClash rejection row moved", port, flush=True)
+        for row in entries:
+            if not rejected(row, port):
                 continue
-        print("FlClash visible rejection", port, "page", page, flush=True)
-        tap(row)
-        return
+            top, bottom = list(map(int, re.findall(r"-?\d+", row["bounds"])))[1::2]
+            if top < 0 or bottom - top <= 72 or (top + bottom) // 2 >= 1720:
+                continue
+            # Refresh and activate the accessibility node, never tap stale screen coordinates.
+            result = shell("am", "instrument", "-w", "-r", "-e", "pick",
+                           f"{port}:{top}:{bottom}", "test.routekit/.Fixture")
+            assert "INSTRUMENTATION_CODE: -1" in result, "incomplete request selection"
+            if "INSTRUMENTATION_RESULT: action=moved" in result:
+                print("FlClash rejection row moved", port, flush=True)
+                break
+            assert "INSTRUMENTATION_RESULT: action=opened" in result, "request row action failed"
+            print("FlClash opened rejection", port, "page", page, flush=True)
+            return
     raise RuntimeError(f"missing exact reject row for {port}")
 
 
@@ -789,10 +805,8 @@ if __name__ == "__main__":
         setup()
     if BROWSER == CHROME:
         accept_statement()
-        prepare_chrome()
         # Keep first-run provisioning outside the single-process VPN comparison.
-        first_run_pid = shell("pidof", CHROME).strip()
-        assert first_run_pid.isdecimal()
+        first_run_pid = prepare_chrome()
         play_start = wait_for_play_services()
         boot_provisioned_emulator(play_start)
         signal.alarm(22 * 60)

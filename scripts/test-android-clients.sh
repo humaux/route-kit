@@ -73,14 +73,20 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 
 public class Fixture extends Instrumentation {
   private final JSONArray rows = new JSONArray();
   private boolean complete = true;
+  private boolean back;
+  private String pick;
+  private AccessibilityNodeInfo candidate;
 
   public void onCreate(Bundle args) {
     super.onCreate(args);
+    if (args != null) pick = args.getString("pick");
     start();
   }
 
@@ -95,7 +101,30 @@ public class Fixture extends Instrumentation {
     Bundle result = new Bundle();
     result.putString("tree", complete ? "read" : "incomplete");
     result.putString("rows", complete ? rows.toString() : "[]");
+    if (pick != null) {
+      String action = "moved";
+      if (complete && back && candidate != null && candidate.refresh() && matches(candidate)) {
+        action = candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK) ? "opened" : "failed";
+      }
+      result.putString("action", action);
+    }
     finish(-1, result);
+  }
+
+  private String label(AccessibilityNodeInfo node) {
+    CharSequence desc = node.getContentDescription();
+    return String.valueOf(desc == null || desc.length() == 0 ? node.getText() : desc);
+  }
+
+  // Act on the same rejected fixture request even if new traffic moved the list.
+  private boolean matches(AccessibilityNodeInfo node) {
+    if (!"com.follow.clash".equals(String.valueOf(node.getPackageName())) || !node.isVisibleToUser()) return false;
+    String name = label(node);
+    Matcher dst = Pattern.compile("\\b10\\.0\\.2\\.2:(\\d+)\\b").matcher(name);
+    Rect bounds = new Rect();
+    node.getBoundsInScreen(bounds);
+    return name.contains("REJECT") && dst.find()
+        && pick.equals(dst.group(1) + ":" + bounds.top + ":" + bounds.bottom);
   }
 
   private void collect(AccessibilityNodeInfo node) {
@@ -105,10 +134,11 @@ public class Fixture extends Instrumentation {
       return;
     }
     if (!"com.follow.clash".equals(String.valueOf(node.getPackageName()))) return;
-    CharSequence desc = node.getContentDescription();
-    String name = String.valueOf(desc == null || desc.length() == 0 ? node.getText() : desc);
+    String name = label(node);
     if (name.startsWith("Back\n")) name = "Back";
     if (name.equals("Back") || (name.contains("REJECT") && name.contains("10.0.2.2:"))) {
+      if (name.equals("Back")) back = true;
+      if (pick != null && matches(node)) candidate = node;
       Rect bounds = new Rect();
       node.getBoundsInScreen(bounds);
       rows.put(new JSONArray().put(name).put(bounds.toShortString()));
