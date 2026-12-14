@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
@@ -44,6 +45,24 @@ def chrome_exit(dump, pid):
                        r"\s*process=com\.android\.chrome reason=(\d+) \([^)]*\) "
                        r"subreason=(\d+) \([^)]*\) status=(\d+)\b", records[0])
     return fields.groups() if fields else None
+
+
+def signal_sender(log, pid, record):
+    # Only Android's logged sendSignal calls identify a sender. Native kills can be silent.
+    if not record or record[1] != "2":
+        return "unknown"
+    stamp, _, _, status = record
+    events = re.findall(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+(\d+)\s+\d+ I Process\s*:"
+                        rf" Sending signal\. PID: {re.escape(pid)} SIG: {status}\s*$", log, re.M)
+    try:
+        exit_time = datetime.fromisoformat(stamp)
+        senders = [sender for when, sender in events
+                   if abs((exit_time - datetime.fromisoformat(stamp[:5] + when)).total_seconds()) < 1]
+    except ValueError:
+        return "unknown"
+    if len(senders) != 1:
+        return "unknown"
+    return "self" if senders[0] == pid else "other"
 
 
 def check_chrome(phase):
@@ -450,7 +469,6 @@ def trial(bound, *, restarted=False):
 
 
 def run():
-    global browser_pid
     template = Path("scripts/route-kit-mihomo.js.tmpl").read_text()
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
@@ -501,12 +519,6 @@ def run():
         try:
             configure()
             assert served == {"/r25.yaml"}
-            # Avoid leaving Chrome idle in the background during first-run profile setup.
-            if BROWSER == CHROME:
-                prepare_chrome()
-                browser_pid = shell("pidof", CHROME).strip()
-                assert browser_pid.isdecimal()
-                open_app()
             trial(False)
             check_chrome("before attaching the script")
             attach()
@@ -533,6 +545,14 @@ if __name__ == "__main__":
         assert chrome_exit(unrelated + exit_record, "42") == ("2026-12-01 01:02:03.004", "2", "0", "9")
         assert chrome_exit(unrelated, "42") is None and chrome_exit(exit_record * 2, "42") is None
         assert chrome_exit(exit_record.replace("status=9", "status=unknown"), "42") is None
+        signal = "12-01 01:02:03.002    42   62 I Process : Sending signal. PID: 42 SIG: 9\n"
+        exited = chrome_exit(exit_record, "42")
+        assert signal_sender(signal, "42", exited) == "self"
+        assert signal_sender(signal.replace("    42", "    56"), "42", exited) == "other"
+        assert signal_sender(signal, "4", exited) == "unknown"
+        assert signal_sender(signal * 2, "42", exited) == "unknown"
+        assert signal_sender(signal.replace("01:02", "01:01"), "42", exited) == "unknown"
+        assert signal_sender(signal.replace("12-01", "12-32"), "42", exited) == "unknown"
         vpn_only = "NetworkAgentInfo{network{102} Transports: WIFI|VPN UnderlyingNetworks: [100]}"
         assert not has_wifi(vpn_only) and not has_wifi("NetworkAgentInfo{network{102} Transports: VPN }")
         assert has_wifi(vpn_only + "\nNetworkAgentInfo{network{100} Transports: WIFI Capabilities: INTERNET }")
@@ -547,12 +567,15 @@ if __name__ == "__main__":
         raise SystemExit("expected webview, chrome or brave")
     if BROWSER == BRAVE:
         setup()
-    browser_pid = None
+    if BROWSER == CHROME:
+        prepare_chrome()
+        browser_pid = shell("pidof", CHROME).strip()
+        assert browser_pid.isdecimal()
     try:
         run()
         check_chrome("during the control")
     except Exception:
-        if browser_pid:
+        if BROWSER == CHROME:
             focus = shell("dumpsys", "window").splitlines()
             same = shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
@@ -562,6 +585,8 @@ if __name__ == "__main__":
             if not same:
                 record = chrome_exit(shell("dumpsys", "activity", "exit-info", CHROME), browser_pid)
                 print("Chrome original exit (device time, reason, subreason, status)", record or "UNKNOWN", flush=True)
+                signals = shell("logcat -d -b main -b system -v threadtime -s Process:I")
+                print("Chrome signal sender", signal_sender(signals, browser_pid, record), flush=True)
         raise
     if BROWSER == CHROME:
         print("Chrome process retained across the FlClash restart and network changes")
