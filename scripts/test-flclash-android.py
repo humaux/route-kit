@@ -21,6 +21,7 @@ BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
+HANDOFF_PAGES["/startup"] = threading.Event()
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network "
              "access service, and has no partnership, agency, or guarantee relationship with any provider of such services.")
 
@@ -145,16 +146,20 @@ def prepare_chrome():
     dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
     assert dismiss.get("text") == "Use without an account"
     tap(dismiss)
+    chrome_toolbar()
+    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+
+
+def chrome_toolbar():
     for _ in range(5):
         nodes = screen(CHROME)
         if select(nodes, "url_bar") is not None:
-            break
+            return
         deny = select(nodes, "No thanks", "Not now")
         if deny is not None:
             tap(deny)
-    else:
-        raise RuntimeError("Chrome not ready")
-    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+            print("Declined optional Chrome prompt", flush=True)
+    raise RuntimeError("missing Chrome address bar")
 
 
 def decline_notification(nodes):
@@ -381,7 +386,18 @@ def requests_view():
 
 def tap_rejection(port):
     if BROWSER != CHROME:
-        tap(find(lambda n: rejected(n, port), f"rejected {port}"))
+        row = find(lambda n: rejected(n, port), f"rejected {port}")
+        if BROWSER == BRAVE:
+            # New browser requests can move the row between a UI dump and a tap.
+            for _ in range(4):
+                previous = row.get("bounds")
+                row = find(lambda n: rejected(n, port), f"rejected {port}")
+                if previous == row.get("bounds"):
+                    break
+                print("FlClash rejection row moved", port, flush=True)
+            else:
+                raise RuntimeError(f"unstable rejection row for {port}")
+        tap(row)
         return
     for entries in requests_view():
         for row in entries:
@@ -400,20 +416,29 @@ def return_to_flclash():
     open_app()
 
 
+def chrome_page(phase):
+    global browser_pid
+    path = "/" + phase
+    ready = HANDOFF_PAGES[path]
+    assert not ready.is_set(), "stale browser callback"
+    flags = ["-S"] if phase == "startup" else []
+    launch = shell("am", "start", "-W", *flags, "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
+    assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
+    if phase == "startup":
+        browser_pid = shell("pidof", CHROME).strip()
+        assert browser_pid.isdecimal() and browser_pid != first_run_pid, "expected a fresh Chrome process"
+        chrome_toolbar()
+    assert ready.wait(20), f"no page callback for {phase}"
+    check_chrome("after page callback " + phase)
+    assert any("mCurrentFocus=" in line and CHROME + "/" in line
+               for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
+    print("Chrome foreground ready", phase, flush=True)
+
+
 def probes(phase, bound, guards):
     check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
-        # Verify a distinct loopback page after each handoff before starting ICE.
-        path = "/" + phase
-        ready = HANDOFF_PAGES[path]
-        assert not ready.is_set(), "stale browser callback"
-        launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
-        assert "Status: ok" in launch, "Chrome did not launch after handoff"
-        assert ready.wait(20), "no page callback after handoff"
-        check_chrome("after page callback " + phase)
-        assert any("mCurrentFocus=" in line and CHROME + "/" in line
-                   for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
-        print("Chrome foreground ready after handoff", phase, flush=True)
+        chrome_page(phase)
     for port in (3479, *guards):
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=bound and port in guards)
@@ -545,6 +570,8 @@ def run():
         adb("reverse", "tcp:18084", f"tcp:{web.server_port}")
         threading.Thread(target=web.serve_forever, daemon=True).start()
         try:
+            if BROWSER == CHROME:
+                chrome_page("startup")
             configure()
             assert served == {"/r25.yaml"}
             trial(False)
@@ -605,13 +632,7 @@ if __name__ == "__main__":
         assert first_run_pid.isdecimal()
         play_start = wait_for_play_services()
         assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
-        launch = shell("am", "start", "-W", "-S", "-a", "android.intent.action.VIEW", "-d",
-                       "http://127.0.0.1:18089/", CHROME)
-        assert "Status: ok" in launch
-        find(lambda node: select([node], "url_bar") is not None, "Chrome address bar", package=CHROME)
-        browser_pid = shell("pidof", CHROME).strip()
-        assert browser_pid.isdecimal() and browser_pid != first_run_pid, "expected a fresh Chrome process"
-        print("Chrome comparison started in a fresh process after first run", flush=True)
+        browser_pid = None
     try:
         run()
         check_chrome("during the control")
@@ -620,7 +641,7 @@ if __name__ == "__main__":
             print("Chrome Play services after control", play_end, flush=True)
             assert play_end == play_start, "Play services changed during the Chrome comparison"
     except Exception:
-        if BROWSER == CHROME:
+        if BROWSER == CHROME and browser_pid and browser_pid.isdecimal():
             focus = shell("dumpsys", "window").splitlines()
             same = shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
