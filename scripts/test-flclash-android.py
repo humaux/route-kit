@@ -396,13 +396,7 @@ def handoff(phase, bound):
 
 
 def requests_view():
-    if BROWSER != CHROME:
-        item("Back")
-        entries = screen(APP)
-        assert entries, "missing FlClash request view"
-        yield entries
-        return
-    # Chrome background connections can push a new request below the fold.
+    # Background connections can push a new request below the fold on any client.
     for page in range(12):
         for _ in range(3):
             snapshot = shell("am", "instrument", "-w", "-r", "test.routekit/.Fixture")
@@ -427,25 +421,18 @@ def tap_rejection(port):
         top, bottom = list(map(int, re.findall(r"-?\d+", node.get("bounds"))))[1::2]
         return top >= 0 and bottom - top > 72 and (top + bottom) // 2 < 1720
 
-    if BROWSER != CHROME:
-        row = find(visible, f"visible rejection for {port}")
-        if BROWSER == BRAVE or HTTP_NODE:
-            # New browser requests can move the row between a UI dump and a tap.
-            for _ in range(4):
-                previous = row.get("bounds")
-                row = find(visible, f"visible rejection for {port}")
-                if previous == row.get("bounds"):
-                    break
+    for page, entries in enumerate(requests_view()):
+        row = next((n for n in entries if visible(n)), None)
+        if row is None:
+            continue
+        if BROWSER != CHROME and (BROWSER == BRAVE or HTTP_NODE):
+            # Re-read the current page before tapping a moving list.
+            if not any(visible(n) and n["bounds"] == row["bounds"] for n in next(requests_view())):
                 print("FlClash rejection row moved", port, flush=True)
-            else:
-                raise RuntimeError(f"unstable rejection row for {port}")
+                continue
+        print("FlClash visible rejection", port, "page", page, flush=True)
         tap(row)
         return
-    for entries in requests_view():
-        for row in entries:
-            if visible(row):
-                tap(row)
-                return
     raise RuntimeError(f"missing exact reject row for {port}")
 
 

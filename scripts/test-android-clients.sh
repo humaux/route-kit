@@ -161,7 +161,7 @@ JAVA
 )
 if [[ ${1:-} != --flclash ]]; then
   install_fixture clipboard
-elif [[ ${2:-} == chrome || ${2:-} == chrome-http ]]; then
+else
   install_fixture requests
 fi
 
