@@ -5,7 +5,7 @@
 | 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
 |---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
-| FlClash | 0.9.5（模拟器） | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` | CI 验证冷启动。`v2026.12.13.1` 在线脚本经本地镜像导入后，模拟器 VPN 内验证了 3478 拒绝和 3479 放行。[Brave 1.101.63 另测](https://github.com/humaux/route-kit/actions/runs/49188607952/job/151319702763)限制非代理 UDP 后及重启浏览器后，两端口均采集完成且本地接收端零请求。Chrome 与 Brave 真机未测 |
+| FlClash | 0.9.5（模拟器） | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` 或 `route-kit-flclash.js` | `v2026.12.13.1` 在线脚本经本地镜像导入后，模拟器 VPN 内验证了 3478 拒绝和 3479 放行。[Brave 1.101.63 另测](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762531)中，限制非代理 UDP 后及重启后，放行端口 3479 均采集完成且零送达。内置版经本机链接导入，[Chrome 124](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762507) 和 [WebView](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762686) 冷启动时，普通模式和系统断网保护模式下的本地 STUN 收包分别为 1 和 0。真机与公网另测 |
 | FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
 | Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
 | Clash Nyanpasu | 2.0.1 | Windows 10 x64 | 从 URL 导入 `route-kit-mihomo.js`，选远程 JavaScript | Mihomo 1.19.33 公网曾缺集，本地及内置各 55/55。GUI 未测 |
@@ -32,7 +32,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 | 在线版，另行下载九集 | `https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-mihomo.js` | `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js` |
 
 - **ProjectClash** 选在线版。链接导入上限 1 MiB。换版后手动刷新。
-- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。Windows 在线版冷启动经常缺集时，可改用内置版。Android 本轮未验证内置脚本。内置脚本不超过 3.25 MiB，首次请求前自动解压九集。若下载超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
+- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。在线版冷启动经常缺集时，可改用内置版链接。Android 已用模拟器从本地镜像导入，真机下载未测。内置脚本不超过 3.25 MiB，首次请求前自动解压九集。若下载超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
 - **Clash Party 2.0.5** 在覆写页粘贴以 `.js` 结尾的地址，给订阅启用，换版时手动刷新。
 - **Clash Nyanpasu 2.0.1** 导入 URL 时选择远程 JavaScript，加入订阅处理链，可定时更新。
 - **Clash Verge Rev** 未核实直接导入脚本 URL 的入口。打开链接，复制脚本正文到扩展脚本编辑器。更新时替换正文。
