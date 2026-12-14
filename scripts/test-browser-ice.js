@@ -252,14 +252,14 @@ async function gather(proxied, profileMode, localPort) {
 }
 
 // Probe pages are disposable so routing never disables caching on a timed visit.
-async function collectICE(page, localPort) {
+async function collectICE(page, localPort, localAddress = "127.0.0.1") {
   try {
     // The ICE page is local. No media, peer or signaling server.
     await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.goto("https://privacy.invalid/", { timeout: 5000 });
-    return await page.evaluate(async port => {
+    return await page.evaluate(async ({ port, address }) => {
       const pc = new RTCPeerConnection({ iceServers: [
-        { urls: port ? ["stun:127.0.0.1:" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
+        { urls: port ? ["stun:" + address + ":" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
       ] });
       const candidates = [];
       let timer;
@@ -278,7 +278,7 @@ async function collectICE(page, localPort) {
         clearTimeout(timer);
         pc.close();
       }
-    }, localPort);
+    }, { port: localPort, address: localAddress });
   } finally {
     await page.close();
   }
@@ -286,23 +286,50 @@ async function collectICE(page, localPort) {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode, page, proxied = true) {
+async function localUDP(profileMode, page, proxied = true, reply) {
   const socket = require("node:dgram").createSocket("udp4");
   const { once } = require("node:events");
   let requests = 0;
-  socket.on("message", packet => {
-    if (packet.length >= 20 && packet.readUInt16BE(0) === 1 &&
-        packet.readUInt16BE(2) === packet.length - 20 && packet.readUInt32BE(4) === 0x2112a442) requests++;
+  socket.on("message", (packet, peer) => {
+    if (packet.length < 20 || packet.readUInt16BE(0) !== 1 ||
+        packet.readUInt16BE(2) !== packet.length - 20 || packet.readUInt32BE(4) !== 0x2112a442) return;
+    requests++;
+    if (reply && peer.address === "127.0.0.1") socket.send(reply(packet, peer.port), peer.port, peer.address);
   });
   try {
     socket.bind(0, "127.0.0.1");
     await once(socket, "listening");
     const port = socket.address().port;
-    const { state } = page ? await collectICE(page, port) : await gather(proxied, profileMode, port);
-    console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
-    return { requests, state };
+    const { state, candidates } = page ? await collectICE(page, port) : await gather(proxied, profileMode, port);
+    if (!reply) console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
+    return { requests, state, candidates };
   } finally {
     socket.close();
+  }
+}
+
+// RFC 8489 Binding success with a synthetic XOR-MAPPED-ADDRESS (192.0.2.1).
+function bindingReply(packet, port) {
+  const response = Buffer.alloc(32);
+  response.writeUInt32BE(0x0101000c);
+  packet.copy(response, 4, 4, 20);
+  response.writeUInt32BE(0x00200008, 20);
+  response.writeUInt16BE(1, 24);
+  response.writeUInt16BE(port ^ 0x2112, 26);
+  response.writeUInt32BE((0xc0000201 ^ 0x2112a442) >>> 0, 28);
+  return response;
+}
+
+async function checkDesktopUDP(tunAddress) {
+  for (const profileMode of ["default", "udp-launch"]) {
+    const { state, requests, candidates } = await localUDP(profileMode, null, true, bindingReply);
+    const { host, mdns, benchmarkHost } = summarize(candidates, null, null, { state });
+    const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === "192.0.2.1");
+    const tunHost = !!tunAddress && candidates.some(c => c.type === "host" && candidateIP(c.address) === tunAddress);
+    console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, benchmarkHost, tunHost }));
+    assert.equal(state, "complete");
+    assert.equal(mapped, profileMode === "default");
+    assert.equal(requests > 0, mapped);
   }
 }
 
@@ -465,7 +492,7 @@ async function main() {
   }
 }
 
-module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP };
+module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP, checkDesktopUDP, collectICE };
 
 if (require.main === module) main().catch(error => {
   const line = error.stack?.match(/test-browser-ice\.js:\d+:\d+/)?.[0] || "startup";
