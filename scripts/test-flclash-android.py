@@ -201,6 +201,10 @@ def find(predicate, name, *, package=APP, scroll=False):
                 return node
         if scroll and i > 0:
             shell("input", "swipe", "505", "1500", "505", "700", "300")
+    # Report only known controls, never arbitrary text from a request or a dialog.
+    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
+    print("FlClash controls at failure", [key for key in markers if any(
+        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)], flush=True)
     raise RuntimeError("missing FlClash control: " + name)
 
 
@@ -230,13 +234,22 @@ def open_app():
     shell("am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
-def configure():
+def accept_statement():
     open_app()
     tap(item("Agree"))
     find(lambda n: label(n).strip() == STATEMENT, "verified statement")
     enter(STATEMENT)
     tap(item("Confirm"))
     item("Dashboard")
+
+
+def configure():
+    if BROWSER == CHROME:
+        # The Play image reboots after first run. Require the accepted state to persist.
+        open_app()
+        item("Dashboard")
+    else:
+        accept_statement()
     url = quote(BASE + "/r25.yaml", safe="")
     shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
           "flclash://install-config?url=" + url, APP)
@@ -709,6 +722,7 @@ if __name__ == "__main__":
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:
+        accept_statement()
         prepare_chrome()
         # Keep first-run provisioning outside the single-process VPN comparison.
         first_run_pid = shell("pidof", CHROME).strip()
