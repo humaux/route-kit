@@ -28,14 +28,15 @@ def self_test():
                                   f'<node resource-id="android:id/title" text="WebRTC IP handling policy" '
                                   f'bounds="{bounds}"/></node></node>').iter())
 
-    screens = [settings_row("[42,1784][1038,1920]"), settings_row("[42,1000][1038,1200]"),
-               [ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})],
-               [ET.Element("node", {"resource-id": "menu_button"})]]
-    with patch(__name__ + ".screen", side_effect=screens), \
-            patch(__name__ + ".shell") as commands:
-        policy("default")
-        assert commands.call_args_list[0].args[:2] == ("input", "swipe"), "tapped a clipped policy row"
-        assert commands.call_args_list[1].args == ("input", "tap", "540", "1100"), "stale tap after scroll"
+    for edge in ("[42,1784][1038,1920]", "[42,1710][1038,1882]"):
+        screens = [settings_row(edge), settings_row("[42,1000][1038,1200]"),
+                   [ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})],
+                   [ET.Element("node", {"resource-id": "menu_button"})]]
+        with patch(__name__ + ".screen", side_effect=screens), \
+                patch(__name__ + ".shell") as commands:
+            policy("default")
+            assert commands.call_args_list[0].args[:2] == ("input", "swipe"), f"tapped edge row {edge}"
+            assert commands.call_args_list[1].args == ("input", "tap", "540", "1100"), "stale tap after scroll"
     subprocess.run(["node", "-"], input=HOST_JS + rb"""
 const assert = require("node:assert/strict");
 function check(addresses, mdns, benchmark) {
