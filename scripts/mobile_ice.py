@@ -124,6 +124,7 @@ def setup():
 def policy(choice):
     key = "webrtc_policy_" + choice
     stage = "browser"
+    titles = ("WebRTC IP handling policy", "Brave Shields & privacy", "Settings")
     # Navigate by the visible menu entry. The next screen repeats its label as a heading.
     for _ in range(18):
         nodes = screen()
@@ -139,11 +140,11 @@ def policy(choice):
         target = select(nodes, "tvNotNow")
         if target is None:
             entries = [n for n in nodes if n.get("resource-id").endswith(("/title", "/menu_item_text"))]
-            target = select(entries, "WebRTC IP handling policy", "Brave Shields & privacy", "Settings")
+            target = select(entries, *titles)
         if target is None:
             target = select(nodes, "menu_button")
         if target is not None:
-            stage = target.get("resource-id").split("/")[-1]
+            stage = next((title for title in titles if select([target], title) is not None), "menu")
             tap(target)
         else:
             shell("input", "swipe", "500", "1500", "500", "500", "450")
@@ -196,6 +197,7 @@ setTimeout(() => finish("timeout"), 9000);
         masked = []
         benchmark = []
         ready = threading.Event()
+        page_written = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -215,6 +217,7 @@ setTimeout(() => finish("timeout"), 9000);
                 self.end_headers()
                 if self.path == "/":
                     self.wfile.write(page)
+                    page_written.set()
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as web:
             port = web.server_port
@@ -226,7 +229,8 @@ setTimeout(() => finish("timeout"), 9000);
                 if ios:
                     subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
                 else:
-                    shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
+                    launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
+                    assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
                 udp.settimeout(0.3)
                 deadline = time.monotonic() + (60 if ios else 25)
@@ -252,7 +256,8 @@ setTimeout(() => finish("timeout"), 9000);
                     adb("reverse", "--remove", f"tcp:{port}")
         print(f"ICE {label} ready={ready.is_set()} requests={requests} state={state} "
               f"mdns={masked} benchmarkHost={benchmark}", flush=True)
-        assert ready.is_set(), "browser did not start ICE control"
+        assert page_written.is_set(), f"browser control page not written for {label}"
+        assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if rejected:
             # A dropped packet can time out. The caller must also confirm the reject rule in FlClash.
             assert state in (["complete"], ["timeout"]) and requests == 0, "guarded UDP reached the responder"

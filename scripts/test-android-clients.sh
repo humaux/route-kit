@@ -300,10 +300,18 @@ check_client() {
   adb shell am force-stop "$package"
 }
 
+install_brave() {
+  local apk="$tmp/BraveMonox64.apk"
+  curl -fsSL --retry 2 --max-time 180 https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveMonox64.apk -o "$apk"
+  printf '%s  %s\n' add482c90b0d4961f411bdc52f160bb3fc4306f67d5c77fd5f787f3b89dafcd9 "$apk" | sha256sum -c -
+  adb install "$apk"
+}
+
 check_client com.follow.clash/.MainActivity \
   https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk \
   fae678434875ef83d93ca4fd73b7ed165933f627ee36f498fb122c5baa9e2a3d
 if [[ ${1:-} == --flclash ]]; then
+  if [[ ${2:-} == brave ]]; then install_brave; fi
   python3 scripts/test-flclash-android.py "${2:-webview}"
   exit 0
 fi
@@ -312,10 +320,7 @@ check_client com.v2ray.ang/.ui.main.MainActivity \
   6c5276597d913c1330334b99d03b273201834cf475ab6aa709f7413097613bd5
 
 if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
-  apk="$tmp/BraveMonox64.apk"
-  curl -fsSL --retry 2 --max-time 180 https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveMonox64.apk -o "$apk"
-  printf '%s  %s\n' add482c90b0d4961f411bdc52f160bb3fc4306f67d5c77fd5f787f3b89dafcd9 "$apk" | sha256sum -c -
-  adb install "$apk"
+  install_brave
   python3 scripts/mobile_ice.py
   adb shell am force-stop com.brave.browser
 fi

@@ -3,22 +3,26 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import sys
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 
-from mobile_ice import adb, measure, screen, select, shell, tap
+from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, setup, shell, tap
 
 
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
-BROWSER = CHROME if sys.argv[1:] == ["chrome"] else "org.chromium.webview_shell"
+BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": "org.chromium.webview_shell"}
+BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
+HANDOFF_PAGES["/startup"] = threading.Event()
 STATEMENT = ("The Software itself does not provide any proxy server, node, subscription, or network "
              "access service, and has no partnership, agency, or guarantee relationship with any provider of such services.")
 
@@ -31,6 +35,86 @@ def pinned_chrome(dump):
     # The active package and the hidden system copy may have different versions.
     versions = {s.strip() for s in dump.splitlines() if s.strip().startswith("versionName=")}
     return versions == {"versionName=124.0.6367.219"}
+
+
+def play_version(packages):
+    versions = re.findall(r"^package:com\.google\.android\.gms versionCode:(\d+)$", packages, re.M)
+    return versions[0] if len(versions) == 1 else None
+
+
+def active_play_version():
+    return play_version(shell("cmd package list packages --show-versioncode --user 0 com.google.android.gms"))
+
+
+def provisioned(previous, current):
+    # Two equal reads of the API 35 factory version have preceded mid-test replacement.
+    return bool(current) and current != "242335041" and current == previous
+
+
+def wait_for_play_services():
+    # Observe the image's normal provisioning without initiating an update.
+    start = time.monotonic()
+    first = previous = active_play_version()
+    while time.monotonic() - start < 15 * 60:
+        time.sleep(5)
+        current = active_play_version()
+        if provisioned(previous, current):
+            print("Chrome Play services after first run, before control", first, "to", current,
+                  "wait seconds", round(time.monotonic() - start), flush=True)
+            return current
+        previous = current
+    raise RuntimeError("Play services not provisioned within 15 minutes, Chrome comparison not started")
+
+
+def chrome_exit(dump, pid):
+    # Android 15 ApplicationExitInfo.dump. Never emit the full process history.
+    records = [r for r in re.split(r"ApplicationExitInfo #\d+:", dump)[1:]
+               if re.search(rf"\bpid={re.escape(pid)}\b", r)]
+    if len(records) != 1:
+        return None
+    fields = re.search(r"\btimestamp=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) pid=\d+[^\n]*\n"
+                       r"\s*process=com\.android\.chrome reason=(\d+) \([^)]*\) "
+                       r"subreason=(\d+) \([^)]*\) status=(\d+)\b", records[0])
+    return fields.groups() if fields else None
+
+
+def latest_chrome_pid(history):
+    latest = re.search(r"\bpid=(\d+) [^\n]*\n\s*process=com\.android\.chrome reason=", history)
+    return latest[1] if latest else None
+
+
+def signal_sender(log, pid, record):
+    # Only Android's logged sendSignal calls identify a sender. Native kills can be silent.
+    if not record or record[1] != "2":
+        return "unknown"
+    stamp, _, _, status = record
+    events = re.findall(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\s+(\d+)\s+\d+ I Process\s*:"
+                        rf" Sending signal\. PID: {re.escape(pid)} SIG: {status}\s*$", log, re.M)
+    try:
+        exit_time = datetime.fromisoformat(stamp)
+        senders = [sender for when, sender in events
+                   if abs((exit_time - datetime.fromisoformat(stamp[:5] + when)).total_seconds()) < 1]
+    except ValueError:
+        return "unknown"
+    if len(senders) != 1:
+        return "unknown"
+    return "self" if senders[0] == pid else "other"
+
+
+def check_chrome(phase):
+    if BROWSER == CHROME:
+        assert shell("pidof com.android.chrome || true").strip() == browser_pid, "Chrome process changed " + phase
+
+
+def wait_for_chrome_start():
+    # Only the preflight may wait for a PID. Never reacquire it during a measurement.
+    for _ in range(20):
+        pid = shell("pidof com.android.chrome || true").strip()
+        if pid:
+            assert pid.isdecimal() and pid != first_run_pid, "expected one fresh Chrome process"
+            return pid
+        time.sleep(1)
+    raise RuntimeError("Chrome launch returned ok but no process appeared before the comparison")
 
 
 def prepare_chrome():
@@ -88,7 +172,7 @@ def prepare_chrome():
         if deny is not None:
             tap(deny)
     else:
-        raise RuntimeError("Chrome not ready")
+        raise RuntimeError("missing Chrome address bar")
     print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
 
 
@@ -117,6 +201,10 @@ def find(predicate, name, *, package=APP, scroll=False):
                 return node
         if scroll and i > 0:
             shell("input", "swipe", "505", "1500", "505", "700", "300")
+    # Report only known controls, never arbitrary text from a request or a dialog.
+    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
+    print("FlClash controls at failure", [key for key in markers if any(
+        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)], flush=True)
     raise RuntimeError("missing FlClash control: " + name)
 
 
@@ -146,13 +234,22 @@ def open_app():
     shell("am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
-def configure():
+def accept_statement():
     open_app()
     tap(item("Agree"))
     find(lambda n: label(n).strip() == STATEMENT, "verified statement")
     enter(STATEMENT)
     tap(item("Confirm"))
     item("Dashboard")
+
+
+def configure():
+    if BROWSER == CHROME:
+        # The Play image reboots after first run. Require the accepted state to persist.
+        open_app()
+        item("Dashboard")
+    else:
+        accept_statement()
     url = quote(BASE + "/r25.yaml", safe="")
     shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
           "flclash://install-config?url=" + url, APP)
@@ -252,23 +349,35 @@ def wait_for_network(transport):
     raise RuntimeError("VPN did not follow " + transport)
 
 
+def has_wifi(info):
+    return any("NetworkAgentInfo{" in row and re.search(r"Transports:\s*WIFI(?=\s|\])", row)
+               for row in info.splitlines())
+
+
+def use_wifi():
+    # svc returns before Wi-Fi connects. Keep cellular until the physical network exists.
+    shell("svc", "wifi", "enable")
+    for _ in range(20):
+        if has_wifi(shell("dumpsys", "connectivity")):
+            shell("svc", "data", "disable")
+            return wait_for_network("WIFI")
+        time.sleep(1)
+    raise RuntimeError("no physical Wi-Fi network before handoff")
+
+
 def handoff(phase, bound):
     pid = shell("pidof", APP).strip()
     assert pid.isdecimal()
     try:
         # Make the starting transport deterministic even if Android prefers mobile data.
-        shell("svc", "wifi", "enable")
-        shell("svc", "data", "disable")
-        wifi = wait_for_network("WIFI")
+        wifi = use_wifi()
         shell("svc", "data", "enable")
         shell("svc", "wifi", "disable")
         cell = wait_for_network("CELLULAR")
         assert cell != wifi
         probes(phase + "-cellular", bound, (19303,))
         assert wait_for_network("CELLULAR") == cell and shell("pidof", APP).strip() == pid
-        shell("svc", "wifi", "enable")
-        shell("svc", "data", "disable")
-        restored = wait_for_network("WIFI")
+        restored = use_wifi()
         assert restored != cell
         probes(phase + "-wifi", bound, (19304,))
         assert wait_for_network("WIFI") == restored and shell("pidof", APP).strip() == pid
@@ -304,7 +413,18 @@ def requests_view():
 
 def tap_rejection(port):
     if BROWSER != CHROME:
-        tap(find(lambda n: rejected(n, port), f"rejected {port}"))
+        row = find(lambda n: rejected(n, port), f"rejected {port}")
+        if BROWSER == BRAVE:
+            # New browser requests can move the row between a UI dump and a tap.
+            for _ in range(4):
+                previous = row.get("bounds")
+                row = find(lambda n: rejected(n, port), f"rejected {port}")
+                if previous == row.get("bounds"):
+                    break
+                print("FlClash rejection row moved", port, flush=True)
+            else:
+                raise RuntimeError(f"unstable rejection row for {port}")
+        tap(row)
         return
     for entries in requests_view():
         for row in entries:
@@ -323,21 +443,103 @@ def return_to_flclash():
     open_app()
 
 
+def window_kind(focus):
+    if "Application Not Responding" in focus:
+        if focus.endswith(" Application Not Responding: com.android.systemui}"):
+            return "System UI not responding"
+        return "Application Not Responding"
+    # Never print arbitrary window titles, UI text or package names.
+    for marker in (CHROME + "/", "permissioncontroller/", "com.android.systemui/",
+                   "com.google.android.gms/", "com.android.vending/", "launcher",
+                   "Application Error", "StatusBar", "NotificationShade", "Keyguard"):
+        if marker in focus:
+            return marker
+    return "other" if "Window{" in focus else "unknown"
+
+
+def chrome_window():
+    return window_kind(next((s.strip() for s in shell("dumpsys", "window").splitlines()
+                             if "mCurrentFocus=" in s), ""))
+
+
+def boot_provisioned_emulator(play_version):
+    # On the Play image, launching immediately after provisioning can strand VIEW on Home.
+    # Boot once before the first measurement. Never reboot or replay a trial on failure.
+    assert os.environ["ANDROID_SERIAL"] == "emulator-5554" and shell("getprop ro.kernel.qemu").strip() == "1"
+    boot = shell("cat /proc/sys/kernel/random/boot_id").strip()
+    assert boot
+    adb("reboot")
+    adb("wait-for-device")
+    for _ in range(120):
+        if shell("getprop sys.boot_completed").strip() == "1":
+            current = shell("cat /proc/sys/kernel/random/boot_id").strip()
+            if current and current != boot:
+                break
+        time.sleep(1)
+    else:
+        raise RuntimeError("disposable emulator did not finish a fresh boot")
+    assert shell("getprop ro.kernel.qemu").strip() == "1"
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    shell("input", "keyevent", "KEYCODE_HOME")
+    waited = False
+    for _ in range(30):
+        focus = chrome_window()
+        if focus == "System UI not responding":
+            # Only Android's own UI during boot, never an app under test or a measurement.
+            assert not waited, "System UI unresponsive again during boot"
+            buttons = [n for n in screen(None) if n.get("package") == "android" and
+                       n.get("resource-id") == "android:id/aerr_wait" and n.get("text") == "Wait" and
+                       n.get("enabled") == "true" and n.get("clickable") == "true"]
+            assert len(buttons) == 1 and chrome_window() == focus, "ambiguous System UI wait action"
+            print("Android boot: waiting once for System UI", flush=True)
+            tap(buttons[0])
+            waited = True
+        elif focus == "Application Not Responding":
+            raise RuntimeError("unexpected app not responding during Android boot")
+        elif focus == "launcher" and screen(None) and chrome_window() == "launcher":
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Android home screen not ready: " + chrome_window())
+    assert active_play_version() == play_version, "Play services changed during boot"
+    print("Chrome emulator ready after provisioning and fresh boot", flush=True)
+
+
+def chrome_page(phase):
+    global browser_pid
+    path = "/" + phase
+    ready = HANDOFF_PAGES[path]
+    assert not ready.is_set(), "stale browser callback"
+    if phase == "startup":
+        shell("am", "force-stop", CHROME)
+        assert not shell("pidof com.android.chrome || true").strip(), "first-run Chrome still alive"
+        # A cold VIEW intent can return Status: ok but leave the launcher in front.
+        opened = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                       "-c", "android.intent.category.LAUNCHER", CHROME)
+        assert "Status: ok" in opened and "Activity: " + CHROME + "/" in opened, "Chrome launcher failed"
+        print("Chrome application foreground", chrome_window(), flush=True)
+        assert screen(CHROME) and chrome_window() == CHROME + "/", "Chrome did not open before navigation"
+    launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
+    assert "Status: ok" in launch, f"Chrome did not launch for {phase}"
+    if phase == "startup":
+        print("Chrome navigation foreground", chrome_window(), flush=True)
+        browser_pid = wait_for_chrome_start()
+    assert ready.wait(20), f"no page callback for {phase}"
+    check_chrome("after page callback " + phase)
+    assert any("mCurrentFocus=" in line and CHROME + "/" in line
+               for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
+    print("Chrome foreground ready", phase, flush=True)
+
+
 def probes(phase, bound, guards):
+    check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
-        # Verify a distinct loopback page after each handoff before starting ICE.
-        path = "/" + phase
-        ready = HANDOFF_PAGES[path]
-        assert not ready.is_set(), "stale browser callback"
-        launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", BASE + path, CHROME)
-        assert "Status: ok" in launch, "Chrome did not launch after handoff"
-        assert ready.wait(20), "no page callback after handoff"
-        assert any("mCurrentFocus=" in line and CHROME + "/" in line
-                   for line in shell("dumpsys", "window").splitlines()), "Chrome not in foreground"
-        print("Chrome foreground ready after handoff", phase, flush=True)
+        chrome_page(phase)
     for port in (3479, *guards):
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=bound and port in guards)
+        check_chrome(f"after {phase}-{port}")
         if not bound or port not in guards:
             continue
         # Inspect the newest request before another STUN probe pushes it down the list.
@@ -352,6 +554,30 @@ def probes(phase, bound, guards):
         leave_requests()
     if not bound:
         return_to_flclash()
+
+
+def brave_controls():
+    # Keep the same tunnel. Port 3479 is outside the ten guard ports.
+    vpn_pid = shell("pidof", APP).strip()
+    assert vpn_pid.isdecimal()
+    measure("brave-default-3479", False, target=3479)
+    first = shell("pidof", BRAVE).strip()
+    assert first.isdecimal()
+    policy("disable_non_proxied_udp")
+    for phase in ("restricted", "restart"):
+        if phase == "restart":
+            shell("am", "force-stop", BRAVE)
+        for port in (3479, 3478):
+            check_tunnel()
+            measure(f"brave-{phase}-{port}", True, target=port)
+        current = shell("pidof", BRAVE).strip()
+        assert current.isdecimal() and (current == first) == (phase == "restricted")
+        assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during browser comparison"
+    policy("default")
+    check_tunnel()
+    assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during policy restoration"
+    print("Brave restarted with UDP restriction and restored the default on the same FlClash process", flush=True)
+    # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
 
 
 def trial(bound, *, restarted=False):
@@ -373,14 +599,19 @@ def trial(bound, *, restarted=False):
     item("Stop")
     check_tunnel()
     guards = (3478, 19302)
-    if restarted:
+    restored = BROWSER == BRAVE and bound and not restarted
+    if restored:
+        brave_controls()
+        open_app()
+        item("Stop")
+    if restarted or restored:
         # Search as far back as tap_rejection before reusing any guard ports.
         tap(item("Tools"))
         tap(item("Requests"))
         for entries in requests_view():
             for port in guards:
-                assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} after restart"
-        print("FlClash restart request view has no prior guard rejections", flush=True)
+                assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
+        print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
     probes(phase, bound, guards)
     if BROWSER == CHROME and (not bound or restarted):
@@ -415,6 +646,20 @@ def run():
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
+                if self.path == "/startup":
+                    # An address bar alone does not identify the active document.
+                    self.wfile.write(b"""<!doctype html><script>
+function ready() {
+  if (location.href !== %s) return;
+  if (document.visibilityState === "visible" && document.hasFocus()) {
+    fetch("/startup/ready");
+    return;
+  }
+  requestAnimationFrame(ready);
+}
+requestAnimationFrame(ready);
+</script>""" % json.dumps(BASE + self.path).encode())
+                    return
                 self.wfile.write(b"<!doctype html><script>fetch(location.pathname + '/ready')</script>")
                 return
             page = self.path.removesuffix("/ready")
@@ -439,10 +684,14 @@ def run():
         adb("reverse", "tcp:18084", f"tcp:{web.server_port}")
         threading.Thread(target=web.serve_forever, daemon=True).start()
         try:
+            if BROWSER == CHROME:
+                chrome_page("startup")
             configure()
             assert served == {"/r25.yaml"}
             trial(False)
+            check_chrome("before attaching the script")
             attach()
+            check_chrome("after attaching the script")
             trial(True)
             assert served == assets.keys(), "expected profile, script and all nine provider requests"
             print("FlClash requested the URL override and all nine mirrored providers")
@@ -459,6 +708,35 @@ if __name__ == "__main__":
         assert pinned_chrome(pinned)
         assert not pinned_chrome("") and not pinned_chrome(updated)
         assert not pinned_chrome(updated + "Hidden system packages:\n" + pinned), "ambiguous Chrome version"
+        packages = "package:com.google.android.gms.extra versionCode:1\npackage:com.google.android.gms versionCode:2\n"
+        assert play_version(packages) == "2"
+        assert play_version(packages.splitlines()[0]) is None and play_version(packages * 2) is None
+        assert not provisioned("242335041", "242335041") and not provisioned(None, None)
+        assert not provisioned("1", "2") and provisioned("2", "2")
+        dialog = "mCurrentFocus=Window{abc u0 Application Not Responding: "
+        assert window_kind(dialog + "com.android.systemui}") == "System UI not responding"
+        for process in (CHROME, APP, "com.android.systemui.extra", "launcher", "unknown"):
+            assert window_kind(dialog + process + "}") == "Application Not Responding"
+        assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
+        exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
+                       "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
+        unrelated = exit_record.replace("pid=42", "pid=421")
+        assert latest_chrome_pid(unrelated + exit_record) == "421"
+        assert latest_chrome_pid(exit_record.replace("chrome reason", "chrome:child reason")) is None
+        assert chrome_exit(unrelated + exit_record, "42") == ("2026-12-01 01:02:03.004", "2", "0", "9")
+        assert chrome_exit(unrelated, "42") is None and chrome_exit(exit_record * 2, "42") is None
+        assert chrome_exit(exit_record.replace("status=9", "status=unknown"), "42") is None
+        signal = "12-01 01:02:03.002    42   62 I Process : Sending signal. PID: 42 SIG: 9\n"
+        exited = chrome_exit(exit_record, "42")
+        assert signal_sender(signal, "42", exited) == "self"
+        assert signal_sender(signal.replace("    42", "    56"), "42", exited) == "other"
+        assert signal_sender(signal, "4", exited) == "unknown"
+        assert signal_sender(signal * 2, "42", exited) == "unknown"
+        assert signal_sender(signal.replace("01:02", "01:01"), "42", exited) == "unknown"
+        assert signal_sender(signal.replace("12-01", "12-32"), "42", exited) == "unknown"
+        vpn_only = "NetworkAgentInfo{network{102} Transports: WIFI|VPN UnderlyingNetworks: [100]}"
+        assert not has_wifi(vpn_only) and not has_wifi("NetworkAgentInfo{network{102} Transports: VPN }")
+        assert has_wifi(vpn_only + "\nNetworkAgentInfo{network{100} Transports: WIFI Capabilities: INTERNET }")
         raise SystemExit(0)
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
@@ -466,22 +744,52 @@ if __name__ == "__main__":
             or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
-    if sys.argv[1:] not in (["webview"], ["chrome"]):
-        raise SystemExit("expected webview or chrome")
+    if not BROWSER:
+        raise SystemExit("expected webview, chrome or brave")
+    if BROWSER == BRAVE:
+        setup()
     if BROWSER == CHROME:
+        accept_statement()
         prepare_chrome()
-        browser_pid = shell("pidof", CHROME).strip()
-        assert browser_pid.isdecimal()
+        # Keep first-run provisioning outside the single-process VPN comparison.
+        first_run_pid = shell("pidof", CHROME).strip()
+        assert first_run_pid.isdecimal()
+        play_start = wait_for_play_services()
+        boot_provisioned_emulator(play_start)
+        signal.alarm(22 * 60)
+        assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
+        browser_pid = None
     try:
         run()
+        check_chrome("during the control")
+        if BROWSER == CHROME:
+            play_end = active_play_version()
+            print("Chrome Play services after control", play_end, flush=True)
+            assert play_end == play_start, "Play services changed during the Chrome comparison"
     except Exception:
         if BROWSER == CHROME:
-            focus = shell("dumpsys", "window").splitlines()
+            focus = chrome_window()
+            same = browser_pid is not None and shell("pidof com.android.chrome || true").strip() == browser_pid
             print("Chrome failure context",
-                  "foreground", any("mCurrentFocus=" in line and CHROME + "/" in line for line in focus),
-                  "same process", shell("pidof com.android.chrome || true").strip() == browser_pid,
+                  "Play services", active_play_version(),
+                  "foreground", focus == CHROME + "/", "window", focus,
+                  "startup ready", HANDOFF_PAGES["/startup"].is_set(),
+                  "same process", same,
                   "pinned version", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
+            if not same:
+                history = shell("dumpsys", "activity", "exit-info", CHROME)
+                target = browser_pid
+                if target is None:
+                    # Report the newest main-process exit separately from the measured session.
+                    target = latest_chrome_pid(history)
+                    if not target or target == first_run_pid:
+                        print("Chrome startup exit UNKNOWN", flush=True)
+                        raise
+                record = chrome_exit(history, target)
+                stage = "original" if browser_pid else "latest startup"
+                print(f"Chrome {stage} exit (device time, reason, subreason, status)", record or "UNKNOWN", flush=True)
+                signals = shell("logcat -d -b main -b system -v threadtime -s Process:I")
+                print("Chrome signal sender", signal_sender(signals, target, record), flush=True)
         raise
     if BROWSER == CHROME:
-        assert shell("pidof", CHROME).strip() == browser_pid, "Chrome process changed during the control"
         print("Chrome process retained across the FlClash restart and network changes")
