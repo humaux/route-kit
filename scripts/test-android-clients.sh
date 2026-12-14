@@ -277,13 +277,21 @@ check_client() {
   launch=$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$component")
   grep -Fx 'Status: ok' <<<"$launch"
   grep -Fx "Activity: $component" <<<"$launch"
-  pid=$(adb shell pidof "$package")
-  [[ -n $pid ]]
+  if ! pid=$(adb shell pidof "$package") || [[ -z $pid ]]; then
+    echo "$component has no confirmed process at launch" >&2
+    return 1
+  fi
   for ((i = 0; i < 5; i++)); do
     sleep 1
-    [[ $(adb shell pidof "$package") == "$pid" ]]
+    [[ $(adb shell pidof "$package") == "$pid" ]] || {
+      echo "$component process missing or changed at check $((i+1))" >&2
+      return 1
+    }
     windows=$(adb shell dumpsys window displays)
-    focused "$component" <<<"$windows"
+    focused "$component" <<<"$windows" || {
+      echo "$component activity or window not focused at check $((i+1))" >&2
+      return 1
+    }
   done
   if focused "$package/.WrongActivity" <<<"$windows"; then
     echo 'foreground check accepted the wrong activity' >&2
@@ -294,7 +302,10 @@ check_client() {
     [[ $(adb shell pidof "$package") == "$pid" ]]
   fi
   events=$(adb logcat -b events -d -s am_crash:I am_anr:I)
-  [[ $events != *"$package"* ]]
+  [[ $events != *"$package"* ]] || {
+    echo "$component crash or ANR event found" >&2
+    return 1
+  }
   echo "$component stayed focused for 5 seconds without crash or ANR. Wrong activity rejected."
   adb shell am force-stop "$package"
 }

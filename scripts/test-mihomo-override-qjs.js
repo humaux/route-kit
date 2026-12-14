@@ -106,12 +106,16 @@ assertEq(res.rules, [
   "RULE-SET,rk-webrtc-guard,REJECT",
   "RULE-SET,rk-ai-block,REJECT",
   "RULE-SET,rk-ai,route-kit-ai",
+  "AND,((NETWORK,UDP),(RULE-SET,rk-ai)),REJECT",
   "RULE-SET,rk-ai-ip,route-kit-ai,no-resolve",
+  "AND,((NETWORK,UDP),(RULE-SET,rk-ai-ip,no-resolve)),REJECT",
   "RULE-SET,rk-reject,REJECT",
   "RULE-SET,rk-proxy,route-kit",
+  "AND,((NETWORK,UDP),(RULE-SET,rk-proxy)),REJECT",
   "RULE-SET,rk-direct,DIRECT",
   "RULE-SET,rk-cn-ip,DIRECT,no-resolve",
-  "MATCH,route-kit"
+  "MATCH,route-kit",
+  "NETWORK,UDP,REJECT"
 ], "rules order");
 assertEq(res.sniffer.enable, true, "default sniffer enable");
 assertEq(res.sniffer["parse-pure-ip"], true, "default sniffer parse-pure-ip");
