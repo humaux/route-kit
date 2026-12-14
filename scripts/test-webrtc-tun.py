@@ -162,12 +162,12 @@ def proxy_cases(config, profile, mode):
         config["rule-providers"]["rk-" + name] = {
             "type": "inline", "behavior": "classical", "payload": [f"DST-PORT,{p}" for p in ports],
         }
-    cases = {3483: "RuleSet(rk-direct) using DIRECT",
-             3479: "Match using route-kit[observer]" if mode == "udp" else "Network(udp) using REJECT"}
+    cases = {3483: "RuleSet(rk-direct) using DIRECT"}
     for port, name in [(3480, "rk-ai"), (3481, "rk-ai-ip"), (3482, "rk-proxy")]:
         group = "route-kit" if name == "rk-proxy" else "route-kit-ai"
         cases[port] = (f"RuleSet({name}) using {group}[observer]" if mode == "udp" else
                        f"AND(((Network,udp) && (RuleSet,{name}))) using REJECT")
+    cases[3479] = "Match using route-kit[observer]" if mode == "udp" else "Network(udp) using REJECT"
     return cases
 
 

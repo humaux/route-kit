@@ -77,7 +77,7 @@ function addMacPeerRoute() {
   return () => route("delete");
 }
 
-async function checkGuard(call, decisions) {
+async function checkGuard(call, decisions, expectedFallback) {
   // Check the local TUN peer route before asking Chrome to send anything.
   const probe = require("node:dgram").createSocket("udp4");
   try {
@@ -87,6 +87,7 @@ async function checkGuard(call, decisions) {
   } finally {
     probe.close();
   }
+  decisions.clear();
   await call("log.start");
   await withChrome(true, "default", async context => {
     // One ICE session per port. A shared session may yield just one rule log.
@@ -98,8 +99,8 @@ async function checkGuard(call, decisions) {
   });
   await call("log.stop");
   // Both destinations are intentionally rejected. Only the rule identifies the guard.
-  assert.deepEqual([...decisions].sort(), ["3478 RuleSet(rk-webrtc-guard)", "3479 Match"]);
-  console.log("TUN test 3478=guard REJECT 3479=catch-all REJECT");
+  assert.deepEqual([...decisions].sort(), ["3478 RuleSet(rk-webrtc-guard)", "3479 " + expectedFallback]);
+  console.log("TUN test 3478=guard REJECT 3479=" + expectedFallback + " REJECT");
 }
 
 async function main() {
@@ -127,15 +128,23 @@ async function main() {
     const call = controller(socket, decisions);
     await call("core.init", { "home-dir": home });
     const template = fs.readFileSync(path.join(__dirname, "route-kit-mihomo.js.tmpl"), "utf8");
-    const profile = require("node:vm").runInNewContext(template + "\nmain({proxies:[{name:'local'}]})");
+    const profile = require("node:vm").runInNewContext(template + "\nmain({proxies})", {
+      proxies: [{ name: "local", type: "http", server: "127.0.0.1", port: 1 }]
+    });
     assert.equal(profile.rules[1], "RULE-SET,rk-webrtc-guard,REJECT");
     const { payload } = profile["rule-providers"]["rk-webrtc-guard"];
-    for (const [phase, expected] of [["proxy", null], ["tun", defaultIP], ["custom", customIP], ["restored", null]]) {
+    const fallback = profile.rules.indexOf("MATCH,route-kit");
+    assert.ok(fallback > 1);
+    for (const [phase, expected] of [["proxy", null], ["tun", defaultIP], ["custom", customIP],
+                                    ["tcp-only", defaultIP], ["restored", null]]) {
       console.log("FlClash phase=" + phase);
+      const tcpOnly = phase === "tcp-only";
       fs.writeFileSync(path.join(home, "config.yaml"), JSON.stringify({
         "mixed-port": 17890, "allow-lan": false, ipv6: false, "log-level": "info",
         "rule-providers": { "rk-webrtc-guard": { type: "inline", behavior: "classical", payload } },
-        rules: [profile.rules[1], "MATCH,REJECT"],
+        proxies: profile.proxies, "proxy-groups": profile["proxy-groups"],
+        // Always contain the synthetic peer, even when testing an override missing its UDP fallback.
+        rules: [profile.rules[1], ...(tcpOnly ? profile.rules.slice(fallback) : []), "MATCH,REJECT"],
         dns: phase === "custom" ? { "fake-ip-range": customIP + "/16" } : undefined,
         tun: { enable: !!expected, "auto-route": false, "auto-detect-interface": false, "dns-hijack": [] }
       }));
@@ -147,10 +156,10 @@ async function main() {
       client.destroy();
       console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
       await checkDesktopUDP(expected);
-      if (phase === "tun") {
+      if (phase === "tun" || tcpOnly) {
         const removeRoute = win ? null : addMacPeerRoute();
         try {
-          await checkGuard(call, decisions);
+          await checkGuard(call, decisions, tcpOnly ? "Network(udp)" : "Match");
         } catch (error) {
           report(error);
           return;
