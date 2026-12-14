@@ -145,7 +145,7 @@ async function main() {
       const client = net.connect(17890, "127.0.0.1");
       await once(client, "connect");
       client.destroy();
-      console.log("proxy=ready interface=" + (expected ? phase + "/30" : "absent"));
+      console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
       await checkDesktopUDP(expected);
       if (phase === "tun") {
         const removeRoute = win ? null : addMacPeerRoute();
@@ -158,12 +158,23 @@ async function main() {
       await verifyInterface(expected);
     }
     await call("listener.stop");
+  } catch (error) {
+    // Keep the primary failure even if shutdown or interface cleanup also fails.
+    report(error);
   } finally {
     socket?.destroy();
     server.close();
     if (!socket) child?.kill();
     try {
-      if (exited) assert.equal((await exited)[0], 0);
+      if (exited) {
+        const status = await Promise.race([exited, delay(5000, null, { ref: false })]);
+        if (!status) {
+          child.unref();
+          child.kill();
+          assert.fail("FlClash core exit timed out");
+        }
+        assert.equal(status[0], 0);
+      }
     } finally {
       fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
       await verifyInterface(null);
@@ -171,8 +182,10 @@ async function main() {
   }
 }
 
-main().catch(error => {
+function report(error) {
   const line = error.stack?.match(/test-(?:flclash-desktop|browser-ice)\.js:\d+:\d+/)?.[0] || "setup";
   console.error("::error::FlClash desktop check failed at " + line);
   process.exitCode = 1;
-});
+}
+
+main().catch(report);
