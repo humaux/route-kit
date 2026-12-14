@@ -188,7 +188,9 @@ Copy **one** of these URLs into the override script manager. Keep the node subsc
 
 For a fixed version replace `latest/download` with `download/<tag>`. Refreshing a pinned link keeps that version. The online script also pins its nine providers to its own release. Check the [client evidence](docs/adr/0002-client-distribution.md#4-客户端实测表) before relying on automatic updates.
 
-Both scripts keep your existing groups and proxies in `route-kit`. The `route-kit-ai` group follows it by default. You can select a separate node for AI traffic. The nine sets keep their priority order, `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`. Unmatched traffic uses `route-kit`.
+Both scripts load 9 `rk-` rule-providers and keep your existing groups and proxies in `route-kit`. The `route-kit-ai` group follows it by default. You can select a separate node for AI traffic.
+
+The shared routing policy sets the 10-rule first-match order for all clients. The sequence is `private` → `webrtc-guard` → `ai-block` → `ai` → `ai-ip` → `reject` → `proxy` → `direct` → `cn-ip`, then a default proxy. The two Mihomo scripts add four UDP safeguards after the corresponding proxy rules, for 14 entries in total.
 
 **If calls or games stop connecting**, check the selected node's UDP support. In rule mode, if Mihomo skips a proxy rule because the selected node cannot carry UDP, the script rejects that datagram before it can fall through to a direct route. This includes ports outside the ten-port guard. Select a UDP-capable node and retry with a new connection. An explicit direct route still goes direct. Browser traffic outside the tunnel needs separate browser protection.
 
