@@ -164,20 +164,16 @@ def prepare_chrome():
     dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
     assert dismiss.get("text") == "Use without an account"
     tap(dismiss)
-    chrome_toolbar()
-    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
-
-
-def chrome_toolbar():
     for _ in range(5):
         nodes = screen(CHROME)
         if select(nodes, "url_bar") is not None:
-            return
+            break
         deny = select(nodes, "No thanks", "Not now")
         if deny is not None:
             tap(deny)
-            print("Declined optional Chrome prompt", flush=True)
-    raise RuntimeError("missing Chrome address bar")
+    else:
+        raise RuntimeError("missing Chrome address bar")
+    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
 
 
 def decline_notification(nodes):
@@ -462,13 +458,15 @@ def boot_provisioned_emulator(play_version):
     else:
         raise RuntimeError("disposable emulator did not finish a fresh boot")
     assert shell("getprop ro.kernel.qemu").strip() == "1"
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
-    for _ in range(10):
+    shell("input", "keyevent", "KEYCODE_HOME")
+    for _ in range(30):
         if chrome_window() == "launcher" and screen(None) and chrome_window() == "launcher":
             break
         time.sleep(1)
     else:
-        raise RuntimeError("Android home screen not ready")
+        raise RuntimeError("Android home screen not ready: " + chrome_window())
     assert active_play_version() == play_version, "Play services changed during boot"
     print("Chrome emulator ready after provisioning and fresh boot", flush=True)
 
@@ -492,7 +490,6 @@ def chrome_page(phase):
     if phase == "startup":
         print("Chrome navigation foreground", chrome_window(), flush=True)
         browser_pid = wait_for_chrome_start()
-        chrome_toolbar()
     assert ready.wait(20), f"no page callback for {phase}"
     check_chrome("after page callback " + phase)
     assert any("mCurrentFocus=" in line and CHROME + "/" in line
@@ -611,6 +608,20 @@ def run():
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
+                if self.path == "/startup":
+                    # An address bar alone does not identify the active document.
+                    self.wfile.write(b"""<!doctype html><script>
+function ready() {
+  if (location.href !== %s) return;
+  if (document.visibilityState === "visible" && document.hasFocus()) {
+    fetch("/startup/ready");
+    return;
+  }
+  requestAnimationFrame(ready);
+}
+requestAnimationFrame(ready);
+</script>""" % json.dumps(BASE + self.path).encode())
+                    return
                 self.wfile.write(b"<!doctype html><script>fetch(location.pathname + '/ready')</script>")
                 return
             page = self.path.removesuffix("/ready")
