@@ -422,6 +422,8 @@ async function main() {
     assert.equal(check("srflx", "random.local").mdns, 0);
     assert.equal(check("host", ".local").mdns, 0);
     assert.equal(check("host", "a..local").hostVisibility, "unknown");
+    for (const address of ["face", "123", "bad"])
+      assert.equal(check("host", address).hostVisibility, "unknown");
     assert.equal(check("host", a6).hostVisibility, "numeric");
     assert.equal(summarize([], a, b).hostVisibility, "none");
     const hosts = [{ type: "host", address: "masked.local" }, { type: "host", address: "198.18.0.1" }];
@@ -434,6 +436,7 @@ async function main() {
     assert.throws(() => restricted(hosts), /unmasked/);
     assert.throws(() => restricted([{ type: "host", address: "" }]), /unmasked/);
     assert.throws(() => restricted([{ type: "srflx", address: b }]), /reflexive/);
+    assert.throws(() => restricted([{ type: null, address: null }]), /unexpected candidate type/);
     assert.equal(check("srflx", a).evidence, "direct-match");
     const mixed = summarize([{ type: "host", address: "masked.local" }, { type: "srflx", address: a }], a, b, fixture);
     assert.equal(mixed.mdns, 1);

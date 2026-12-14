@@ -43,6 +43,9 @@ assert.equal(check(["masked.local", "a.local."], true, false), "mdns-only");
 assert.equal(check([], false, false), "none");
 assert.equal(check(["198.18.0.1"], false, true), "numeric");
 assert.equal(hostVisibility(new Set(["mdns"]), "timeout"), "incomplete");
+const longest = ("a".repeat(63) + ".").repeat(3) + "b".repeat(55) + ".local";
+assert.equal(check([longest + "."], true, false), "mdns-only");
+assert.equal(check([longest.replace(".local", "c.local")], false, false), "unknown");
 check(["198.19.0.1", "masked.local."], true, true);
 """, check=True, timeout=10)
 
