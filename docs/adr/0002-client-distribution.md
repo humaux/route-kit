@@ -52,6 +52,8 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 9. `cn-ip` → DIRECT（`no-resolve`）
 10. 兜底 → PROXY
 
+2026-12-14 增补。规则模式下，[Mihomo v1.19.34](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/tunnel/tunnel.go#L654-L710) 和 [FlClash 0.9.5 的内核](https://github.com/chen08209/Clash.Meta/blob/fea29264f541cba170bb8b7dda84697aa1dbcc3b/tunnel/tunnel.go#L657-L713) 会跳过不支持 UDP 的出口，耗尽规则后选择 DIRECT。为保留首条代理决策，两份 JS 在 `ai`、`ai-ip`、`proxy` 后分别对同集 UDP 加拒绝规则，在 `MATCH,route-kit` 后加 `NETWORK,UDP,REJECT`。只在末尾拒绝仍会让重叠目标命中后续直连。四条保护不增加集合，`ai-ip` 仍为 `no-resolve`。原规则已经选定可用出口时匹配结束，包括手选 DIRECT。保护只覆盖进入内核的流量，无法控制浏览器的本地地址呈现。
+
 `ai-block` 与 `ai` 必须排在 `reject` 前（ADR-0001 §2.2）。顺序一致性由 `scripts/check-doc-consistency.js` 在 CI 中比对，不靠人工核对。
 
 `ai` 规则指向独立的 AI 组，不支持建组的客户端退回到代理组：

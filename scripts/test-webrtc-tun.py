@@ -45,11 +45,13 @@ def await_proxy(core, log):
     raise RuntimeError("missing cold-start provider error or proxy delivery")
 
 
-def probe(family, source, target, port, reject, log):
+def probe(family, source, target, port, expected, log):
     with socket.socket(family, socket.SOCK_DGRAM) as receiver, socket.socket(family, socket.SOCK_DGRAM) as sender:
         receiver.bind((target, port))
         receiver.settimeout(1)
-        sender.bind((source, 0))
+        # Mihomo keys UDP sessions by source endpoint. Each rule needs a fresh session.
+        source_port = 10000 + port
+        sender.bind((source, source_port))
         # An HTTP proxy listener alone cannot intercept a datagram.
         sender.sendto(b"plain", (target, port))
         assert receiver.recv(32) == b"plain"
@@ -59,16 +61,15 @@ def probe(family, source, target, port, reject, log):
             data = receiver.recv(32)
         except TimeoutError:
             data = None
-        expected = "RuleSet(rk-webrtc-guard) using REJECT" if reject else "Match using DIRECT"
-        destination = f"[{target}]" if family == socket.AF_INET6 else target
-        marker = f"{destination}:{port} match {expected}"
-        assert data == (None if reject else b"tun"), (marker, data)
+        origin, destination = (f"[{source}]", f"[{target}]") if family == socket.AF_INET6 else (source, target)
+        marker = f"[UDP] {origin}:{source_port} --> {destination}:{port} match {expected}"
+        assert data == (None if expected.endswith(" using REJECT") else b"tun"), (marker, data)
         deadline = time.monotonic() + 1
-        while not any("[UDP]" in line and marker in line for line in log.read_text().splitlines()):
+        while marker not in log.read_text():
             if time.monotonic() >= deadline:
                 raise AssertionError(marker)
             time.sleep(0.02)
-        print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
+        print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected} source={source_port}")
 
 
 def probe_dns(family, src, dst, qtype):
@@ -149,12 +150,35 @@ def probe_dns(family, src, dst, qtype):
                   f"responder={responder} {'A' if qtype == 1 else 'AAAA'}={answer}")
 
 
-def run(root, profile, seeded):
+def proxy_cases(config, profile, mode):
+    # Use the actual override order. Make each proxy set overlap a later DIRECT rule.
+    config["rules"] = ["IP-CIDR,127.0.0.1/32,DIRECT,no-resolve"] + profile["rules"]
+    groups = profile["proxy-groups"][:2]
+    groups[0]["proxies"] = ["observer"]
+    groups[1]["proxies"] = ["route-kit"]
+    config["proxy-groups"] = groups
+    config["proxies"] = [{"name": "observer", "type": "direct"} if mode == "udp" else
+                         {"name": "observer", "type": "http", "server": "127.0.0.1", "port": 1}]
+    for name, ports in {"ai-block": [1], "ai": [3480], "ai-ip": [3481], "reject": [1], "proxy": [3482],
+                        "direct": [3480, 3481, 3482, 3483], "cn-ip": [1]}.items():
+        config["rule-providers"]["rk-" + name] = {
+            "type": "inline", "behavior": "classical", "payload": [f"DST-PORT,{p}" for p in ports],
+        }
+    cases = {3483: "RuleSet(rk-direct) using DIRECT"}
+    for port, name in [(3480, "rk-ai"), (3481, "rk-ai-ip"), (3482, "rk-proxy")]:
+        group = "route-kit" if name == "rk-proxy" else "route-kit-ai"
+        cases[port] = (f"RuleSet({name}) using {group}[observer]" if mode == "udp" else
+                       f"AND(((Network,udp) && (RuleSet,{name}))) using REJECT")
+    cases[3479] = "Match using route-kit[observer]" if mode == "udp" else "Network(udp) using REJECT"
+    return cases
+
+
+def run(root, profile, mode):
     entries = json.loads(Path("data/sets/webrtc-guard.json").read_text())
     ports = [int(entry["value"]) for entry in entries if entry["kind"] == "port"]
     assert len(set(ports)) == len(ports) == 10 and 3479 not in ports, ports
     guard = profile["rule-providers"]["rk-webrtc-guard"]
-    if not seeded:
+    if mode == "unseeded":
         del guard["payload"]
     guard["url"] = "http://127.0.0.1:17891/unavailable.list"
     shutil.copyfile("dist/mihomo/private.mrs", root / "private.mrs")
@@ -175,6 +199,12 @@ def run(root, profile, seeded):
         },
         "rules": profile["rules"][:2] + ["MATCH,DIRECT"],
     }
+    if mode in ("udp", "tcp-only"):
+        cases = proxy_cases(config, profile, mode)
+    else:
+        action = "RuleSet(rk-webrtc-guard) using REJECT" if mode == "seeded" else "Match using DIRECT"
+        cases = dict.fromkeys(ports, action)
+        cases[3479] = "Match using DIRECT"
     (root / "config.yaml").write_text(json.dumps(config))
     log = root / "mihomo.log"
     with log.open("w") as output, subprocess.Popen(
@@ -192,9 +222,10 @@ def run(root, profile, seeded):
                 ip(version, "rule", "del", "pref", "0", "lookup", "local")
                 ip(version, "rule", "add", "pref", "10", "fwmark", "19", "lookup", "19")
                 assert "dev rk19" in ip(version, "route", "get", dst, "from", src, "mark", "19")
-                for port in ports:
-                    probe(family, src, dst, port, seeded, log)
-                probe(family, src, dst, 3479, False, log)
+                for port, expected in cases.items():
+                    probe(family, src, dst, port, expected, log)
+                if mode in ("udp", "tcp-only"):
+                    continue
                 if family == socket.AF_INET:
                     # The test resolver lives on lo. Accept its reply only on this disposable TUN.
                     Path("/proc/sys/net/ipv4/conf/rk19/accept_local").write_text("1")
@@ -212,10 +243,10 @@ if __name__ == "__main__":
     if os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net") or socket.if_nameindex() != [(1, "lo")]:
         sys.exit("requires a fresh network namespace")
     _, path, mode = sys.argv
-    assert mode in ("unseeded", "seeded")
+    assert mode in ("unseeded", "seeded", "udp", "tcp-only")
     ip("link", "set", "lo", "up")
     for address in ("192.0.2.1/32", "192.0.2.2/32", "2001:db8::1/128", "2001:db8::2/128"):
         ip("addr", "add", address, "dev", "lo", "nodad")
-    print("Empty cache, unavailable provider, guard=" + mode)
+    print("Empty cache, unavailable provider, mode=" + mode)
     with tempfile.TemporaryDirectory() as directory:
-        run(Path(directory), json.loads(Path(path).read_text()), mode == "seeded")
+        run(Path(directory), json.loads(Path(path).read_text()), mode)

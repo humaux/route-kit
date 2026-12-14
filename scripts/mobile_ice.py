@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+from contextlib import nullcontext
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -150,7 +151,8 @@ def policy(choice):
     raise RuntimeError("browser did not return")
 
 
-def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False):
+def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
+            incoming=None, next_port=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
@@ -158,8 +160,12 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
     mapping = "192.0.2.1" if ios else "127.0.0.1"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.bind(("127.0.0.1", target))
+        navigate = b""
+        if next_port is not None:
+            navigate = (b'Promise.all([ready, report]).then(() => '
+                        b'location.replace("http://127.0.0.1:%d/"));' % next_port)
         page = b"""<!doctype html><title>WebRTC control</title><script>
-fetch("/ready");
+const ready = fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
 %s
 const kinds = new Set();
@@ -168,8 +174,9 @@ function finish(status) {
   if (done) return;
   done = true;
   pc.close();
-  fetch("/" + (kinds.has("benchmark") ? "benchmark/" : "") + hostVisibility(kinds, status) + "/" +
+  const report = fetch("/" + (kinds.has("benchmark") ? "benchmark/" : "") + hostVisibility(kinds, status) + "/" +
         status + (mapped ? "-mapped" : ""));
+  %s
 }
 pc.onicecandidate = e => {
   if (!e.candidate) finish("complete");
@@ -186,7 +193,7 @@ pc.onicecandidate = e => {
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
 setTimeout(() => finish("timeout"), 9000);
-</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, mapping.encode())
+</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, navigate, mapping.encode())
         state = []
         visibility = []
         benchmark = []
@@ -214,16 +221,19 @@ setTimeout(() => finish("timeout"), 9000);
                     self.wfile.write(page)
                     page_written.set()
 
-        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as web:
+        listener = nullcontext(incoming) if incoming else ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        with listener as web:
+            if incoming:
+                web.RequestHandlerClass = Handler
             port = web.server_port
             if not ios:
                 adb("reverse", f"tcp:{port}", f"tcp:{port}")
             threading.Thread(target=web.serve_forever, daemon=True).start()
             try:
                 url = f"http://127.0.0.1:{port}/"
-                if ios:
+                if ios and not incoming:
                     subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
-                else:
+                elif not ios:
                     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
                     assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
@@ -272,8 +282,10 @@ if __name__ == "__main__":
         self_test()
         raise SystemExit(0)
     if len(sys.argv) == 2 and sys.platform == "darwin":
-        for port in (3478, 3479):
-            measure(f"safari-{port}", False, target=port, ios=sys.argv[1])
+        # Keep one Safari tab. Queue the next navigation on its own listener until the first check passes.
+        with ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as second:
+            measure("safari-3478", False, target=3478, ios=sys.argv[1], next_port=second.server_port)
+            measure("safari-3479", False, target=3479, ios=sys.argv[1], incoming=second)
         raise SystemExit(0)
     if (len(sys.argv) != 1 or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):

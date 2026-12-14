@@ -17,8 +17,11 @@ from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, s
 
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
-BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": "org.chromium.webview_shell"}
-BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
+WEBVIEW = "org.chromium.webview_shell"
+BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
+VARIANT = sys.argv[1] if len(sys.argv) == 2 else None
+BROWSER = BROWSERS.get(VARIANT)
+HTTP_NODE = VARIANT in ("webview-http", "chrome-http")
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
@@ -163,17 +166,32 @@ def prepare_chrome():
         tap(done)
     dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
     assert dismiss.get("text") == "Use without an account"
+    setup_pid = shell("pidof", CHROME).strip()
+    assert setup_pid.isdecimal(), "missing Chrome setup process"
     tap(dismiss)
+    dismissed = 0
     for _ in range(5):
         nodes = screen(CHROME)
         if select(nodes, "url_bar") is not None:
-            break
+            # A UI dump can outlive the process. Require both in one preflight observation.
+            current = shell("pidof com.android.chrome || true").strip()
+            if current:
+                assert current.isdecimal(), "ambiguous Chrome first-run process"
+                print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+                return current
+            print("Chrome address bar without a running process", flush=True)
+            continue
         deny = select(nodes, "No thanks", "Not now")
         if deny is not None:
             tap(deny)
+            dismissed += 1
     else:
-        raise RuntimeError("missing Chrome address bar")
-    print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
+        history = shell("dumpsys", "activity", "exit-info", CHROME)
+        print("Chrome first run", "window", chrome_window(), "dismissed", dismissed,
+              "setup exit", chrome_exit(history, setup_pid) or "UNKNOWN",
+              "visible", bool(nodes), "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
+              "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
+        raise RuntimeError("missing Chrome address bar with a live process")
 
 
 def decline_notification(nodes):
@@ -204,7 +222,13 @@ def find(predicate, name, *, package=APP, scroll=False):
     # Report only known controls, never arbitrary text from a request or a dialog.
     markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
     print("FlClash controls at failure", [key for key in markers if any(
-        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)], flush=True)
+        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
+        "window", chrome_window(), "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
+    if name.startswith("UDP destination") or " decision " in name:
+        detail = "\n".join(label(n) for n in nodes if n.get("package") == APP)
+        print("FlClash detail markers", [s for s in ("Network,udp", "RuleSet,rk-webrtc-guard",
+              "AND,", "REJECT", "UDP") if s in detail], "fixture ports",
+              re.findall(r"\b10\.0\.2\.2:(347[89]|348[01]|1930[234])\b", detail), flush=True)
     raise RuntimeError("missing FlClash control: " + name)
 
 
@@ -310,6 +334,12 @@ def rejected(node, port):
     return "REJECT" in label(node) and re.search(rf"\b10\.0\.2\.2:{port}\b", label(node))
 
 
+def rejection_detail(node, rule):
+    # FlClash renders rule type and payload as one line. AND payloads can contain Network,udp.
+    expected = "Network,udp" if rule == "Network" else "RuleSet," + rule
+    return expected in label(node).splitlines() and "REJECT" in label(node)
+
+
 def check_tunnel():
     routes = shell("ip", "-4", "route", "show", "table", "all").splitlines()
     assert any("dev tun0" in line and (line.startswith("default ") or
@@ -387,13 +417,7 @@ def handoff(phase, bound):
 
 
 def requests_view():
-    if BROWSER != CHROME:
-        item("Back")
-        entries = screen(APP)
-        assert entries, "missing FlClash request view"
-        yield entries
-        return
-    # Chrome background connections can push a new request below the fold.
+    # Background connections can push a new request below the fold on any client.
     for page in range(12):
         for _ in range(3):
             snapshot = shell("am", "instrument", "-w", "-r", "test.routekit/.Fixture")
@@ -412,27 +436,23 @@ def requests_view():
 
 
 def tap_rejection(port):
-    if BROWSER != CHROME:
-        row = find(lambda n: rejected(n, port), f"rejected {port}")
-        if BROWSER == BRAVE:
-            # New browser requests can move the row between a UI dump and a tap.
-            for _ in range(4):
-                previous = row.get("bounds")
-                row = find(lambda n: rejected(n, port), f"rejected {port}")
-                if previous == row.get("bounds"):
-                    break
-                print("FlClash rejection row moved", port, flush=True)
-            else:
-                raise RuntimeError(f"unstable rejection row for {port}")
-        tap(row)
-        return
-    for entries in requests_view():
+    for page, entries in enumerate(requests_view()):
         for row in entries:
-            if rejected(row, port):
-                top, bottom = list(map(int, re.findall(r"\d+", row.get("bounds"))))[1::2]
-                if bottom - top > 72 and (top + bottom) // 2 < 1720:
-                    tap(row)
-                    return
+            if not rejected(row, port):
+                continue
+            top, bottom = list(map(int, re.findall(r"-?\d+", row["bounds"])))[1::2]
+            if top < 0 or bottom - top <= 72 or (top + bottom) // 2 >= 1720:
+                continue
+            # Refresh and activate the accessibility node, never tap stale screen coordinates.
+            result = shell("am", "instrument", "-w", "-r", "-e", "pick",
+                           f"{port}:{top}:{bottom}", "test.routekit/.Fixture")
+            assert "INSTRUMENTATION_CODE: -1" in result, "incomplete request selection"
+            if "INSTRUMENTATION_RESULT: action=moved" in result:
+                print("FlClash rejection row moved", port, flush=True)
+                break
+            assert "INSTRUMENTATION_RESULT: action=opened" in result, "request row action failed"
+            print("FlClash opened rejection", port, "page", page, flush=True)
+            return
     raise RuntimeError(f"missing exact reject row for {port}")
 
 
@@ -457,9 +477,20 @@ def window_kind(focus):
     return "other" if "Window{" in focus else "unknown"
 
 
+def focused_window():
+    return next((s.strip() for s in shell("dumpsys", "window").splitlines()
+                 if "mCurrentFocus=" in s), "")
+
+
 def chrome_window():
-    return window_kind(next((s.strip() for s in shell("dumpsys", "window").splitlines()
-                             if "mCurrentFocus=" in s), ""))
+    return window_kind(focused_window())
+
+
+def system_ui_dialog_id(window):
+    # Android 15 WindowState keeps the window identity through the EXITING animation.
+    match = re.fullmatch(r"mCurrentFocus=Window\{([0-9a-f]+) u0 Application Not Responding: "
+                         r"com\.android\.systemui(?: EXITING)?\}", window)
+    return match[1] if match else None
 
 
 def boot_provisioned_emulator(play_version):
@@ -483,15 +514,24 @@ def boot_provisioned_emulator(play_version):
     shell("wm", "dismiss-keyguard")
     shell("input", "keyevent", "KEYCODE_HOME")
     waited = False
+    closing = None
     for _ in range(30):
-        focus = chrome_window()
+        window = focused_window()
+        if closing is not None and system_ui_dialog_id(window) == closing:
+            # The same dialog still has focus. Do not click again or renew the boot budget.
+            time.sleep(1)
+            continue
+        closing = None
+        focus = window_kind(window)
         if focus == "System UI not responding":
             # Only Android's own UI during boot, never an app under test or a measurement.
             assert not waited, "System UI unresponsive again during boot"
+            closing = system_ui_dialog_id(window)
+            assert closing, "missing System UI window identity"
             buttons = [n for n in screen(None) if n.get("package") == "android" and
                        n.get("resource-id") == "android:id/aerr_wait" and n.get("text") == "Wait" and
                        n.get("enabled") == "true" and n.get("clickable") == "true"]
-            assert len(buttons) == 1 and chrome_window() == focus, "ambiguous System UI wait action"
+            assert len(buttons) == 1 and focused_window() == window, "ambiguous System UI wait action"
             print("Android boot: waiting once for System UI", flush=True)
             tap(buttons[0])
             waited = True
@@ -536,11 +576,16 @@ def probes(phase, bound, guards):
     check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
         chrome_page(phase)
-    for port in (3479, *guards):
+    # A stale rejection from the previous transport must not count for a handoff.
+    off_list = 3479
+    if HTTP_NODE and phase.endswith(("-cellular", "-wifi")):
+        off_list = 3480 if phase.endswith("-cellular") else 3481
+    for port in (off_list, *guards):
+        blocked = bound and (port in guards or HTTP_NODE)
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
-                target=port, rejected=bound and port in guards)
+                target=port, rejected=blocked)
         check_chrome(f"after {phase}-{port}")
-        if not bound or port not in guards:
+        if not blocked:
             continue
         # Inspect the newest request before another STUN probe pushes it down the list.
         return_to_flclash()
@@ -548,8 +593,9 @@ def probes(phase, bound, guards):
         tap(item("Requests"))
         tap_rejection(port)
         find(lambda n: re.search(rf"UDP 10\.0\.2\.2:{port}\b", label(n)), f"UDP destination {port}")
-        find(lambda n: "rk-webrtc-guard" in label(n) and "REJECT" in label(n), f"guard decision {port}")
-        print(f"FlClash verified UDP {port} hit rk-webrtc-guard REJECT", flush=True)
+        rule = "rk-webrtc-guard" if port in guards else "Network"
+        find(lambda n: rejection_detail(n, rule), f"{rule} decision {port}")
+        print(f"FlClash verified UDP {port} hit {rule} REJECT", flush=True)
         tap(item("Close"))
         leave_requests()
     if not bound:
@@ -609,7 +655,7 @@ def trial(bound, *, restarted=False):
         tap(item("Tools"))
         tap(item("Requests"))
         for entries in requests_view():
-            for port in guards:
+            for port in ((3479, *guards) if HTTP_NODE else guards):
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
@@ -625,8 +671,11 @@ def run():
     template = Path("scripts/route-kit-mihomo.js.tmpl").read_text()
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
+    # An HTTP node cannot carry UDP. Keep the unbound profile explicitly direct.
+    node = ({"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 18084}
+            if HTTP_NODE else {"name": "Observer", "type": "direct"})
     assets = {
-        "/r25.yaml": json.dumps({"mode": "rule", "proxies": [{"name": "Observer", "type": "direct"}],
+        "/r25.yaml": json.dumps({"mode": "rule", "proxies": [node],
                                    "rules": ["MATCH,DIRECT"]}).encode(),
         "/guard.js": template.replace(remote, BASE).encode(),
     }
@@ -634,12 +683,29 @@ def run():
         assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
     assert len(assets) == 11 and all(assets.values())
     served = set()
+    via_node = set()
 
     class Mirror(BaseHTTPRequestHandler):
+        connected = False
+
         def log_message(self, *args):
             pass
 
+        def do_CONNECT(self):
+            # The core may fetch providers through the selected node before private rules load.
+            # Serve this mirror on the same socket. Never forward to a network destination.
+            if not HTTP_NODE or self.connected or self.path != BASE.removeprefix("http://"):
+                self.send_error(403)
+                return
+            self.send_response_only(200, "Connection established")
+            self.end_headers()
+            self.connected = True
+            self.close_connection = False
+
         def do_GET(self):
+            if self.connected and not self.path.startswith("/mihomo-"):
+                self.send_error(403)
+                return
             if self.path in HANDOFF_PAGES:
                 print("Chrome handoff page requested", self.path, flush=True)
                 self.send_response(200)
@@ -679,6 +745,8 @@ requestAnimationFrame(ready);
             self.end_headers()
             self.wfile.write(body)
             served.add(self.path)
+            if self.connected:
+                via_node.add(self.path)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as web:
         adb("reverse", "tcp:18084", f"tcp:{web.server_port}")
@@ -693,7 +761,8 @@ requestAnimationFrame(ready);
             attach()
             check_chrome("after attaching the script")
             trial(True)
-            assert served == assets.keys(), "expected profile, script and all nine provider requests"
+            print("FlClash provider requests through HTTP node", len(via_node), flush=True)
+            assert served == assets.keys(), f"missing mirrored assets: {sorted(assets.keys() - served)}"
             print("FlClash requested the URL override and all nine mirrored providers")
             trial(True, restarted=True)
         finally:
@@ -703,6 +772,12 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        assert rejection_detail({"text": "Network,udp\nRule\nREJECT"}, "Network")
+        assert rejection_detail({"text": "RuleSet,rk-webrtc-guard\nRule\nREJECT"}, "rk-webrtc-guard")
+        composite = {"text": "AND,((Network,udp) && (RuleSet,rk-proxy))\nRule\nREJECT"}
+        assert not rejection_detail(composite, "Network"), "compound rule mistaken for Network"
+        assert not rejection_detail({"text": "Network,tcp\nRule\nREJECT"}, "Network")
+        assert not rejection_detail({"text": "Network,udp\nRule\nDIRECT"}, "Network")
         pinned = "    versionName=124.0.6367.219\n"
         updated = "    versionName=125.0.0.0\n"
         assert pinned_chrome(pinned)
@@ -714,9 +789,14 @@ if __name__ == "__main__":
         assert not provisioned("242335041", "242335041") and not provisioned(None, None)
         assert not provisioned("1", "2") and provisioned("2", "2")
         dialog = "mCurrentFocus=Window{abc u0 Application Not Responding: "
-        assert window_kind(dialog + "com.android.systemui}") == "System UI not responding"
+        system_ui = dialog + "com.android.systemui}"
+        assert window_kind(system_ui) == "System UI not responding"
+        assert system_ui_dialog_id(system_ui) == system_ui_dialog_id(system_ui[:-1] + " EXITING}") == "abc"
+        assert system_ui_dialog_id(system_ui.replace("abc", "def")) == "def"
+        assert system_ui_dialog_id(system_ui.replace("abc", "")) is None
         for process in (CHROME, APP, "com.android.systemui.extra", "launcher", "unknown"):
             assert window_kind(dialog + process + "}") == "Application Not Responding"
+            assert system_ui_dialog_id(dialog + process + "}") is None
         assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
@@ -745,15 +825,13 @@ if __name__ == "__main__":
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
     if not BROWSER:
-        raise SystemExit("expected webview, chrome or brave")
+        raise SystemExit("expected one of: " + ", ".join(BROWSERS))
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:
         accept_statement()
-        prepare_chrome()
         # Keep first-run provisioning outside the single-process VPN comparison.
-        first_run_pid = shell("pidof", CHROME).strip()
-        assert first_run_pid.isdecimal()
+        first_run_pid = prepare_chrome()
         play_start = wait_for_play_services()
         boot_provisioned_emulator(play_start)
         signal.alarm(22 * 60)
