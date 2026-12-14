@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import sys
 import threading
 import time
@@ -45,23 +46,24 @@ def active_play_version():
     return play_version(shell("cmd package list packages --show-versioncode --user 0 com.google.android.gms"))
 
 
+def provisioned(previous, current):
+    # Two equal reads of the API 35 factory version have preceded mid-test replacement.
+    return bool(current) and current != "242335041" and current == previous
+
+
 def wait_for_play_services():
-    # The API 35 image can replace its factory Play services during Chrome's first run.
-    # Observe provisioning without requesting an update or depending on a particular release.
-    deadline = time.monotonic() + 240
+    # Observe the image's normal provisioning without initiating an update.
+    start = time.monotonic()
     first = previous = active_play_version()
-    while True:
-        time.sleep(3)
+    while time.monotonic() - start < 15 * 60:
+        time.sleep(5)
         current = active_play_version()
-        stable = current and current == previous
-        if stable and current != "242335041":
-            break
-        if time.monotonic() >= deadline:
-            assert stable, "Play services version not stable before Chrome launch"
-            break
+        if provisioned(previous, current):
+            print("Chrome Play services after first run, before control", first, "to", current,
+                  "wait seconds", round(time.monotonic() - start), flush=True)
+            return current
         previous = current
-    print("Chrome Play services after first run, before control", first, "to", current, flush=True)
-    return current
+    raise RuntimeError("Play services not provisioned within 15 minutes, Chrome comparison not started")
 
 
 def chrome_exit(dump, pid):
@@ -597,6 +599,8 @@ if __name__ == "__main__":
         packages = "package:com.google.android.gms.extra versionCode:1\npackage:com.google.android.gms versionCode:2\n"
         assert play_version(packages) == "2"
         assert play_version(packages.splitlines()[0]) is None and play_version(packages * 2) is None
+        assert not provisioned("242335041", "242335041") and not provisioned(None, None)
+        assert not provisioned("1", "2") and provisioned("2", "2")
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
@@ -631,6 +635,7 @@ if __name__ == "__main__":
         first_run_pid = shell("pidof", CHROME).strip()
         assert first_run_pid.isdecimal()
         play_start = wait_for_play_services()
+        signal.alarm(22 * 60)
         assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
         browser_pid = None
     try:

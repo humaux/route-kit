@@ -473,7 +473,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: native
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    # Chrome's Play Store image gets a separate provisioning budget before the 22-minute control.
+    timeout-minutes: ${{ matrix.browser == 'chrome' && 37 || 22 }}
     strategy:
       fail-fast: false
       matrix:
