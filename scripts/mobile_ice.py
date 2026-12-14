@@ -22,19 +22,20 @@ HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 def self_test():
     from unittest.mock import patch
 
-    row = ET.fromstring('<node clickable="true" enabled="true" bounds="[42,1784][1038,1920]">'
-                        '<node resource-id="title" text="WebRTC IP handling policy" bounds="[84,1816][581,1873]"/>'
-                        '</node>')
-    viewport = ET.Element("node", scrollable="true", bounds="[0,210][1080,1920]")
-    viewport.append(row)
-    for n in viewport.iter():
-        n.set("resource-id", n.get("resource-id", ""))
-    radio = ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})
-    with patch(__name__ + ".screen", side_effect=[list(viewport.iter()), [radio],
-                                                 [ET.Element("node", {"resource-id": "menu_button"})]]), \
+    def settings_row(bounds):
+        return list(ET.fromstring(f'<node resource-id="" scrollable="true" bounds="[0,210][1080,1920]">'
+                                  f'<node resource-id="" clickable="true" enabled="true" bounds="{bounds}">'
+                                  f'<node resource-id="android:id/title" text="WebRTC IP handling policy" '
+                                  f'bounds="{bounds}"/></node></node>').iter())
+
+    screens = [settings_row("[42,1784][1038,1920]"), settings_row("[42,1000][1038,1200]"),
+               [ET.Element("node", {"resource-id": "webrtc_policy_default", "checked": "true"})],
+               [ET.Element("node", {"resource-id": "menu_button"})]]
+    with patch(__name__ + ".screen", side_effect=screens), \
             patch(__name__ + ".shell") as commands:
         policy("default")
         assert commands.call_args_list[0].args[:2] == ("input", "swipe"), "tapped a clipped policy row"
+        assert commands.call_args_list[1].args == ("input", "tap", "540", "1100"), "stale tap after scroll"
     subprocess.run(["node", "-"], input=HOST_JS + rb"""
 const assert = require("node:assert/strict");
 function check(addresses, mdns, benchmark) {
