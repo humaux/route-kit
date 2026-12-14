@@ -18,9 +18,10 @@ from mobile_ice import PACKAGE as BRAVE, adb, measure, policy, screen, select, s
 APP = "com.follow.clash"
 CHROME = "com.android.chrome"
 WEBVIEW = "org.chromium.webview_shell"
-BROWSERS = {"chrome": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
-BROWSER = BROWSERS.get(sys.argv[1]) if len(sys.argv) == 2 else None
-HTTP_NODE = sys.argv[1:] == ["webview-http"]
+BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "brave": BRAVE, "webview": WEBVIEW, "webview-http": WEBVIEW}
+VARIANT = sys.argv[1] if len(sys.argv) == 2 else None
+BROWSER = BROWSERS.get(VARIANT)
+HTTP_NODE = VARIANT in ("webview-http", "chrome-http")
 BASE = "http://127.0.0.1:18084"
 HANDOFF_PAGES = {f"/{stage}-{network}": threading.Event()
                  for stage in ("unbound", "restart") for network in ("wifi", "cellular")}
@@ -166,6 +167,7 @@ def prepare_chrome():
     dismiss = select(screen(CHROME), "signin_fre_dismiss_button")
     assert dismiss.get("text") == "Use without an account"
     tap(dismiss)
+    dismissed = 0
     for _ in range(5):
         nodes = screen(CHROME)
         if select(nodes, "url_bar") is not None:
@@ -173,7 +175,11 @@ def prepare_chrome():
         deny = select(nodes, "No thanks", "Not now")
         if deny is not None:
             tap(deny)
+            dismissed += 1
     else:
+        print("Chrome first run", "window", chrome_window(), "dismissed", dismissed,
+              "visible", bool(nodes), "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
+              "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
         raise RuntimeError("missing Chrome address bar")
     print("Chrome 124.0.6367.219 verified reporting off twice, no account", flush=True)
 
@@ -206,7 +212,8 @@ def find(predicate, name, *, package=APP, scroll=False):
     # Report only known controls, never arbitrary text from a request or a dialog.
     markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
     print("FlClash controls at failure", [key for key in markers if any(
-        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)], flush=True)
+        n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
+        "window", chrome_window(), "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
     raise RuntimeError("missing FlClash control: " + name)
 
 
@@ -414,13 +421,19 @@ def requests_view():
 
 
 def tap_rejection(port):
+    def visible(node):
+        if not rejected(node, port):
+            return False
+        top, bottom = list(map(int, re.findall(r"-?\d+", node.get("bounds"))))[1::2]
+        return top >= 0 and bottom - top > 72 and (top + bottom) // 2 < 1720
+
     if BROWSER != CHROME:
-        row = find(lambda n: rejected(n, port), f"rejected {port}")
-        if BROWSER == BRAVE:
+        row = find(visible, f"visible rejection for {port}")
+        if BROWSER == BRAVE or HTTP_NODE:
             # New browser requests can move the row between a UI dump and a tap.
             for _ in range(4):
                 previous = row.get("bounds")
-                row = find(lambda n: rejected(n, port), f"rejected {port}")
+                row = find(visible, f"visible rejection for {port}")
                 if previous == row.get("bounds"):
                     break
                 print("FlClash rejection row moved", port, flush=True)
@@ -430,11 +443,9 @@ def tap_rejection(port):
         return
     for entries in requests_view():
         for row in entries:
-            if rejected(row, port):
-                top, bottom = list(map(int, re.findall(r"\d+", row.get("bounds"))))[1::2]
-                if bottom - top > 72 and (top + bottom) // 2 < 1720:
-                    tap(row)
-                    return
+            if visible(row):
+                tap(row)
+                return
     raise RuntimeError(f"missing exact reject row for {port}")
 
 
@@ -538,7 +549,11 @@ def probes(phase, bound, guards):
     check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
         chrome_page(phase)
-    for port in (3479, *guards):
+    # A stale rejection from the previous transport must not count for a handoff.
+    off_list = 3479
+    if HTTP_NODE and phase.endswith(("-cellular", "-wifi")):
+        off_list = 3480 if phase.endswith("-cellular") else 3481
+    for port in (off_list, *guards):
         blocked = bound and (port in guards or HTTP_NODE)
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=blocked)
@@ -630,7 +645,7 @@ def run():
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
     # An HTTP node cannot carry UDP. Keep the unbound profile explicitly direct.
-    node = ({"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 1}
+    node = ({"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 18084}
             if HTTP_NODE else {"name": "Observer", "type": "direct"})
     assets = {
         "/r25.yaml": json.dumps({"mode": "rule", "proxies": [node],
@@ -641,12 +656,29 @@ def run():
         assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
     assert len(assets) == 11 and all(assets.values())
     served = set()
+    via_node = set()
 
     class Mirror(BaseHTTPRequestHandler):
+        connected = False
+
         def log_message(self, *args):
             pass
 
+        def do_CONNECT(self):
+            # The core may fetch providers through the selected node before private rules load.
+            # Serve this mirror on the same socket. Never forward to a network destination.
+            if not HTTP_NODE or self.connected or self.path != BASE.removeprefix("http://"):
+                self.send_error(403)
+                return
+            self.send_response_only(200, "Connection established")
+            self.end_headers()
+            self.connected = True
+            self.close_connection = False
+
         def do_GET(self):
+            if self.connected and not self.path.startswith("/mihomo-"):
+                self.send_error(403)
+                return
             if self.path in HANDOFF_PAGES:
                 print("Chrome handoff page requested", self.path, flush=True)
                 self.send_response(200)
@@ -686,6 +718,8 @@ requestAnimationFrame(ready);
             self.end_headers()
             self.wfile.write(body)
             served.add(self.path)
+            if self.connected:
+                via_node.add(self.path)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as web:
         adb("reverse", "tcp:18084", f"tcp:{web.server_port}")
@@ -700,7 +734,8 @@ requestAnimationFrame(ready);
             attach()
             check_chrome("after attaching the script")
             trial(True)
-            assert served == assets.keys(), "expected profile, script and all nine provider requests"
+            print("FlClash provider requests through HTTP node", len(via_node), flush=True)
+            assert served == assets.keys(), f"missing mirrored assets: {sorted(assets.keys() - served)}"
             print("FlClash requested the URL override and all nine mirrored providers")
             trial(True, restarted=True)
         finally:
@@ -752,7 +787,7 @@ if __name__ == "__main__":
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator with assertions enabled")
     if not BROWSER:
-        raise SystemExit("expected webview, webview-http, chrome or brave")
+        raise SystemExit("expected one of: " + ", ".join(BROWSERS))
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:

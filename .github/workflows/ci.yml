@@ -507,11 +507,11 @@ jobs:
     needs: native
     runs-on: ubuntu-latest
     # Chrome's Play Store image gets a separate provisioning budget before the 22-minute control.
-    timeout-minutes: ${{ matrix.browser == 'chrome' && 37 || 22 }}
+    timeout-minutes: ${{ startsWith(matrix.browser, 'chrome') && 37 || 22 }}
     strategy:
       fail-fast: false
       matrix:
-        browser: [webview, webview-http, chrome, brave]
+        browser: [webview, webview-http, chrome, chrome-http, brave]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
