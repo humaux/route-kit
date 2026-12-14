@@ -49,7 +49,9 @@ def probe(family, source, target, port, expected, log):
     with socket.socket(family, socket.SOCK_DGRAM) as receiver, socket.socket(family, socket.SOCK_DGRAM) as sender:
         receiver.bind((target, port))
         receiver.settimeout(1)
-        sender.bind((source, 0))
+        # Mihomo keys UDP sessions by source endpoint. Each rule needs a fresh session.
+        source_port = 10000 + port
+        sender.bind((source, source_port))
         # An HTTP proxy listener alone cannot intercept a datagram.
         sender.sendto(b"plain", (target, port))
         assert receiver.recv(32) == b"plain"
@@ -59,15 +61,15 @@ def probe(family, source, target, port, expected, log):
             data = receiver.recv(32)
         except TimeoutError:
             data = None
-        destination = f"[{target}]" if family == socket.AF_INET6 else target
-        marker = f"{destination}:{port} match {expected}"
+        origin, destination = (f"[{source}]", f"[{target}]") if family == socket.AF_INET6 else (source, target)
+        marker = f"[UDP] {origin}:{source_port} --> {destination}:{port} match {expected}"
         assert data == (None if expected.endswith(" using REJECT") else b"tun"), (marker, data)
         deadline = time.monotonic() + 1
-        while not any("[UDP]" in line and marker in line for line in log.read_text().splitlines()):
+        while marker not in log.read_text():
             if time.monotonic() >= deadline:
                 raise AssertionError(marker)
             time.sleep(0.02)
-        print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected}")
+        print(f"IPv{4 if family == socket.AF_INET else 6} UDP {port} plain=received tun={expected} source={source_port}")
 
 
 def probe_dns(family, src, dst, qtype):
