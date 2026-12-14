@@ -59,7 +59,7 @@ def wait_for_play_services():
             assert stable, "Play services version not stable before Chrome launch"
             break
         previous = current
-    print("Chrome Play services before first run", first, "to", current, flush=True)
+    print("Chrome Play services after first run, before control", first, "to", current, flush=True)
     return current
 
 
@@ -599,10 +599,19 @@ if __name__ == "__main__":
     if BROWSER == BRAVE:
         setup()
     if BROWSER == CHROME:
-        play_start = wait_for_play_services()
         prepare_chrome()
+        # Keep first-run provisioning outside the single-process VPN comparison.
+        first_run_pid = shell("pidof", CHROME).strip()
+        assert first_run_pid.isdecimal()
+        play_start = wait_for_play_services()
+        assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
+        launch = shell("am", "start", "-W", "-S", "-a", "android.intent.action.VIEW", "-d",
+                       "http://127.0.0.1:18089/", CHROME)
+        assert "Status: ok" in launch
+        find(lambda node: select([node], "url_bar") is not None, "Chrome address bar", package=CHROME)
         browser_pid = shell("pidof", CHROME).strip()
-        assert browser_pid.isdecimal()
+        assert browser_pid.isdecimal() and browser_pid != first_run_pid, "expected a fresh Chrome process"
+        print("Chrome comparison started in a fresh process after first run", flush=True)
     try:
         run()
         check_chrome("during the control")
