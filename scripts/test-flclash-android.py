@@ -704,7 +704,18 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert count == 0, "UDP delivered during protected startup"
         return_to_flclash()
         item("Stop")
+        # Android 15 can present FlClash's notification prompt after the dashboard is visible.
+        dismissed = False
         while not tunnel_present() and time.monotonic() - observed < 20:
+            if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
+                dialog = [n for n in screen(None) if n.get("package") in
+                          ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
+                if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
+                    raise RuntimeError("unexpected permission request during FlClash startup")
+                dismissed = True
+                print("Declined late FlClash notification", phase, flush=True)
+                item("Stop")
+                continue
             time.sleep(0.25)
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
         print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)

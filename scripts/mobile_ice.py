@@ -198,6 +198,8 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
         if next_port is not None:
             navigate = (b'Promise.all([ready, report]).then(() => '
                         b'location.replace("http://127.0.0.1:%d/"));' % next_port)
+        # Chrome 124's STUN_TOTAL_TIMEOUT is 39.75 s. Startup has no client rejection to corroborate a timeout.
+        gather_ms = 45000 if startup else 9000
         page = b"""<!doctype html><title>WebRTC control</title><script>
 const ready = fetch("/ready");
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
@@ -226,8 +228,8 @@ pc.onicecandidate = e => {
 };
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
-setTimeout(() => finish("timeout"), 9000);
-</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, navigate, mapping.encode())
+setTimeout(() => finish("timeout"), %d);
+</script>""" % (host.encode(), udp.getsockname()[1], HOST_JS, navigate, mapping.encode(), gather_ms)
         state = []
         visibility = []
         benchmark = []
@@ -272,7 +274,7 @@ setTimeout(() => finish("timeout"), 9000);
                     assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
                 udp.settimeout(0.3)
-                deadline = time.monotonic() + (60 if ios else 25)
+                deadline = time.monotonic() + (60 if ios or startup else 25)
                 while time.monotonic() < deadline:
                     try:
                         data, peer = udp.recvfrom(4096)
@@ -300,7 +302,7 @@ setTimeout(() => finish("timeout"), 9000);
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if startup:
-            assert state in (["complete"], ["timeout"], ["complete-mapped"]), "invalid startup ICE"
+            assert state in (["complete"], ["complete-mapped"]), "incomplete startup ICE"
             assert requests or state != ["complete-mapped"], "unaccounted startup mapping"
             return requests
         if rejected:
