@@ -1156,6 +1156,27 @@ if __name__ == "__main__":
             assert [call.args for call in send.call_args_list] == [
                 ("input", "text", BASE), ("input", "text", "/guard.js")]
 
+        editor = {"package": APP, "class": "android.widget.EditText", "focused": "true", "text": ""}
+        complete = dict(editor, text=STATEMENT)
+        receipt = "INSTRUMENTATION_RESULT: entered=true\nINSTRUMENTATION_CODE: -1\n"
+        with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap"):
+            with patch(__name__ + ".screen", side_effect=[[editor], [editor], [complete]]), \
+                    patch(__name__ + ".shell", return_value=receipt + "INSTRUMENTATION_CODE: 0\n") as send:
+                with TestCase().assertRaises(AssertionError):
+                    enter(STATEMENT)
+                send.assert_called_once()
+            with patch(__name__ + ".screen", side_effect=[[editor]] * 2 + [[dict(editor, text=STATEMENT[:-1])]] * 7), \
+                    patch(__name__ + ".shell", return_value=receipt) as send, \
+                    patch(__name__ + ".chrome_window", return_value="FlClash"), patch("builtins.print"):
+                with TestCase().assertRaisesRegex(RuntimeError, "completed restatement"):
+                    enter(STATEMENT)
+                assert sum(c.args[:2] == ("am", "instrument") for c in send.call_args_list) == 1
+            with patch(__name__ + ".screen", side_effect=[[editor]] * 2 + [[dict(editor, text=BASE[:-1])]] * 13), \
+                    patch(__name__ + ".shell") as send:
+                with TestCase().assertRaisesRegex(RuntimeError, "incomplete FlClash input"):
+                    enter(url)
+                send.assert_called_once_with("input", "text", BASE)
+
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
         with patch(__name__ + ".check_lockdown") as lockdown, patch(__name__ + ".tunnel_present") as route, \
