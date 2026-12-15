@@ -7,7 +7,7 @@ const { spawnSync } = require("node:child_process");
 const { isIP, BlockList } = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright-core");
+const { chromium, errors } = require("playwright-core");
 const { hostKind, hostVisibility } = require("./ice-host");
 const { observation } = require("./route-observation");
 const proxy = "http://127.0.0.1:17890";
@@ -261,8 +261,21 @@ async function gather(proxied, profileMode, localPort) {
 async function collectICE(page, localPort, localAddress = "127.0.0.1") {
   try {
     // The ICE page is local. No media, peer or signaling server.
-    await page.route("https://privacy.invalid/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-    await page.goto("https://privacy.invalid/", { timeout: 5000 });
+    const url = "https://privacy.invalid/";
+    let stage = "before-intercept";
+    await page.route(url, async route => {
+      stage = "responding";
+      await route.fulfill({ contentType: "text/html", body: "<!doctype html>", headers: { "x-route-kit-ice": "local" } });
+      stage = "fulfilled";
+    });
+    const response = await page.goto(url, { timeout: 5000 }).catch(error => {
+      // Playwright errors may include a full URL or a proxy address.
+      const reason = page.isClosed() ? "closed" : error instanceof errors.TimeoutError ? "timeout" : "other";
+      console.error("ICE fixture navigation failed", stage, reason);
+      throw error;
+    });
+    assert.ok(response?.url() === url && response.status() === 200 && response.headers()["x-route-kit-ice"] === "local",
+      "unexpected ICE fixture response");
     return await page.evaluate(async ({ port, address }) => {
       const pc = new RTCPeerConnection({ iceServers: [
         { urls: port ? ["stun:" + address + ":" + port] : ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
@@ -396,12 +409,16 @@ async function main() {
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
     // Playwright resolves goto() for HTTP errors. Such a document must never reach ICE.
-    await assert.rejects(collectICE({
-      async route() {},
-      async goto(url) { return { url: () => url, status: () => 503 }; },
-      async evaluate() { throw new Error("ICE started on an error page"); },
-      async close() {}
-    }, 3479), /unexpected ICE fixture response/);
+    for (const status of [503, 200]) {
+      await assert.rejects(collectICE({
+        async route() {},
+        async goto(url) {
+          return { url: () => url, status: () => status, headers: () => status === 503 ? { "x-route-kit-ice": "local" } : {} };
+        },
+        async evaluate() { throw new Error("ICE started on an unverified page"); },
+        async close() {}
+      }, 3479), /unexpected ICE fixture response/);
+    }
     checkLauncherPorts();
     if (process.platform === "win32") {
       const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-missing-"));
