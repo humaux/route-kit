@@ -105,8 +105,11 @@ def observe(n, label, profile, refresh=None):
             if refresh:
                 refresh(counts)
             rows = []
-            for i, (key, network, host, port) in enumerate(cases):
-                source = 20000 + n*1000 + i
+            trials = cases * 2 if label == "embedded" else cases
+            for seq, (key, network, host, port) in enumerate(trials):
+                turn, i = divmod(seq, len(cases))
+                source = 20000 + n*1000 + seq
+                offset = round(1000 * (time.monotonic() - started))
                 kind = socket.SOCK_STREAM if network == "tcp" else socket.SOCK_DGRAM
                 with socket.socket(socket.AF_INET, kind) as client:
                     client.settimeout(2)
@@ -133,10 +136,14 @@ def observe(n, label, profile, refresh=None):
                 first = rule[1] if rule else match.split("(")[0]
                 assert re.fullmatch("[a-zA-Z0-9-]+", first)
                 rows.append([first, action, chosen])
+                if label == "embedded" and (key in ("s01", "s10", "s11", "s25", "udp3478") or rows[-1] != file[i]):
+                    print("RESULT-MS", turn, key, offset, first, action, flush=True)
             if label == "embedded":
+                assert proc.poll() is None
                 hits = {"rk-"+x[0] for x in rows if x[0] != "Match"}
                 assert hits == set(files)
                 print("INLINE-HITS", len(hits), "of", len(files), "custom preserved", flush=True)
+                return rows[:len(cases)], rows[len(cases):]
             return rows
         finally:
             proc.terminate()
@@ -148,10 +155,11 @@ files = online["rule-providers"]
 file = observe(0, "files", online)
 agent = observe(2, "public", public)
 extra = observe(3, "extra", strict)
-inline = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
+inline, again = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
 for (key, network, _, _), a, b, c, d in zip(cases, file, inline, agent, extra):
     print("OBS", key, network, *("/".join(x) for x in (a, b, c, d)))
-assert file == inline
+for when, trial in (("first", inline), ("same-process", again)):
+    print("INLINE-DIFF", when, len(trial), [case[0] for case, x, y in zip(cases, file, trial) if x != y], flush=True)
 for key in ("open", "quic"):
     idx = next(i for i, case in enumerate(cases) if case[0] == key)
     assert agent[idx][0] == "Match", key
@@ -321,3 +329,4 @@ for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK",
 
 check_refresh(4, "six", public, agent)
 check_refresh(5, "nine", online, file)
+assert file == inline == again, "initial or repeat matches diverged"
