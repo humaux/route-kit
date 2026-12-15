@@ -732,6 +732,10 @@ def interrupt_vpn(phase, lockdown, vpn_pid):
     assert shell("pidof", BROWSER).strip() == browser, "browser changed during interruption"
     assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
     check_lockdown(lockdown)
+    check_interrupted_delivery(lockdown, count)
+
+
+def check_interrupted_delivery(lockdown, count):
     if lockdown:
         assert count == 0, "UDP delivered after VPN interruption under lockdown"
 
@@ -939,6 +943,14 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        from unittest import TestCase
+
+        check_interrupted_delivery(False, 1)
+        check_interrupted_delivery(True, 0)
+        with TestCase().assertRaisesRegex(AssertionError, "missing post-interruption positive control"):
+            check_interrupted_delivery(False, 0)
+        with TestCase().assertRaisesRegex(AssertionError, "UDP delivered after VPN interruption"):
+            check_interrupted_delivery(True, 1)
         title = {"text": "FlClash", "bounds": "[80,245][540,304]"}
         gear = {"resource-id": "com.android.settings:id/settings_button", "bounds": "[920,220][1040,340]"}
         assert vpn_gear([title, gear]) is gear
