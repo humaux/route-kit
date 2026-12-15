@@ -1,4 +1,4 @@
-"""Local ICE controls on AndroidDesktop_x64 Chromium in a fresh Android 15 emulator."""
+"""Local ICE controls on mobile ARM64 Chromium in a fresh Android 16 emulator."""
 import os
 import re
 
@@ -26,7 +26,7 @@ def prepare():
             continue
         if select(nodes, "url_bar") is not None:
             assert signed_out, "missing first-run consent check"
-            print("AndroidDesktop_x64 Chromium 160.0.8195.0 ready", flush=True)
+            print("Android_Arm64 Chromium 160.0.8195.0 ready", flush=True)
             return
         dismiss = select(nodes, "No thanks", "Not now") if signed_out else None
         if dismiss is not None:
