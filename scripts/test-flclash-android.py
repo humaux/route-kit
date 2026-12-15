@@ -782,12 +782,13 @@ def decline_startup_notification(phase):
 
 def wait_for_startup(phase, observed):
     dismissed = False
-    while not tunnel_present() and time.monotonic() - observed < 20:
+    while not (route := tunnel_present()) and time.monotonic() - observed < 20:
         if BROWSER == CHROME and not dismissed and decline_startup_notification(phase):
             dismissed = True
             item("Stop")
             continue
         time.sleep(0.25)
+    return route
 
 
 def reconnect(phase):
@@ -800,8 +801,14 @@ def reconnect(phase):
     tap(item("Rule"))
     tap(item("Start"))
     item("Stop")
-    wait_for_startup(phase, time.monotonic())
-    check_tunnel()
+    observed = time.monotonic()
+    last_route = wait_for_startup(phase, observed)
+    try:
+        check_tunnel()
+    finally:
+        # Distinguish a missing route at the final poll from a change before the independent check.
+        print("Recovery route at last poll", phase, last_route,
+              "elapsed", round(time.monotonic() - observed, 2), flush=True)
     assert shell("pidof", APP).strip() == pid, "FlClash changed during recovery"
     return pid
 
@@ -1072,11 +1079,13 @@ if __name__ == "__main__":
                 patch(__name__ + ".tunnel_present", side_effect=[False, True, False, False]), \
                 patch(__name__ + ".chrome_window", side_effect=["permissioncontroller/", "FlClash"] * 3), \
                 patch(__name__ + ".screen", side_effect=[[stop], [other, stop], []]):
-            wait_for_startup("returned dashboard", time.monotonic())
+            assert wait_for_startup("returned dashboard", time.monotonic())
             for _ in range(2):
                 with TestCase().assertRaisesRegex(RuntimeError, "unexpected permission request"):
                     wait_for_startup("ambiguous permission", time.monotonic())
             click.assert_not_called()
+        with patch(__name__ + ".tunnel_present", return_value=False):
+            assert not wait_for_startup("expired", time.monotonic() - 21)
         with TestCase().assertRaisesRegex(AssertionError, "missing post-interruption positive control"):
             check_interrupted_delivery(False, 0)
         with TestCase().assertRaisesRegex(AssertionError, "UDP delivered after VPN interruption"):
