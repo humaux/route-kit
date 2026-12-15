@@ -53,7 +53,7 @@ def loaded():
         conn.close()
 
 
-def observe(n, label, profile, refresh=None, *, early=False):
+def observe(n, label, profile, refresh=None, *, early=False, cold=None):
     # Preserve first-match order. Route the three forwarding decisions to named local reject sinks.
     providers = profile["rule-providers"]
     cfg = {"mode": "rule", "log-level": "info", "ipv6": True, "find-process-mode": "off",
@@ -87,6 +87,10 @@ def observe(n, label, profile, refresh=None, *, early=False):
                         assert set(providers) == set(files) | {"custom"} and len(files) == 9
                         assert all(p["type"] == "inline" and p["payload"] for p in providers.values())
                         break
+                    if cold is not None:
+                        # Match the first successful controller response used for inline sets.
+                        assert set(counts) <= set(providers)
+                        break
                     if sorted(counts) == sorted(providers) and min(counts.values()) > 0:
                         break
                 except OSError:
@@ -110,7 +114,8 @@ def observe(n, label, profile, refresh=None, *, early=False):
                 priority = ("udp3478", "s10", "s11")
                 front = [next(i for i in order if cases[i][0] == k) for k in priority]
                 order = front + [i for i in order if i not in front]
-            trials = order * 2 if label == "embedded" else order
+            paired = label == "embedded" or cold is not None
+            trials = order * 2 if paired else order
             for seq, i in enumerate(trials):
                 turn = seq // len(cases)
                 key, network, host, port = cases[i]
@@ -144,11 +149,18 @@ def observe(n, label, profile, refresh=None, *, early=False):
                 rows.append([first, action, chosen])
                 if label == "embedded" and (key in ("s01", "s10", "s11", "s25", "udp3478") or rows[-1] != file[i]):
                     print("RESULT-MS", n, turn, key, offset, first, action, flush=True)
+                if cold is not None and (key == "udp3478" or rows[-1] != cold[i]):
+                    print("CONTROL-MS", n, turn, key, offset, first, action, flush=True)
             if label == "embedded":
                 assert proc.poll() is None
                 hits = {"rk-"+x[0] for x in rows if x[0] != "Match"}
                 assert hits == set(files)
                 print("INLINE-HITS", len(hits), "of", len(files), "custom preserved", flush=True)
+            if cold is not None:
+                after = loaded()
+                assert set(after) == set(providers) and min(after.values()) > 0
+                print("FIRST-COUNTS", n, sum(c > 0 for c in counts.values()), len(after), flush=True)
+            if paired:
                 assert sorted(order) == list(range(len(cases)))
                 return [[row for _, row in sorted(zip(order, run))] for run in
                         (rows[:len(cases)], rows[len(cases):])]
@@ -180,6 +192,18 @@ for key in ("open", "quic"):
 for i, case in enumerate(original):
     assert file[i][:2] == [case["set"] or "Match", case["action"]], i+1
 print("PAIRED", len(cases), "preserved", len(original))
+
+# Each file profile is compared to its own fully loaded baseline.
+controls = []
+for j in range(3):
+    for n, label, profile, baseline in ((11 + j * 2, "rk-first", online, file),
+                                         (12 + j * 2, "ar-first", public, agent)):
+        pair = observe(n, label, profile, early=True, cold=baseline)
+        for turn, group in enumerate(pair):
+            assert len(group) == len(baseline) == 80
+            diff = [case[0] for case, x, y in zip(cases, group, baseline) if x != y]
+            print("CONTROL-DIFF", n, label, turn, len(group), diff, flush=True)
+            controls.append(not diff)
 
 
 def check_refresh(n, label, profile, expected):
@@ -345,3 +369,4 @@ check_refresh(4, "six", public, agent)
 check_refresh(5, "nine", online, file)
 assert file == inline == again, "initial or repeat matches diverged"
 assert all(file == a == b for a, b in trials.values()), "cold or repeat matches diverged"
+assert len(controls) == 12 and all(controls), "file-backed startup results diverged"
