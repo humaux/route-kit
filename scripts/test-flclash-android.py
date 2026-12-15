@@ -659,7 +659,9 @@ def probes(phase, bound, guards):
     off_list = 3479
     if HTTP_NODE and phase.endswith(("-cellular", "-wifi")):
         off_list = 3480 if phase.endswith("-cellular") else 3481
-    for port in (off_list, *guards):
+    # Leave Brave on its positive control page for the subsequent VPN interruption.
+    ports = (*guards, off_list) if BROWSER == BRAVE and phase == "restart" else (off_list, *guards)
+    for port in ports:
         blocked = bound and (port in guards or HTTP_NODE)
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=blocked)
@@ -701,8 +703,18 @@ def brave_controls():
     policy("default")
     check_tunnel()
     assert shell("pidof", APP).strip() == vpn_pid, "FlClash restarted during policy restoration"
-    print("Brave restarted with UDP restriction and restored the default on the same FlClash process", flush=True)
-    # The regular bound probes below must regain the mapping on 3479 and show guard rejections.
+    return vpn_pid
+
+
+def check_brave_session(connected, expected=None):
+    check_lockdown(False)
+    assert tunnel_present() == connected, "unexpected FlClash route during Brave comparison"
+    pid = shell("pidof", BRAVE).strip()
+    active = re.search(r"^\s*Active default network:\s*(\d+)\s*$", shell("dumpsys", "connectivity"), re.M)
+    assert pid.isdecimal() and active, "missing Brave process or Android default network"
+    session = (pid, active[1])
+    assert expected is None or session == expected, "Brave process or Android default network changed"
+    return session
 
 
 def check_lockdown(enabled):
@@ -926,8 +938,9 @@ def trial(bound, *, restarted=False, lockdown=False):
     check_tunnel()
     guards = (3478, 19302)
     restored = BROWSER == BRAVE and bound and not restarted
+    interrupted = BROWSER == BRAVE and restarted
     if restored:
-        brave_controls()
+        vpn_pid = brave_controls()
         open_app()
         item("Stop")
     if restarted or restored:
@@ -939,7 +952,22 @@ def trial(bound, *, restarted=False, lockdown=False):
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
+    if interrupted:
+        check_lockdown(False)
+        check_tunnel()
     probes(phase, bound, guards)
+    if restored:
+        assert shell("pidof", APP).strip() == vpn_pid, "FlClash changed during restored Brave probes"
+        check_tunnel()
+        print("Brave restarted with UDP restriction and restored the default on the same FlClash process", flush=True)
+    if interrupted:
+        session = check_brave_session(True)
+        policy("disable_non_proxied_udp")
+        check_brave_session(True, session)
+        measure("brave-connected-restricted-3479", True, target=3479)
+        open_app()
+        check_brave_session(True, session)
+        assert shell("pidof", APP).strip() == new, "FlClash changed before Brave interruption"
     if STARTUP and restarted:
         if lockdown:
             interrupt_vpn(phase, True, new)
@@ -959,6 +987,15 @@ def trial(bound, *, restarted=False, lockdown=False):
     tap(item("Stop"))
     item("Start")
     assert "dev tun0" not in shell("ip", "-4", "route", "show", "table", "all")
+    if interrupted:
+        check_brave_session(False, session)
+        measure("brave-stopped-restricted-3479", True, target=3479)
+        check_brave_session(False, session)
+        policy("default")
+        check_brave_session(False, session)
+        measure("brave-stopped-default-3479", False, target=3479)
+        check_brave_session(False, session)
+        print("Brave restored UDP 3479 on the same process and network with the VPN stopped", flush=True)
 
 
 def run():
@@ -1121,6 +1158,19 @@ if __name__ == "__main__":
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
+        with patch(__name__ + ".check_lockdown") as lockdown, patch(__name__ + ".tunnel_present") as route, \
+                patch(__name__ + ".shell", side_effect=["42", "Active default network: 100"] * 4):
+            route.return_value = True
+            session = check_brave_session(True)
+            assert session == ("42", "100")
+            with TestCase().assertRaisesRegex(AssertionError, "unexpected FlClash route"):
+                check_brave_session(False, session)
+            route.return_value = False
+            check_brave_session(False, session)
+            for changed in (("43", "100"), ("42", "101")):
+                with TestCase().assertRaisesRegex(AssertionError, "process or Android default network changed"):
+                    check_brave_session(False, changed)
+            lockdown.assert_called_with(False)
         # A successful VIEW launch can leave the first navigation behind a system prompt.
         with patch("mobile_ice.adb"), patch("mobile_ice.shell", return_value="Status: ok") as view, \
                 patch("mobile_ice.time") as clock, \
