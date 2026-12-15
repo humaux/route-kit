@@ -751,6 +751,8 @@ def wait_for_shutdown(phase):
 def interrupt_vpn(phase, lockdown, vpn_pid):
     check_lockdown(lockdown)
     check_tunnel()
+    # The settings changed on a running VPN. Check a fresh mapping under the new policy.
+    measure(phase + "-connected-3479", False, package=BROWSER, target=3479)
     check_chrome("before interruption " + phase)
 
     def stop():
@@ -807,10 +809,14 @@ def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
-        shell("am", "force-stop", APP)
+        if STARTUP and lockdown:
+            interrupt_vpn("lockdown", True, old)
+        else:
+            shell("am", "force-stop", APP)
         if STARTUP:
             phase = "lockdown" if lockdown else "ordinary"
-            wait_for_shutdown(phase)
+            if not lockdown:
+                wait_for_shutdown(phase)
             check_lockdown(lockdown)
             if lockdown:
                 count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
@@ -870,20 +876,11 @@ def trial(bound, *, restarted=False, lockdown=False):
         leave_requests()
     probes(phase, bound, guards)
     if STARTUP and restarted:
-        # A route alone does not prove that a newly protected browser can send UDP.
-        # Both runs must first get a mapping on 3479 under their current settings.
-        interrupt_vpn(phase, lockdown, new)
-        open_app(cold=True)
-        tap(item("Dashboard"))
-        tap(item("Rule"))
-        tap(item("Start"))
-        item("Stop")
-        wait_for_startup(phase, time.monotonic())
+        # Use the two existing shutdowns after changing protection, with no extra VPN starts.
         check_chrome("before changing VPN protection " + phase)
         set_lockdown(not lockdown)
         if lockdown:
-            shell("am", "force-stop", APP)
-            wait_for_shutdown("restored")
+            interrupt_vpn("ordinary", False, new)
             measure("restored-off-19303", False, package=BROWSER, target=19303)
             assert not tunnel_present()
             check_lockdown(False)
