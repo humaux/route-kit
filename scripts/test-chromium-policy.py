@@ -14,16 +14,25 @@ def prepare():
     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
                    "http://127.0.0.1:18089/", APP)
     assert "Status: ok" in launch, "Chromium did not launch"
-    for _ in range(8):
-        nodes = screen(APP)
+    observed = set()
+    for _ in range(12):
+        views = screen(None)
+        nodes = [n for n in views if n.get("package") == APP]
+        observed.update(n.get("resource-id", "").split("/")[-1] for n in nodes
+                        if re.fullmatch(r"[\w.]+:id/[a-z_0-9]+", n.get("resource-id", "")))
         if select(nodes, "url_bar") is not None:
             print("Chromium 160.0.8195.0 ready", flush=True)
             return
         dismiss = select(nodes, "No thanks", "Not now")
         if dismiss is not None:
             tap(dismiss)
-    print("Chromium setup controls", sorted({n.get("resource-id", "").split("/")[-1]
-          for n in nodes if n.get("resource-id", "").startswith(APP + ":id/")})[:24], flush=True)
+    history = shell("dumpsys", "activity", "exit-info", APP)
+    exits = re.findall(r"process=org\.chromium\.chrome reason=(\d+) .*?status=(\d+)\b", history)
+    focus = next((line for line in shell("dumpsys", "window").splitlines() if "mCurrentFocus=" in line), "")
+    kind = next((s for s in ("Application Error", "Application Not Responding", "launcher", "permissioncontroller",
+                             "FirstRunActivity", APP + "/") if s in focus), "other")
+    print("Chromium setup", kind, "running", shell("pidof " + APP + " || true").strip().isdecimal(),
+          "exits", exits[:2], "controls", sorted(observed)[:30], flush=True)
     raise RuntimeError("Chromium address bar missing")
 
 
