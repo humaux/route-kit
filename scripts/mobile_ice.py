@@ -215,11 +215,16 @@ def binding(data, peer):
 
 def interrupt_gathering(udp, stop):
     stop()
-    return 0
+    # ADB is synchronous. Only count new arrivals after an empty receive queue.
+    queued = 0
+    while wait_for_io([udp], [], [], 0)[0]:
+        if binding(*udp.recvfrom(4096)):
+            queued += 1
+    return queued
 
 
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
-            incoming=None, next_port=None, startup=None):
+            incoming=None, next_port=None, startup=None, interrupt=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE
@@ -268,6 +273,7 @@ setTimeout(() => finish("timeout"), %d);
         benchmark = []
         ready = threading.Event()
         page_written = threading.Event()
+        reloaded = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -287,6 +293,8 @@ setTimeout(() => finish("timeout"), %d);
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 if self.path == "/":
+                    if page_written.is_set():
+                        reloaded.set()
                     self.wfile.write(page)
                     page_written.set()
 
@@ -306,6 +314,7 @@ setTimeout(() => finish("timeout"), %d);
                     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
                     assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
+                queued = None
                 udp.settimeout(0.3)
                 deadline = time.monotonic() + (60 if ios or startup else 25)
                 while time.monotonic() < deadline:
@@ -316,9 +325,17 @@ setTimeout(() => finish("timeout"), %d);
                             break
                         continue
                     if binding(data, peer):
+                        if interrupt and queued is None:
+                            # Withhold the first reply so this same ICE gathering spans VPN loss.
+                            assert not state, "ICE already ended before VPN interruption"
+                            queued = interrupt_gathering(udp, interrupt)
+                            print("ICE interruption", label, f"initial=1 queued={queued}",
+                                  "finished during stop", bool(state), flush=True)
+                            continue
                         requests += 1
                         if startup and requests == 1:
-                            print("First STUN receipt", label, "route at observation", startup(), flush=True)
+                            print("First STUN after stop" if interrupt else "First STUN receipt",
+                                  label, "route at observation", startup(), flush=True)
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
                         ip = int.from_bytes(socket.inet_aton(mapping), "big")
                         mapped = struct.pack("!HHHHI", 32, 8, 1, peer[1] ^ 0x2112, ip ^ 0x2112a442)
@@ -331,6 +348,9 @@ setTimeout(() => finish("timeout"), %d);
               f"hostVisibility={visibility} benchmarkHost={benchmark}", flush=True)
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
+        if interrupt:
+            assert queued is not None, "no initial STUN request with VPN running"
+            assert not reloaded.is_set(), "page reloaded during VPN interruption"
         if startup:
             assert state in (["complete"], ["complete-mapped"]), "incomplete startup ICE"
             assert requests or state != ["complete-mapped"], "unaccounted startup mapping"

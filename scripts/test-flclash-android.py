@@ -709,14 +709,43 @@ def wait_for_shutdown(phase):
     assert not running and not route, "FlClash not down for off control"
 
 
+def interrupt_vpn(phase, lockdown, old):
+    if not lockdown:
+        # The preceding dashboard stop left the bound profile in this process.
+        tap(item("Start"))
+        item("Stop")
+        deadline = time.monotonic() + 20
+        while not tunnel_present() and time.monotonic() < deadline:
+            time.sleep(0.25)
+    check_lockdown(lockdown)
+    check_tunnel()
+    check_chrome("before interruption " + phase)
+
+    def stop():
+        nonlocal browser
+        browser = shell("pidof", BROWSER).strip()
+        assert browser.isdecimal(), "missing browser at first STUN request"
+        assert old.isdecimal() and shell("pidof", APP).strip() == old, "FlClash changed before interruption"
+        check_tunnel()
+        shell("am", "force-stop", APP)
+        wait_for_shutdown(phase)
+
+    browser = None
+    count = measure(phase + "-interrupted-3482", False, package=BROWSER, target=3482,
+                    startup=tunnel_present, interrupt=stop)
+    assert shell("pidof", BROWSER).strip() == browser, "browser changed during interruption"
+    assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
+    if lockdown:
+        assert count == 0, "UDP delivered after VPN interruption under lockdown"
+
+
 def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
-        shell("am", "force-stop", APP)
         if STARTUP:
             phase = "lockdown" if lockdown else "ordinary"
-            wait_for_shutdown(phase)
+            interrupt_vpn(phase, lockdown, old)
             check_lockdown(lockdown)
             if lockdown:
                 count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
@@ -726,6 +755,8 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert not tunnel_present()
             check_lockdown(lockdown)
             check_chrome("with VPN down " + phase)
+        else:
+            shell("am", "force-stop", APP)
         open_app()
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
