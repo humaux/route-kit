@@ -217,7 +217,7 @@ jobs:
           node scripts/test-browser-ice.js --local
           node scripts/test-client-pages.js --check-proxy
           node scripts/test-browser-ice.js --public
-      - name: Compare FlClash 0.9.5 with and without a desktop TUN
+      - name: Compare FlClash 0.9.6 with and without a desktop TUN
         env:
           NODE_PATH: ${{ runner.temp }}/node_modules
         run: |
@@ -227,16 +227,16 @@ jobs:
           case "$RUNNER_OS/$RUNNER_ARCH" in
             Windows/X64)
               asset=windows-amd64-portable.zip
-              sha=22a8ea30a54240dd16722f2e3b02015e5758a0c5e200eb53632c468db88ab93c ;;
+              sha=e97f6081abb32f0ea2b9ad5a3ceb960d4b12fea7708e2df353f9a1f760826ddd ;;
             macOS/ARM64)
               asset=macos-arm64.dmg
-              sha=0a350209c2a1ef8d181a3d0dd563ae8f86aece161f5a4e8554683caf5020bd82 ;;
+              sha=ca57f25f2f24f5c5a1891951204a7ab1b41c4676b831ddeda8e8d27f0aa1a899 ;;
             macOS/X64)
               asset=macos-amd64.dmg
-              sha=69d68de2c4da721e554d03f9529521afb4b75334d87306be8906416e6af6fab8 ;;
+              sha=f7bd5b07b863c750656603ec85830f3a8d0389a779de2c5bdbaf4152b3cce408 ;;
             *) exit 1 ;;
           esac
-          curl -fsSL --retry 2 --max-time 90 "https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-$asset" -o "$asset"
+          curl -fsSL --retry 2 --max-time 90 "https://github.com/concord-net/FlClash/releases/download/v0.9.6/FlClash-0.9.6-$asset" -o "$asset"
           test "$(openssl dgst -sha256 < "$asset" | awk '{print $NF}')" = "$sha"
           if [[ "$RUNNER_OS" == Windows ]]; then
             pwsh -NoProfile -Command 'Expand-Archive -LiteralPath windows-amd64-portable.zip -DestinationPath flclash'

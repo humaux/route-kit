@@ -348,8 +348,8 @@ install_brave() {
 }
 
 check_client com.follow.clash/.MainActivity \
-  https://github.com/concord-net/FlClash/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk \
-  fae678434875ef83d93ca4fd73b7ed165933f627ee36f498fb122c5baa9e2a3d
+  https://github.com/concord-net/FlClash/releases/download/v0.9.6/FlClash-0.9.6-android-amd64.apk \
+  a38c843e44191189b056dae6f61c0780b1f67ab4529ac2bdedcba15f041d7bd2
 if [[ ${1:-} == --flclash ]]; then
   if [[ ${2:-} == brave ]]; then install_brave; fi
   python3 scripts/test-flclash-android.py "${2:-webview}"
