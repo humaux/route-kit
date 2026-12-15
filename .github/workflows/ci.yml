@@ -484,6 +484,48 @@ jobs:
           name: dist-native
           path: dist/
 
+  concord-comparison:
+    if: github.event_name == 'workflow_dispatch'
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-native
+          path: dist/
+      - name: Exercise public rule snapshots with isolated local destinations
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS >/dev/null)
+          curl -fsSL --max-time 90 --retry 2 https://github.com/concord-net/FlClash/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.deb -o client.deb
+          echo "e5ebe87a9132f01922796ca0c36bebc8f57a669e66c853ec2e5e50afaceed239  client.deb" | sha256sum --check
+          dpkg-deb -x client.deb package
+          core=$(find package -type f -name FlClashCore)
+          test -x "$core"
+          install -m 0755 "$core" ./FlClashCore
+          mkdir public-probe
+          sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > public-probe/online.js
+          node scripts/test-mihomo-override.js public-probe/online.js public-probe/online.json dist/mihomo/ v2026.12.09
+          node scripts/test-flclash.js dist/route-kit-flclash.js public-probe/online.js dist/mihomo/ public-probe/embedded.json
+          base=https://raw.githubusercontent.com/ryuu-restart/agent-route/d7bafef641247d219e002e9f54777bf87eaf352a/mihomo
+          for name in private reject proxy direct cn-ip webrtc-guard; do
+            curl --proto '=https' --max-time 40 -fsS "$base/$name.yaml" -o "public-probe/$name.yaml"
+          done
+          printf '%s\n' \
+            'cf90beec68da49318d2c94b5ccf1cc68b12dad979cc0bbec3ba5afb0b16ebd3a  public-probe/private.yaml' \
+            '03385c84fcf098568f2174263542462d873ecb2e0da5640afb37afd1c544dbd3  public-probe/reject.yaml' \
+            'd1cb20f352861523e5a8ea483f3cb7a4a23938d2efd85f1db97c449d995962c3  public-probe/proxy.yaml' \
+            'de3544d75ae786a015d7f5d345f2e32d37bd8bed8148dab1c4027c3b3bf47715  public-probe/direct.yaml' \
+            '3adc5a1603a047007c206a3cc2c61c3b239a80cca4eb1d1354fc71c01c1ecf0e  public-probe/cn-ip.yaml' \
+            '34ed50e915b356feb90368b5d5d2df88acda37b53d7ff99a26b68a4e6d3b103f  public-probe/webrtc-guard.yaml' | sha256sum --check
+          sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            sh -ec 'ip link set lo up; exec runuser -u "$1" -- python3 -I scripts/observe-public-rules.py' sh "$(id -un)"
+
   android-clients:
     needs: rules
     runs-on: ubuntu-latest
