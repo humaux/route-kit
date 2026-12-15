@@ -80,6 +80,10 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
 |---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
+| FlClash | [0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) | Android 15 模拟器 | 普通配置经本地镜像从 URL 导入一个脚本 | Chrome 124 的[在线版](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582230)在重启和模拟切网后仍命中防护规则。[内置版](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582212)在采集中断开 VPN 并排空队列后，本地端普通组收到 1 次请求，同时启用始终开启 VPN 和阻止非 VPN 连接的组收到 0 次。真机和公网未测。 |
+| FlClash | 0.9.6 | Android 12L 模拟器 | 绑定在线脚本，分别对照浏览器与节点 | [Brave](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582126) 在同一 VPN 进程中对 UDP 3479 的默认、限制非代理 UDP、重启浏览器、恢复默认四组收包数为 2、0、0、1。默认组本地候选只显示 mDNS。[WebView 可用 UDP 时](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582190)获得模拟映射，换成[仅支持 TCP 的节点](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582140)后，3479 命中网络规则并被拒绝。 |
+| FlClash | 0.9.6 随附内核 | Windows、macOS | 仅用隔离配置和临时 Chrome | [Windows](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152822031596) 和 [macOS](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152822032030) 各测五种状态。默认组的本地候选均只显示 mDNS，均取得模拟映射。限制非代理 UDP 后，两端各五次均无候选，测试端均未收包。未测桌面界面导入。 |
+| FlClash | 0.9.6 随附内核 | Linux x86_64 | 在隔离回环网络中比较同版文件与内置规则 | 两组各启动六次。内置版首轮有 [13/480](https://github.com/humaux/route-kit/actions/runs/49628618162/job/152847711926) 和 [11/480](https://github.com/humaux/route-kit/actions/runs/49630582336/job/152853714109) 项应拒绝却命中代理兜底。同进程复测均与已加载的文件版一致。这两组内置版的 24 次 UDP 3478 都命中防护规则。未验证 Linux 图形界面。 |
 | FlClash | 0.9.5（模拟器） | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` 或 `route-kit-flclash.js` | `v2026.12.13.1` 在线脚本经本地镜像导入后，模拟器 VPN 内验证了 3478 拒绝和 3479 放行。[Brave 1.101.63 另测](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762531)中，限制非代理 UDP 后及重启后，放行端口 3479 均采集完成且零送达。内置版经本机链接导入，[Chrome 124](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762507) 和 [WebView](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762686) 在 `17c44af` 的冷启动样本中，普通模式和系统断网保护模式下的本地 STUN 收包分别为 1 和 0。在同一页面[采集期间停机](https://github.com/humaux/route-kit/actions/runs/49578662605)后，普通模式下两端各再收到 1 次请求，开启保护后均为 0。真机与公网另测 |
 | FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
 | Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
@@ -92,6 +96,10 @@ route-kit 发布的是规则数据（Mihomo `.mrs`、Surge 文本、sing-box `.s
 | v2rayNG | 2.3.15（模拟器） | Android | 用两个资源 URL 下载 dat，剪贴板导入 JSON 正文 | CI 验证 10 条规则往返、锁定规则保序及未锁定规则替换。客户端内下载 dat 和 VPN 未测 |
 
 ### 链接入口与实测边界（2026-12-12）
+
+2026-12-15 增补。FlClash 0.9.6 改用 [Concord](https://github.com/concord-net/concord/blob/1a5fa60285bc2a864a5cd539c55a81f13b31eba0/docs/compatibility.md)。Android 的 [VPN 地址](https://github.com/concord-net/FlClash/blob/dc3f620159197a3bfeb99f6d70185266d314de42/android/service/src/main/java/com/follow/clash/service/VpnService.kt#L238-L243)仍在测试网段。[在线版未绑定时](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582230)，本地测试端在 3478 和 19302 收到请求。绑定后这两个端口均有 `rk-webrtc-guard` 拒绝记录，3479 仍能获得模拟映射。重启后，模拟蜂窝的 19303 和回到 Wi-Fi 后的 19304 也分别命中拒绝规则。Chrome 向页面提供的本地候选仍是数字地址。[内置版冷启动](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582212)两组首查均已有路由，不能据此判断路由建立前的行为。
+
+桌面端的仅 TCP 节点对照保留了 `MATCH` 后的 UDP 兜底。[Concord 配置检查](https://github.com/concord-net/concord/blob/1a5fa60285bc2a864a5cd539c55a81f13b31eba0/crates/config/src/profile/rules.rs#L182-L190)会把 `MATCH` 后的规则计入 `rule_unreachable` 提示。请同时核对实际匹配日志。[Windows 的这组测试](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152822031596)记录了这条提示，UDP 3479 仍命中 `Network(udp)` 并被拒绝，3478 则由 `rk-webrtc-guard` 拒绝。
 
 优先在对应的脚本、配置或规则编辑器中粘贴 URL。固定版本不会随刷新跨版。使用 latest 时，客户端要重新获取入口才能看到新版本。节点订阅保持原样。
 

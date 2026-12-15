@@ -340,21 +340,19 @@ function bindingReply(packet, port) {
   return response;
 }
 
-async function checkDesktopUDP(tunAddress) {
-  for (const profileMode of ["default", "udp-launch"]) {
-    const sample = await localUDP(profileMode, null, true, bindingReply);
-    const { state, requests, candidates } = sample;
-    const result = summarize(candidates, null, null, { state });
-    const { host, mdns, benchmarkHost, hostVisibility } = result;
-    const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === "192.0.2.1");
-    const tunHost = !!tunAddress && candidates.some(c => c.type === "host" && candidateIP(c.address) === tunAddress);
-    console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, hostVisibility, benchmarkHost, tunHost }));
-    assert.equal(state, "complete");
-    assert.equal(mapped, profileMode === "default");
-    assert.equal(requests > 0, mapped);
-    if (profileMode === "default") assert.equal(hostVisibility, "mdns-only");
-    else assertRestricted(sample, result);
-  }
+async function checkDesktopUDP(context, profileMode, tunAddress) {
+  const sample = await localUDP(profileMode, await context.newPage(), true, bindingReply);
+  const { state, requests, candidates } = sample;
+  const result = summarize(candidates, null, null, { state });
+  const { host, mdns, benchmarkHost, hostVisibility } = result;
+  const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === "192.0.2.1");
+  const tunHost = !!tunAddress && candidates.some(c => c.type === "host" && candidateIP(c.address) === tunAddress);
+  console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, hostVisibility, benchmarkHost, tunHost }));
+  assert.equal(state, "complete");
+  assert.equal(mapped, profileMode === "default");
+  assert.equal(requests > 0, mapped);
+  if (profileMode === "default") assert.equal(hostVisibility, "mdns-only");
+  else assertRestricted(sample, result);
 }
 
 async function checkDefaultUDP(proxied = true) {
@@ -408,6 +406,22 @@ async function main() {
   const mode = process.argv[2];
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
+    const timeout = new errors.TimeoutError("private navigation details");
+    const report = console.error, diagnostics = [];
+    let closed = 0;
+    try {
+      console.error = (...args) => diagnostics.push(args);
+      await assert.rejects(collectICE({
+        async route() {},
+        async goto() { throw timeout; },
+        isClosed() { return false; },
+        async close() { closed++; }
+      }, 3479), error => error === timeout);
+    } finally {
+      console.error = report;
+    }
+    assert.deepEqual(diagnostics, [["ICE fixture navigation failed", "before-intercept", "timeout"]]);
+    assert.equal(closed, 1);
     // Playwright resolves goto() for HTTP errors. Such a document must never reach ICE.
     for (const status of [503, 200]) {
       await assert.rejects(collectICE({

@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import signal
 import sys
 import threading
@@ -249,6 +250,16 @@ def enter(text):
     if BROWSER != CHROME:
         shell("input", "text", text.replace(" ", "%s"))
         return
+    if text == STATEMENT:
+        # Verify both the displayed statement (caller) and the complete value before confirming.
+        editor = field()
+        assert editor.get("focused") == "true" and not editor.get("text")
+        result = shell("am", "instrument", "-w", "-r", "-e", "statement", shlex.quote(STATEMENT),
+                       "test.routekit/.Fixture")
+        assert "INSTRUMENTATION_RESULT: entered=true" in result and "INSTRUMENTATION_CODE: -1" in result
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == STATEMENT,
+             "completed restatement")
+        return
     # Android 15 needs short chunks. A stale UI snapshot must not replay a chunk.
     sent = 0
     for _ in range(14):
@@ -291,6 +302,53 @@ def accept_statement():
     item("Dashboard")
 
 
+def private_row(nodes):
+    # Identify label and switch together. A prior scroll's vertical offset is not an identity.
+    app = [n for n in nodes if n.get("package") == APP]
+    labels = [n for n in app if label(n).split("\n")[0] == "Bypass private addresses"]
+    if len(labels) != 1:
+        return None
+    row = labels[0]
+    _, top, _, bottom = bounds(row)
+    toggles = [n for n in app if n.get("checkable") == "true" and
+               abs(sum(bounds(n)[1::2]) - (top + bottom)) < 70]
+    if len(toggles) == 1:
+        return row, toggles[0].get("checked")
+
+
+def include_fixture():
+    item("Bypass private addresses", scroll=True)
+    # v0.9.6 ListItem.toggle also accepts a press on the labelled row. Never toggle twice.
+    pressed = False
+    try:
+        for _ in range(7):
+            nodes = screen(None)
+            pair = private_row(nodes)
+            if not pair:
+                continue
+            row, checked = pair
+            if checked == "false":
+                print("Verified private bypass off, changed", pressed, flush=True)
+                return
+            if not pressed and checked == "true":
+                assert chrome_window() == "FlClash"
+                bottom = max(bounds(n)[3] for n in nodes if n.get("package") == APP)
+                _, top, _, end = bounds(row)
+                print("Private row", top, end, "viewport end", bottom, flush=True)
+                if end > bottom * 0.86:
+                    # Keep this tap clear of the system navigation area and re-read after scrolling.
+                    shell("input", "swipe", "505", str(bottom * 2 // 3), "505", str(bottom // 2), "450")
+                    continue
+                tap(row)
+                pressed = True
+        raise RuntimeError("private bypass not confirmed off")
+    except Exception:
+        events = shell("logcat", "-b", "events", "-d", "-s", "am_crash:I", "am_anr:I")
+        print("Private bypass press", pressed, "window", chrome_window(), "crash or ANR", APP in events,
+              "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
+        raise
+
+
 def configure():
     if BROWSER == CHROME:
         # The Play image reboots after FlClash consent. Require that state to persist.
@@ -307,16 +365,7 @@ def configure():
     tap(item("Advanced configuration"))
     tap(item("Network"))
     # The emulator routes the local STUN fixture via a private address.
-    row = item("Bypass private addresses", scroll=True)
-    top = int(re.findall(r"\d+", row.get("bounds"))[1])
-
-    def switch():
-        return find(lambda n: n.get("checkable") == "true" and
-                    abs(int(re.findall(r"\d+", n.get("bounds"))[1]) - top) < 35, "private route switch")
-
-    if switch().get("checked") == "true":
-        tap(switch())
-    assert switch().get("checked") == "false"
+    include_fixture()
     shell("input", "keyevent", "BACK")
     shell("input", "keyevent", "BACK")
     tap(item("Dashboard"))
@@ -1025,6 +1074,23 @@ if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
         from unittest import TestCase
         from unittest.mock import patch
+
+        row = {"package": APP, "text": "Bypass private addresses", "bounds": "[0,310][510,430]"}
+        toggle = {"package": APP, "checkable": "true", "checked": "true", "bounds": "[600,340][780,400]"}
+        assert private_row([row, toggle]) == (row, "true")
+        assert private_row([row, toggle, toggle]) is None
+        assert private_row([row, dict(toggle, package=CHROME)]) is None
+        assert private_row([dict(row, bounds="[0,500][510,620]"), toggle]) is None
+        view = {"package": APP, "bounds": "[0,0][1080,1920]"}
+        edge = [view, dict(row, bounds="[0,1790][510,1920]"), dict(toggle, bounds="[600,1810][780,1900]")]
+        with patch(__name__ + ".item"), patch(__name__ + ".chrome_window", return_value="FlClash"), \
+                patch(__name__ + ".shell") as command, \
+                patch(__name__ + ".screen", side_effect=[edge, [view, row, toggle], [view, row, toggle],
+                                                         [view, row, dict(toggle, checked="false")]]), \
+                patch(__name__ + ".tap") as click:
+            include_fixture()
+            assert command.call_args_list[0].args[:2] == ("input", "swipe")
+            click.assert_called_once_with(row)
 
         offer = [{"package": APP, "content-desc": text, "clickable": "true", "enabled": "true"}
                  for text in ("New version found", "Don't remind me again", "Update")]

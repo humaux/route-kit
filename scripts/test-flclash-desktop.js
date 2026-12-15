@@ -3,6 +3,7 @@
 // Manual CI only. Use the desktop release's own IPC and disposable home.
 // No default route, capture of system DNS, external STUN or real subscription.
 const assert = require("node:assert/strict");
+const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
@@ -13,9 +14,9 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { checkDesktopUDP, withChrome, collectICE } = require("./test-browser-ice");
 const defaultIP = "198.18.0.1", peer = "198.18.0.2", customIP = "198.19.0.1";
 
-// FlClash v0.9.5 core/server.go uses length-prefixed JSON. Events can
-// arrive between replies. Keep just one command in flight.
-function controller(socket, decisions) {
+// FlClash v0.9.6 lib/core/desktop/ipc_auth.dart and lib/core/api/core_client.dart.
+// Only the child launched by this test gets the one-use key, over stdin.
+async function controller(socket, key, decisions) {
   const chunks = socket[Symbol.asyncIterator]();
   let buf = Buffer.alloc(0);
   async function read(n) {
@@ -28,32 +29,63 @@ function controller(socket, decisions) {
     buf = buf.subarray(n);
     return frame;
   }
-  let seq = 0;
-  return async (method, args) => {
-    const id = String(++seq);
-    const body = Buffer.from(JSON.stringify({ id, method, arguments: args }));
+  function write(body) {
     const header = Buffer.alloc(4);
     header.writeUInt32LE(body.length);
-    socket.setTimeout(15000);
     socket.write(Buffer.concat([header, body]));
+  }
+  socket.setTimeout(15000);
+  assert.equal((await read(4)).readUInt32LE(), 16);
+  const first = await read(16), second = randomBytes(16);
+  const proof = role => createHmac("sha256", key).update("concord-ipc/1")
+    .update(Buffer.from([role])).update(first).update(second).digest();
+  write(Buffer.concat([second, proof(2)]));
+  assert.equal((await read(4)).readUInt32LE(), 32);
+  assert.ok(timingSafeEqual(await read(32), proof(1)));
+
+  let seq = 0, sub, watch;
+  function send(method, params, id) {
+    write(Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params })));
+  }
+  async function call(method, params = {}) {
+    const id = ++seq;
+    socket.setTimeout(15000);
+    send(method, params, id);
     for (;;) {
       const n = (await read(4)).readUInt32LE();
       assert.ok(n && n <= 64 * 1024 * 1024);
       const msg = JSON.parse(await read(n));
-      if (msg.method === "message") {
-        for (const { type, data } of msg.arguments) {
-          if (type !== "log") continue;
-          const hit = /^\[UDP\] 198\.18\.0\.1:\d+ --> 198\.18\.0\.2:(3478|3479) match (.+) using REJECT$/.exec(data.Payload);
+      assert.equal(msg.jsonrpc, "2.0");
+      if (msg.method === "$/event") {
+        if (msg.params.sub !== sub) continue;
+        assert.ok(!msg.params.dropped && !msg.params.resync);
+        for (const { text } of msg.params.data) {
+          const hit = /^\[UDP\] 198\.18\.0\.1:\d+ --> 198\.18\.0\.2:(3478|3479) match (.+) using REJECT$/.exec(text);
           if (hit) decisions.add(hit[1] + " " + hit[2]);
         }
+        send("$/credit", { sub, n: 1 });
         continue;
       }
       socket.setTimeout(0);
       assert.equal(msg.id, id);
       assert.ok(!msg.error, method);
-      return;
+      if (method === "log.watch") {
+        sub = msg.result.sub;
+        assert.ok(Number.isSafeInteger(sub) && sub > 0);
+        watch = id;
+      }
+      return msg.result;
     }
+  }
+  const hello = await call("core.hello", {
+    protocol: { min: 1, max: 1 }, client: { name: "route-kit", version: "1" }
+  });
+  assert.equal(hello.protocol, 1);
+  call.stopWatching = () => {
+    send("$/cancel", { id: watch });
+    sub = undefined;
   };
+  return call;
 }
 
 async function verifyInterface(expected) {
@@ -77,8 +109,8 @@ function addMacPeerRoute() {
   return () => route("delete");
 }
 
-async function checkGuard(call, decisions, expectedFallback) {
-  // Check the local TUN peer route before asking Chrome to send anything.
+async function checkGuard(context, call, decisions, expectedFallback) {
+  // Check the TUN peer route before asking Chrome to probe that peer.
   const probe = require("node:dgram").createSocket("udp4");
   try {
     probe.connect(3478, peer);
@@ -88,16 +120,16 @@ async function checkGuard(call, decisions, expectedFallback) {
     probe.close();
   }
   decisions.clear();
-  await call("log.start");
-  await withChrome(true, "default", async context => {
-    // One ICE session per port. A shared session may yield just one rule log.
-    for (const port of [3479, 3478]) {
-      const { state, candidates } = await collectICE(await context.newPage(), port, peer);
-      console.log("TUN test port=" + port + " state=" + state);
-      assert.ok(!candidates.some(c => c.type === "srflx"));
-    }
-  });
-  await call("log.stop");
+  await call("log.watch", { level: "info", credit: 16 });
+  // One ICE session per port. A shared session may yield just one rule log.
+  for (const port of [3479, 3478]) {
+    const { state, candidates } = await collectICE(await context.newPage(), port, peer);
+    console.log("TUN test port=" + port + " state=" + state);
+    assert.ok(!candidates.some(c => c.type === "srflx"));
+  }
+  // Drain log frames preceding the reply without restarting the engine.
+  await call("config.general");
+  call.stopWatching();
   // Both destinations are intentionally rejected. Only the rule identifies the guard.
   assert.deepEqual([...decisions].sort(), ["3478 RuleSet(rk-webrtc-guard)", "3479 " + expectedFallback]);
   console.log("TUN test 3478=guard REJECT 3479=" + expectedFallback + " REJECT");
@@ -119,14 +151,17 @@ async function main() {
     server.listen(address);
     await once(server, "listening");
     const connected = once(server, "connection", { signal: AbortSignal.timeout(15000) });
+    const key = randomBytes(16).toString("hex");
     child = spawn(win ? core : "sudo", win ? [address] : ["-n", core, address],
-      { cwd: home, stdio: "ignore" });
+      { cwd: home, stdio: ["pipe", "ignore", "ignore"] });
     exited = once(child, "exit");
+    child.stdin.on("error", () => child.kill());
+    child.stdin.end(key + "\n");
     [socket] = await Promise.race([connected, exited.then(() => { throw Error("core exited"); })]);
     socket.on("timeout", () => socket.destroy());
     const decisions = new Set();
-    const call = controller(socket, decisions);
-    await call("core.init", { "home-dir": home });
+    const call = await controller(socket, key, decisions);
+    await call("core.init", { home });
     const template = fs.readFileSync(path.join(__dirname, "route-kit-mihomo.js.tmpl"), "utf8");
     const profile = require("node:vm").runInNewContext(template + "\nmain({proxies})", {
       proxies: [{ name: "local", type: "http", server: "127.0.0.1", port: 1 }]
@@ -148,18 +183,30 @@ async function main() {
         dns: phase === "custom" ? { "fake-ip-range": customIP + "/16" } : undefined,
         tun: { enable: !!expected, "auto-route": false, "auto-detect-interface": false, "dns-hijack": [] }
       }));
-      await call("config.setup", {});
-      if (phase === "proxy") await call("listener.start");
+      const { warnings } = await call("config.apply");
+      console.log("Concord config warnings=" + warnings.length);
+      for (const { code, path: key, message } of warnings) {
+        const section = /^(rules|tun|dns|proxy-groups|proxies|rule-providers)\b/.exec(key)?.[1];
+        console.log("Concord warning", /^[a-z_]{1,48}$/.test(code || "") ? code : "other",
+          section || "other", "mentions-match=" + /\bmatch\b/i.test(message));
+      }
+      if (phase === "proxy") await call("engine.start");
       await verifyInterface(expected);
       const client = net.connect(17890, "127.0.0.1");
       await once(client, "connect");
       client.destroy();
       console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
-      await checkDesktopUDP(expected);
-      if (phase === "tun" || tcpOnly) {
-        const removeRoute = win ? null : addMacPeerRoute();
+      for (const mode of ["default", "udp-launch"]) {
+        let removeRoute;
         try {
-          await checkGuard(call, decisions, tcpOnly ? "Network(udp)" : "Match");
+          await withChrome(true, mode, async context => {
+            // Prove this browser can send a Binding request before measuring rejection.
+            await checkDesktopUDP(context, mode, expected);
+            if (mode === "default" && (phase === "tun" || tcpOnly)) {
+              if (!win) removeRoute = addMacPeerRoute();
+              await checkGuard(context, call, decisions, tcpOnly ? "Network(udp)" : "Match");
+            }
+          });
         } catch (error) {
           report(error);
           return;
@@ -169,7 +216,7 @@ async function main() {
       }
       await verifyInterface(expected);
     }
-    await call("listener.stop");
+    await call("engine.stop");
   } catch (error) {
     // Keep the primary failure even if shutdown or interface cleanup also fails.
     report(error);
