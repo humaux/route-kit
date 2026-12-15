@@ -11,14 +11,17 @@ import time
 assert __debug__ and os.geteuid() and [i for _, i in socket.if_nameindex()] == ["lo"]
 folder = Path("public-probe")
 original = json.loads(Path("data/samples/first-match.json").read_text())
-cases = [(f"s{i+1:02}", "tcp", s.get("host") or s["ip"], s.get("port", 443)) for i, s in enumerate(original)]
+# Same local control and default TCP port as test-client-routing.js.
+original.append({"host": "router.lan", "set": "private", "action": "DIRECT"})
+cases = [(f"s{i+1:02}", "tcp", s.get("host") or s["ip"], s.get("port", 80)) for i, s in enumerate(original)]
+offlist = next(s["host"] for s in original if s.get("host") and not s["set"])
 cases += [
     ("main", "tcp", "claude.ai", 443), ("site", "tcp", "claude.com", 443),
     ("vendor", "tcp", "anthropic.com", 443), ("api", "tcp", "api.anthropic.com", 443),
     ("news", "tcp", "news.qq.com", 443), ("other", "tcp", "unlisted.invalid", 443),
-    ("keyword", "udp", "stun.unlisted.invalid", 3479), ("open", "udp", "unlisted.invalid", 3479),
+    ("keyword", "udp", "stun." + offlist, 3479), ("open", "udp", offlist, 3479),
     ("private", "udp", "router.lan", 3478), ("plain", "udp", "router.lan", 3479),
-    ("quic", "udp", "unlisted.invalid", 443), ("domestic", "udp", "www.douyin.com", 443),
+    ("quic", "udp", offlist, 443), ("domestic", "udp", "www.douyin.com", 443),
     ("ai", "udp", "api.anthropic.com", 443), ("v6", "tcp", "2001:db8::19", 443),
     ("benchmark", "tcp", "198.18.0.1", 443),
 ]
@@ -120,6 +123,9 @@ extra = observe(3, "extra", strict)
 for (key, network, _, _), a, b, c, d in zip(cases, file, inline, agent, extra):
     print("OBS", key, network, *("/".join(x) for x in (a, b, c, d)))
 assert file == inline
+for key in ("open", "quic"):
+    idx = next(i for i, case in enumerate(cases) if case[0] == key)
+    assert agent[idx][0] == "Match", key
 for i, case in enumerate(original):
     assert file[i][:2] == [case["set"] or "Match", case["action"]], i+1
 print("PAIRED", len(cases), "preserved", len(original))

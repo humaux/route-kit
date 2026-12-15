@@ -135,6 +135,27 @@ jobs:
           done
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-browser-ice.js --public
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/test-client-pages.js --public
+      - name: Check privacy setting and local STUN in a disposable offline profile
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          curl -qfsSL --max-time 120 --max-filesize 209000000 --proto '=https' 'https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip?generation=1796174843618660' -o cft.zip
+          curl -qfsSL --max-time 40 --max-filesize 2000000 --proto '=https' 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=150.0.0.0&acceptformat=crx3&x=id%3Dnpeicpdbkakmehahjeeohfdhnlpdklia%26uc' -o limiter.crx
+          printf '%s\n' \
+            '90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423  cft.zip' \
+            '3a4205af59c2df0dc8da54d2bfde8b8a6365326c101d2d6d1a7d4037f68e3c85  limiter.crx' | sha256sum --check
+          unzip -q cft.zip
+          python3 -m zipfile -e limiter.crx limiter
+          sudo -n unshare --net --kill-child env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+            sh -ec 'ip link set lo up
+              ip link add offline type dummy
+              ip addr add 192.0.2.17/24 dev offline
+              ip link set offline up
+              ip route add default dev offline
+              exec runuser -u "$1" -- env GITHUB_ACTIONS=true NODE_PATH="$2/node_modules" \
+                CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox "$3" scripts/observe-limiter.js' \
+              sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
       - name: Test next-release-tag.sh
         run: |
           set -euo pipefail

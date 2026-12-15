@@ -527,7 +527,7 @@ async function main() {
   }
 }
 
-module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP, checkDesktopUDP, collectICE };
+module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP, checkDesktopUDP, collectICE, localUDP, bindingReply };
 
 if (require.main === module) main().catch(error => {
   const line = error.stack?.match(/test-browser-ice\.js:\d+:\d+/)?.[0] || "startup";

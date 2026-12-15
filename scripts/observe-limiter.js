@@ -1,0 +1,98 @@
+"use strict";
+
+// Only the exact, hash-pinned 0.2.1.4 CRX3. No personal profile or external destinations.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const crypto = require("node:crypto");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+const { localUDP, bindingReply, withChrome } = require("./test-browser-ice");
+
+function verifyPackage() {
+  const crx = fs.readFileSync("limiter.crx");
+  assert.equal(crypto.createHash("sha256").update(crx).digest("hex"),
+    "3a4205af59c2df0dc8da54d2bfde8b8a6365326c101d2d6d1a7d4037f68e3c85");
+  // Fixed offsets are for this snapshot only. Verify both RSA proofs and ECDSA per crx3.proto.
+  const data = Buffer.concat([Buffer.from("CRX3 SignedData\0\x12\0\0\0"), crx.subarray(1302)]);
+  for (const [start,end,sig,stop] of [[18,312,315,571],[577,871,874,1130],[1135,1226,1228,1298]]) {
+    const key = crx.subarray(start, end);
+    assert(crypto.verify("sha256", data, { key, format: "der", type: "spki" }, crx.subarray(sig, stop)));
+    if (start === 577) {
+      const digest = crypto.createHash("sha256").update(key).digest().subarray(0,16);
+      assert(digest.equals(crx.subarray(1304,1320)));
+      assert.equal(digest.toString("hex").replace(/./g, s => String.fromCharCode(97+parseInt(s,16))),
+        "npeicpdbkakmehahjeeohfdhnlpdklia");
+    }
+  }
+  console.log("Signed CRX 0.2.1.4 with matching extension ID");
+}
+
+let stage = "package";
+const mode = "disable_non_proxied_udp";
+async function measure(ctx, name, blocked, page) {
+  stage = name;
+  const owned = "controlled_by_this_extension";
+  const value = blocked ? mode : "default";
+  const level = name === "installed" ? "controllable_by_this_extension" : owned;
+  if (page) {
+    await page.waitForFunction(async ([v,l]) => {
+      const state = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
+      return state.value === v && state.levelOfControl === l;
+    }, [value,level], {timeout:5000});
+    console.log("Selection", name, value, level);
+  }
+  const {requests,state,candidates} = await localUDP(name, await ctx.newPage(), true, bindingReply);
+  const hosts = candidates.filter(c => c.type === "host");
+  const mdns = hosts.filter(c => c.address?.endsWith(".local")).length;
+  const mapped = candidates.filter(c => c.type === "srflx" && c.address === "192.0.2.1");
+  console.log("Trial", name, state, "requests", requests, "hosts", hosts.length, "mdns", mdns, "mapped", mapped.length);
+  assert.equal(state, "complete");
+  assert.equal(requests > 0, !blocked);
+  assert.equal(mapped.length > 0, !blocked);
+  if (blocked) assert.equal(candidates.length, mdns);
+}
+
+async function main() {
+  assert(process.getuid() !== 0 && process.env.GITHUB_ACTIONS === "true");
+  verifyPackage();
+  const ext = path.resolve("limiter");
+  const manifest = require(path.join(ext,"manifest.json"));
+  assert.equal(manifest.version, "0.2.1.4");
+  assert.deepEqual(manifest.permissions, ["privacy"]);
+  const executablePath = path.resolve("chrome-linux64/chrome");
+  for (const restart of [false,true]) {
+    stage = "sandbox";
+    const ctx = await chromium.launchPersistentContext(path.resolve("fresh-profile"), {
+      executablePath, chromiumSandbox: true, headless: true,
+      proxy: { server: "http://127.0.0.1:17890" },
+      ignoreDefaultArgs:["--disable-extensions", "--disable-component-extensions-with-background-pages"],
+      args:["--disable-background-networking","--disable-extensions-except="+ext,"--load-extension="+ext]});
+    try {
+      assert.equal(ctx.browser().version(),"159.0.8154.59");
+      stage = "extension";
+      const page = await ctx.newPage();
+      await page.goto("chrome://extensions/");
+      const item = page.locator("extensions-item").filter({hasText:"WebRTC Network Limiter"});
+      const id = await item.getAttribute("id", {timeout:10000});
+      assert.match(id, /^[a-p]{32}$/);
+      await page.goto("chrome-extension://" + id + "/options.html");
+      if (!restart) {
+        await measure(ctx, "installed", false, page);
+        await page.locator("#"+mode).check();
+        await measure(ctx, "selected", true, page);
+      } else {
+        await measure(ctx, "reopened", true, page);
+        await page.locator("#default").check();
+        await measure(ctx, "restored", false, page);
+      }
+    } finally { await ctx.close(); }
+  }
+  stage = "launcher";
+  await withChrome(true, "udp-launch", ctx => measure(ctx, "launcher", true), { executablePath });
+}
+
+main().catch(e => {
+  console.error("Trial failed", stage, e.name, e.stack?.match(/observe-limiter\.js:\d+:\d+/)?.[0],
+    /sandbox/i.test(e.message), /executable/i.test(e.message));
+  process.exitCode = 1;
+});
