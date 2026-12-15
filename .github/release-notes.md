@@ -5,6 +5,10 @@
 | 客户端 | 版本 | 平台 | 入口与操作 | 结果 |
 |---|---|---|---|---|
 | ProjectClash | 1.0.15+ | macOS | 覆写库 → 从链接添加 → 覆写脚本，选 `route-kit-mihomo.js` | 在线版手测于 `v2026.12.09.3`，本版界面未测 |
+| FlClash | [0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) | Android 15 模拟器 | 普通配置经本地镜像从 URL 导入一个脚本 | Chrome 124 的[在线版](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582230)在重启和模拟切网后仍命中防护规则。[内置版](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582212)在采集中断开 VPN 并排空队列后，本地端普通组收到 1 次请求，同时启用始终开启 VPN 和阻止非 VPN 连接的组收到 0 次。真机和公网未测。 |
+| FlClash | 0.9.6 | Android 12L 模拟器 | 绑定在线脚本，分别对照浏览器与节点 | [Brave](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582126) 在同一 VPN 进程中对 UDP 3479 的默认、限制非代理 UDP、重启浏览器、恢复默认四组收包数为 2、0、0、1。默认组本地候选只显示 mDNS。[WebView 可用 UDP 时](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582190)获得模拟映射，换成[仅支持 TCP 的节点](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152825582140)后，3479 命中网络规则并被拒绝。 |
+| FlClash | 0.9.6 随附内核 | Windows、macOS | 仅用隔离配置和临时 Chrome | [Windows](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152822031596) 和 [macOS](https://github.com/humaux/route-kit/actions/runs/49620462281/job/152822032030) 各测五种状态。默认组的本地候选均只显示 mDNS，均取得模拟映射。限制非代理 UDP 后，两端各五次均无候选，测试端均未收包。未测桌面界面导入。 |
+| FlClash | 0.9.6 随附内核 | Linux x86_64 | 在隔离回环网络中比较同版文件与内置规则 | [第一次完整比对](https://github.com/humaux/route-kit/actions/runs/49625740448/job/152837084818)有两项拒绝样例走到兜底，另外 78 项一致。[另一次启动](https://github.com/humaux/route-kit/actions/runs/49627260102/job/152842034085)的首次与同进程复测均为 80/80。不能保证启动时每次都一致，未验证 Linux 界面。 |
 | FlClash | 0.9.5（模拟器） | Android | 普通订阅从脚本 URL 添加 `route-kit-mihomo.js` 或 `route-kit-flclash.js` | `v2026.12.13.1` 在线脚本经本地镜像导入后，模拟器 VPN 内验证了 3478 拒绝和 3479 放行。[Brave 1.101.63 另测](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762531)中，限制非代理 UDP 后及重启后，放行端口 3479 均采集完成且零送达。内置版经本机链接导入，[Chrome 124](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762507) 和 [WebView](https://github.com/humaux/route-kit/actions/runs/49353701084/job/151885762686) 在 `17c44af` 的冷启动样本中，普通模式和系统断网保护模式下的本地 STUN 收包分别为 1 和 0。在同一页面[采集期间停机](https://github.com/humaux/route-kit/actions/runs/49578662605)后，普通模式下两端各再收到 1 次请求，开启保护后均为 0。真机与公网另测 |
 | FlClash | [0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5) | Windows 10 x64 | 用脚本 URL 添加 `route-kit-flclash.js` 或 `route-kit-mihomo.js` | 随附内核内置版两种 AI 模式各 55/55，在线版需等待九集就绪。GUI 未测 |
 | Clash Party | 2.0.5 | Windows 10 x64 | 覆写页添加 `route-kit-mihomo.js` 地址 | Mihomo 1.19.34 公网曾缺集，本地及内置各 55/55。GUI 未测 |
@@ -32,7 +36,7 @@ CI 另用 Mihomo v1.19.34 校验配置、sing-box v1.14.8 校验编译、Xray-co
 | 在线版，另行下载九集 | `https://github.com/humaux/route-kit/releases/download/__TAG__/route-kit-mihomo.js` | `https://github.com/humaux/route-kit/releases/latest/download/route-kit-mihomo.js` |
 
 - **ProjectClash** 选在线版。链接导入上限 1 MiB。换版后手动刷新。
-- **FlClash 0.9.5** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。在线版冷启动经常缺集时，可改用内置版链接。Android 已用模拟器从本地镜像导入，真机下载未测。内置脚本不超过 3.25 MiB，首次请求前自动解压九集。若下载超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
+- **FlClash 0.9.5、0.9.6** 在脚本管理从 URL 添加，给普通订阅只启用一个覆写。自定义配置可能跳过覆写。在线版冷启动经常缺集时，可改用内置版链接。Android 已用模拟器从本地镜像导入，真机下载未测。升级 0.9.6 后请检查 Concord 的配置警告和可用节点。内置脚本不超过 3.25 MiB，首次请求前自动解压九集。若下载超时，保留旧脚本，在网络稳定时重试链接。远程脚本可随资源更新。
 - **Clash Party 2.0.5** 在覆写页粘贴以 `.js` 结尾的地址，给订阅启用，换版时手动刷新。
 - **Clash Nyanpasu 2.0.1** 导入 URL 时选择远程 JavaScript，加入订阅处理链，可定时更新。
 - **Clash Verge Rev** 未核实直接导入脚本 URL 的入口。打开链接，复制脚本正文到扩展脚本编辑器。更新时替换正文。
