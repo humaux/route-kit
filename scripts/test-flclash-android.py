@@ -219,9 +219,30 @@ def decline_notification(nodes):
     return False
 
 
+def update_cancel(nodes):
+    # v0.9.5 checks for updates before requesting consent. Only decline that specific offer.
+    app = [n for n in nodes if n.get("package") == APP]
+    if not any("New version found" in label(n).splitlines() for n in app):
+        return None
+    buttons = [n for n in app if n.get("clickable") == "true" and n.get("enabled") == "true"]
+    cancel = [n for n in buttons if label(n) == "Don't remind me again"]
+    if len(cancel) == 1 and any(label(n) in ("Update", "Download") for n in buttons):
+        return cancel[0]
+    return None
+
+
 def find(predicate, name, *, package=APP, scroll=False):
+    declined = False
     for i in range(7):
         nodes = screen(None)
+        cancel = update_cancel(nodes) if package == APP else None
+        if cancel is not None:
+            if not declined:
+                assert chrome_window() == "FlClash", "update offer lost focus"
+                tap(cancel)
+                declined = True
+                print("Declined FlClash update before", name, flush=True)
+            continue
         if BROWSER == CHROME and decline_notification(nodes):
             print("Declined notification while waiting for", name, flush=True)
             continue
@@ -231,7 +252,8 @@ def find(predicate, name, *, package=APP, scroll=False):
         if scroll and i > 0:
             shell("input", "swipe", "505", "1500", "505", "700", "300")
     # Report only known controls, never arbitrary text from a request or a dialog.
-    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
+    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop",
+               "New version found", "Don't remind me again", "Update", "Download", "Startup failed")
     print("FlClash controls at failure", [key for key in markers if any(
         n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
         "window", chrome_window(), "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
@@ -952,8 +974,12 @@ if __name__ == "__main__":
 
         offer = [{"package": APP, "content-desc": text, "clickable": "true", "enabled": "true"}
                  for text in ("New version found", "Don't remind me again", "Update")]
+        assert update_cancel(offer[:2] + [{**offer[2], "content-desc": "Download"}]) is offer[1]
+        assert update_cancel(offer[1:]) is None and update_cancel(offer[:2]) is None
+        assert update_cancel(offer + [offer[1]]) is None
+        assert update_cancel([offer[0], dict(offer[1], package=CHROME), offer[2]]) is None
         agree = {"package": APP, "content-desc": "Agree"}
-        with patch(__name__ + ".screen", side_effect=[offer, [agree]]), \
+        with patch(__name__ + ".screen", side_effect=[offer, offer, [agree]]), \
                 patch(__name__ + ".chrome_window", return_value="FlClash"), patch(__name__ + ".tap") as click:
             assert item("Agree") is agree
             click.assert_called_once_with(offer[1])
