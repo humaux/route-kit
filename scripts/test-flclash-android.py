@@ -861,12 +861,16 @@ def trial(bound, *, restarted=False, lockdown=False):
         observed = time.monotonic()
         covered = tunnel_present()
         print("First route at Stop", phase, covered, flush=True)
-        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304, startup=tunnel_present)
+        # Keep the first probe at Stop. Do not leave FlClash backgrounded for Chrome's full ICE timeout.
+        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304,
+                        startup=tunnel_present, on_gathering=open_app if BROWSER == CHROME else None)
         if lockdown or covered:
             assert count == 0, "UDP delivered during protected startup"
-        print("Startup before return", phase, "route", tunnel_present(), "window", chrome_window(),
+        print("Startup after ICE", phase, "route", tunnel_present(), "window", chrome_window(),
               "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
-        return_to_flclash()
+        if BROWSER != CHROME:
+            return_to_flclash()
+        check_chrome("after startup ICE " + phase)
         try:
             item("Stop")
         except RuntimeError:
