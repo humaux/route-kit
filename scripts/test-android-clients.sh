@@ -20,7 +20,11 @@ mkdir "$ANDROID_AVD_HOME"
 # Android 12L predates the runtime notification prompt.
 image='system-images;android-32;default;x86_64'
 avd_options=()
-if [[ ${1:-} == --flclash && ( ${2:-} == chrome || ${2:-} == chrome-http || ${2:-} == chrome-startup ) ]]; then
+if [[ ${1:-} == --managed-chromium ]]; then
+  [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+  image='system-images;android-35;google_apis;x86_64'
+  avd_options=(-memory 4096)
+elif [[ ${1:-} == --flclash && ( ${2:-} == chrome || ${2:-} == chrome-http || ${2:-} == chrome-startup ) ]]; then
   image='system-images;android-35;google_apis_playstore;x86_64'
   # Keep the browser resident alongside the VPN and the UI reader.
   avd_options=(-memory 4096)
@@ -57,7 +61,74 @@ install_fixture() (
   tools=$(find "$ANDROID_HOME/build-tools" -name d8 | sort -V | tail -1)
   export PATH="$(dirname "$tools"):$PATH"
   jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
-  if [[ $1 == requests ]]; then
+  resources=()
+  install_options=()
+  if [[ $1 == policy ]]; then
+    resources=(-S res)
+    install_options=(-t)
+    mkdir -p res/xml
+    echo '<device-admin><uses-policies/></device-admin>' >res/xml/admin.xml
+    cat >AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
+  <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="35" />
+  <application android:testOnly="true">
+    <receiver android:name=".Admin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+      <meta-data android:name="android.app.device_admin" android:resource="@xml/admin"/>
+      <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
+    </receiver>
+  </application>
+  <instrumentation android:name=".Fixture" android:targetPackage="test.routekit"/>
+</manifest>
+XML
+    echo 'package test.routekit; public class Admin extends android.app.admin.DeviceAdminReceiver {}' >Admin.java
+    cat >Fixture.java <<'JAVA'
+package test.routekit;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.os.Bundle;
+
+public class Fixture extends Instrumentation {
+  private static final String APP = "org.chromium.chrome";
+  private static final String KEY = "WebRtcIPHandling";
+  private static final String VALUE = "disable_non_proxied_udp";
+
+  private String mode;
+
+  public void onCreate(Bundle args) {
+    super.onCreate(args);
+    mode = args.getString("mode");
+    start();
+  }
+
+  public void onStart() {
+    DevicePolicyManager manager = getContext().getSystemService(DevicePolicyManager.class);
+    ComponentName admin = new ComponentName(getContext(), Admin.class);
+    if (!manager.isProfileOwnerApp(admin.getPackageName())) throw new AssertionError("missing test owner");
+    Bundle policy = manager.getApplicationRestrictions(admin, APP);
+    if ("apply".equals(mode)) {
+      if (!policy.isEmpty()) throw new AssertionError("unexpected existing policy");
+      Bundle settings = new Bundle();
+      settings.putString(KEY, VALUE);
+      manager.setApplicationRestrictions(admin, APP, settings);
+    } else if ("restore".equals(mode)) {
+      if (policy.size() != 1 || !VALUE.equals(policy.getString(KEY))) throw new AssertionError("policy changed");
+      manager.setApplicationRestrictions(admin, APP, new Bundle());
+    } else if (!"default".equals(mode) && !"restart".equals(mode)) {
+      throw new AssertionError("unexpected mode");
+    }
+    Bundle read = manager.getApplicationRestrictions(admin, APP);
+    boolean restricted = "apply".equals(mode) || "restart".equals(mode);
+    if (restricted ? read.size() != 1 || !VALUE.equals(read.getString(KEY)) : !read.isEmpty())
+      throw new AssertionError("unexpected policy readback");
+    Bundle result = new Bundle();
+    result.putString("verified", mode);
+    finish(Activity.RESULT_OK, result);
+  }
+}
+JAVA
+  elif [[ $1 == requests ]]; then
     cat >AndroidManifest.xml <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.routekit">
   <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
@@ -181,15 +252,28 @@ public class Fixture extends Activity {
 }
 JAVA
   fi
-  javac --release 8 -classpath "$jar" -d . Fixture.java
-  d8 --lib "$jar" --min-api 32 --output . test/routekit/Fixture.class
-  aapt package -f -M AndroidManifest.xml -I "$jar" -F fixture.apk
+  javac --release 8 -classpath "$jar" -d . ./*.java
+  d8 --lib "$jar" --min-api 32 --output . test/routekit/*.class
+  aapt package -f -M AndroidManifest.xml -I "$jar" "${resources[@]}" -F fixture.apk
   aapt add fixture.apk classes.dex
   keytool -genkeypair -alias test -keystore ci.p12 -storepass changeit -keyalg RSA -dname CN=Test -validity 1
   apksigner sign --ks ci.p12 --ks-pass pass:changeit fixture.apk
-  adb install fixture.apk
+  adb install "${install_options[@]}" fixture.apk
 )
-if [[ ${1:-} != --flclash ]]; then
+if [[ ${1:-} == --managed-chromium ]]; then
+  [[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
+  [[ $(adb shell getprop ro.product.cpu.abi) == x86_64 ]]
+  curl -fsSL --retry 2 --max-time 180 --max-filesize 512191697 \
+    https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/1758260/chrome-android-desktop.zip \
+    -o "$tmp/chromium.zip"
+  printf '%s  %s\n' d1ed37d78d262245cb39edd3f1ede4c2daf98070498b5edd6bb4c3e82c10db1a "$tmp/chromium.zip" | sha256sum -c -
+  unzip -p "$tmp/chromium.zip" chrome-android-desktop/apks/ChromePublic.apk >"$tmp/ChromePublic.apk"
+  adb install "$tmp/ChromePublic.apk"
+  kill -0 "$emulator_pid"
+  install_fixture policy
+  python3 scripts/test-chromium-policy.py
+  exit 0
+elif [[ ${1:-} != --flclash ]]; then
   install_fixture clipboard
 else
   install_fixture requests
