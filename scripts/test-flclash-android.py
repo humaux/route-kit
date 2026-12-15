@@ -703,6 +703,8 @@ def set_lockdown(enable):
     settings = "com.android.settings"
 
     check_lockdown(not enable)
+    # Compare the same connected profile on both visits to Android VPN settings.
+    check_tunnel()
     launch = shell("am", "start", "-W", "--activity-clear-top", "-a", "android.settings.VPN_SETTINGS")
     assert "Status: ok" in launch, "VPN settings did not open"
     for _ in range(7):
