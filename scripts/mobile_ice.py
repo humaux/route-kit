@@ -330,6 +330,7 @@ setTimeout(() => finish("timeout"), %d);
                             queued = interrupt_gathering(udp, interrupt)
                             print("ICE interruption", label, f"initial=1 queued={queued}",
                                   "finished during stop", bool(state), flush=True)
+                            assert not state, "ICE ended before a post-shutdown observation was possible"
                             continue
                         requests += 1
                         if startup and requests == 1:
@@ -350,6 +351,7 @@ setTimeout(() => finish("timeout"), %d);
         if interrupt:
             assert queued is not None, "no initial STUN request with VPN running"
             assert len(page_loads) == 1, "page reloaded during VPN interruption"
+            assert not requests or state == ["complete-mapped"], "missing post-interruption mapping"
         if startup:
             assert state in (["complete"], ["complete-mapped"]), "incomplete startup ICE"
             assert requests or state != ["complete-mapped"], "unaccounted startup mapping"

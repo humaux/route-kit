@@ -266,7 +266,9 @@ def enter(text):
 
 
 def open_app():
-    shell("am", "start", "-W", "-n", APP + "/.MainActivity")
+    launch = shell("am", "start", "-W", "-n", APP + "/.MainActivity")
+    print("FlClash launch status ok", "Status: ok" in launch,
+          "reported FlClash", "Activity: " + APP + "/" in launch, flush=True)
 
 
 def accept_statement():
@@ -738,6 +740,8 @@ def interrupt_vpn(phase, lockdown, vpn_pid):
 def check_interrupted_delivery(lockdown, count):
     if lockdown:
         assert count == 0, "UDP delivered after VPN interruption under lockdown"
+    else:
+        assert count > 0, "missing post-interruption positive control"
 
 
 def trial(bound, *, restarted=False, lockdown=False):
