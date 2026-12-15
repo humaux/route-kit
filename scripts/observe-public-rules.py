@@ -81,7 +81,10 @@ def observe(n, label, profile, refresh=None):
                     counts = loaded()
                     # Concord 1a5fa60 RuleProvider::is_listed excludes inline providers.
                     if label == "embedded":
-                        assert not counts and len(providers) == 9
+                        assert not counts
+                        # test-flclash.js also retains a caller-supplied set with no consuming rule.
+                        assert providers["custom"] == {"type":"inline", "behavior":"domain", "payload":["custom.example"]}
+                        assert set(providers) == set(files) | {"custom"} and len(files) == 9
                         assert all(p["type"] == "inline" and p["payload"] for p in providers.values())
                         break
                     if sorted(counts) == sorted(providers) and min(counts.values()) > 0:
@@ -132,15 +135,17 @@ def observe(n, label, profile, refresh=None):
                 rows.append([first, action, chosen])
             if label == "embedded":
                 hits = {"rk-"+x[0] for x in rows if x[0] != "Match"}
-                assert hits == set(providers)
-                print("INLINE-HITS", len(hits), "of", len(providers), flush=True)
+                assert hits == set(files)
+                print("INLINE-HITS", len(hits), "of", len(files), "custom preserved", flush=True)
             return rows
         finally:
             proc.terminate()
             proc.wait(timeout=5)
 
 
-file = observe(0, "files", json.loads((folder / "online.json").read_text()))
+online = json.loads((folder / "online.json").read_text())
+files = online["rule-providers"]
+file = observe(0, "files", online)
 agent = observe(2, "public", public)
 extra = observe(3, "extra", strict)
 inline = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
@@ -306,7 +311,6 @@ def dns_compare(label, providers, mode, prefix, private_first=False, local_suffi
             proc.wait(timeout=5)
 
 
-files = json.loads((folder / "online.json").read_text())["rule-providers"]
 dns_compare("single", files, "redir-host", "")
 for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK", files, "rk-")):
     for mode in ("redir-host", "fake-ip"):
@@ -316,4 +320,4 @@ for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK",
                 dns_compare(name, providers, mode, prefix, first, suffix)
 
 check_refresh(4, "six", public, agent)
-check_refresh(5, "nine", json.loads((folder / "online.json").read_text()), file)
+check_refresh(5, "nine", online, file)
