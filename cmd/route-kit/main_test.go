@@ -117,6 +117,55 @@ func (p doctorProbes) Probe(context.Context, []string) []port.StunCandidate {
 	return p
 }
 
+// Record the calls at the network boundary, including a nil STUN list which
+// would make the real adapter contact its public defaults.
+type doctorProbeLog struct {
+	stun, dns, ipv6 int
+	endpoints       []string
+	host            string
+}
+
+func (p *doctorProbeLog) Probe(_ context.Context, endpoints []string) []port.StunCandidate {
+	p.stun++
+	p.endpoints = endpoints
+	return nil
+}
+
+func (p *doctorProbeLog) CheckDNS(_ context.Context, host string) port.DNSCheck {
+	p.dns++
+	p.host = host
+	return port.DNSCheck{Host: host}
+}
+
+func (p *doctorProbeLog) CheckIPv6(context.Context) port.IPv6Check {
+	p.ipv6++
+	return port.IPv6Check{}
+}
+
+func TestDoctorProxySkipsDirectProbes(t *testing.T) {
+	for _, scheme := range []string{"http", "socks5"} {
+		t.Run(scheme, func(t *testing.T) {
+			cfg := app.DoctorConfig{Raw: scheme == "socks5"}
+			flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
+			doctorConfigFlags(flags, &cfg)
+			if err := flags.Parse([]string{"--proxy", scheme + "://proxy.invalid:7890"}); err != nil {
+				t.Fatal(err)
+			}
+			var log doctorProbeLog
+			rep, err := app.Doctor(context.Background(), cfg, app.DoctorPorts{Stun: &log, NetProbe: &log})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if log.stun != 0 || log.dns != 0 || log.ipv6 != 1 {
+				t.Fatalf("proxy-only doctor invoked STUN=%d system DNS=%d IPv6=%d, want 0/0/1", log.stun, log.dns, log.ipv6)
+			}
+			if rep.WebRTC == nil || rep.WebRTC.Status != "skipped" || rep.DNS != nil {
+				t.Fatal("an unsent probe must not count as a measurement")
+			}
+		})
+	}
+}
+
 func TestDoctorWebRTCClientEvidence(t *testing.T) {
 	enabled, disabled := true, false
 	for _, tc := range []struct {
