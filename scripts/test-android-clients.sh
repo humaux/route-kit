@@ -195,15 +195,12 @@ JAVA
 )
 if [[ ${1:-} == --managed-chromium ]]; then
   [[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
-  [[ $(adb shell getprop ro.product.cpu.abilist) == *arm64-v8a* ]] || {
-    echo 'Phone emulator cannot run the ARM64 Chromium build' >&2
-    exit 1
-  }
-  curl -fsSL --retry 2 --max-time 180 --max-filesize 443437676 \
-    https://storage.googleapis.com/chromium-browser-snapshots/Android_Arm64/1758269/chrome-android.zip \
+  [[ $(adb shell getprop ro.product.cpu.abi) == x86_64 ]]
+  curl -fsSL --retry 2 --max-time 180 --max-filesize 512191697 \
+    https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/1758260/chrome-android-desktop.zip \
     -o "$tmp/chromium.zip"
-  printf '%s  %s\n' 50ff2625dfccc0be2249b441a0bc113412cff7ac5817ea757632114472647b5b "$tmp/chromium.zip" | sha256sum -c -
-  unzip -p "$tmp/chromium.zip" chrome-android/apks/ChromePublic.apk >"$tmp/ChromePublic.apk"
+  printf '%s  %s\n' d1ed37d78d262245cb39edd3f1ede4c2daf98070498b5edd6bb4c3e82c10db1a "$tmp/chromium.zip" | sha256sum -c -
+  unzip -p "$tmp/chromium.zip" chrome-android-desktop/apks/ChromePublic.apk >"$tmp/ChromePublic.apk"
   adb install "$tmp/ChromePublic.apk"
   python3 scripts/test-chromium-policy.py
   exit 0

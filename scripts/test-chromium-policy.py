@@ -1,4 +1,4 @@
-"""Local ICE controls for the ARM64 Chromium snapshot in a fresh CI phone emulator."""
+"""Local ICE controls on AndroidDesktop_x64 Chromium in a fresh Android 15 emulator."""
 import os
 import re
 
@@ -21,7 +21,7 @@ def prepare():
         observed.update(n.get("resource-id", "").split("/")[-1] for n in nodes
                         if re.fullmatch(r"[\w.]+:id/[a-z_0-9]+", n.get("resource-id", "")))
         if select(nodes, "url_bar") is not None:
-            print("Chromium 160.0.8195.0 ready", flush=True)
+            print("AndroidDesktop_x64 Chromium 160.0.8195.0 ready", flush=True)
             return
         dismiss = select(nodes, "No thanks", "Not now")
         if dismiss is not None:
