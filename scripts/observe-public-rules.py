@@ -182,7 +182,7 @@ def dns_query(sockets, host, qtype):
     return answer, ["default", "domestic", "proxy", "private"][seen[0]] if len(seen) == 1 else str(len(seen))
 
 
-def dns_compare(label, providers, mode, prefix):
+def dns_compare(label, providers, mode, prefix, private_first=False, local_suffix=False):
     from contextlib import ExitStack
     with ExitStack() as stack:
         sockets, upstream = [], []
@@ -194,10 +194,14 @@ def dns_compare(label, providers, mode, prefix):
         dns = {"listen": "127.0.0.1:1061", "enable": True, "ipv6": False, "enhanced-mode": mode,
                "nameserver": upstream[0], "default-nameserver": upstream[0]}
         if prefix:
+            order = ("private", "proxy", "direct") if private_first else ("direct", "proxy", "private")
+            destinations = {"direct": upstream[1], "proxy": upstream[2], "private": upstream[3]}
+            policy = {"rule-set:"+prefix+k: destinations[k] for k in order}
+            if local_suffix:
+                policy.update({suffix: upstream[3] for suffix in ("+.lan", "+.local", "+.home.arpa")})
             dns.update({"respect-rules": True, "direct-nameserver": [], "proxy-server-nameserver": upstream[0],
                         "fake-ip-range": "198.18.0.1/16", "fake-ip-filter": ["*.lan", "rule-set:"+prefix+"private"],
-                        "nameserver-policy": {"rule-set:"+prefix+key: upstream[i+1]
-                                              for i, key in enumerate(("direct", "proxy", "private"))}})
+                        "nameserver-policy": policy})
         cfg = {"mode": "rule", "ipv6": False, "external-controller": "127.0.0.1:19091",
                "rules": ["IP-CIDR,127.0.0.1/32,DIRECT,no-resolve", "MATCH,REJECT"],
                "dns": dns, "rule-providers": providers, "find-process-mode":"off"}
@@ -235,4 +239,7 @@ files = json.loads((folder / "online.json").read_text())["rule-providers"]
 dns_compare("single", files, "redir-host", "")
 for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK", files, "rk-")):
     for mode in ("redir-host", "fake-ip"):
-        dns_compare(label + "-" + mode, providers, mode, prefix)
+        for first in (False, True):
+            for suffix in (False, True):
+                name = label + "-" + mode + ("-private" if first else "-direct") + ("-suffix" if suffix else "")
+                dns_compare(name, providers, mode, prefix, first, suffix)
