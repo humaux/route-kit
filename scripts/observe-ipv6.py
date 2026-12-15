@@ -17,6 +17,9 @@ assert os.readlink("/proc/self/ns/net") == sys.argv[2] != sys.argv[3] and sys.ar
 assert {dev for _, dev in socket.if_nameindex()} == {"lo", "rk35", "peer35"}
 assert sys.argv[1] in ("enabled", "disabled")
 enabled = sys.argv[1] == "enabled"
+tun = sys.argv[4] == "tun"
+effective = next(l.split()[1] for l in Path("/proc/self/status").read_text().splitlines() if l.startswith("CapEff:"))
+assert int(effective, 16) == (1 << 12 if tun else 0), "require NET_ADMIN only for TUN, no caps for Chrome"
 
 
 def ip(*args):
@@ -104,6 +107,21 @@ def dns_query(sockets, host, qtype):
     return answer, len(seen)
 
 
+def check_tun(general):
+    for _ in range(80):
+        interfaces = json.loads(subprocess.check_output(["ip", "-j", "addr", "show"]))
+        addresses = [ipaddress.ip_address(a["local"]) for d in interfaces if d["ifname"] == "tun35"
+                     for a in d["addr_info"]]
+        v4 = ipaddress.ip_address("198.18.0.1") in addresses
+        ula = any(a in ipaddress.ip_network("fc00::/7") for a in addresses)
+        if v4 and ula == (enabled and general):
+            break
+        time.sleep(0.05)
+    print("R35-TUN os", int(enabled), "core", int(general), "v4-benchmark", v4, "ULA", ula,
+          "link-local", bool(link), flush=True)
+    assert v4 and ula == (enabled and general) and interface() == link
+
+
 def compare(general, dns):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
         upstream.bind(("127.0.0.1", 0))
@@ -112,6 +130,10 @@ def compare(general, dns):
                   "rules": ["IP-CIDR,127.0.0.1/32,DIRECT,no-resolve", "MATCH,REJECT"],
                   "dns": {"enable": True, "listen": "127.0.0.1:1061", "ipv6": dns, "enhanced-mode": "redir-host",
                           "nameserver": ns, "default-nameserver": ns}}
+        if tun:
+            assert "tun35" not in {name for _, name in socket.if_nameindex()}
+            config["tun"] = {"enable": True, "device": "tun35", "auto-route": False,
+                             "auto-detect-interface": False, "dns-hijack": []}
         path = Path("public-probe/r35.json")
         path.write_text(json.dumps(config))
         proc = subprocess.Popen(["./FlClashCore", "run", "-d", ".", "-f", str(path)],
@@ -131,6 +153,9 @@ def compare(general, dns):
                     c.close()
             else:
                 raise RuntimeError("no config readback")
+            if tun:
+                check_tun(general)
+                return
             a = dns_query([upstream], "v4.route-kit.test", 1)
             aaaa = dns_query([upstream], "v6.route-kit.test", 28)
             assert a == ("upstream", 1) and aaaa == (("upstream", 1) if general and dns else ("empty", 0))
@@ -158,5 +183,6 @@ def compare(general, dns):
 
 link = interface()
 for general in (True, False):
-    for dns in (True, False):
+    for dns in ((True,) if tun else (True, False)):
         compare(general, dns)
+        assert {dev for _, dev in socket.if_nameindex()} == {"lo", "rk35", "peer35"}

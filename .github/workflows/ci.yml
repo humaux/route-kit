@@ -525,10 +525,20 @@ jobs:
               ip addr add 192.0.2.50/30 dev rk35
               ip link set peer35 up
               ip link set rk35 up
+              # The other end is in this same namespace. Only IPv4 has a default route.
+              ip -4 route add default via 192.0.2.49 dev rk35
+              ip -4 route get 198.51.100.1 | grep -q "dev rk35"
+              tun_check() {
+                setpriv --reuid="$1" --regid="$(id -g "$1")" --clear-groups --no-new-privs \
+                  --bounding-set=-all,+net_admin --inh-caps=+net_admin --ambient-caps=+net_admin \
+                  python3 -I scripts/observe-ipv6.py "$2" "$current" "$host" tun
+              }
               export NODE_PATH="$2"
               runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host" "$3"
+              tun_check "$1" enabled
               echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
               runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host" "$3"
+              tun_check "$1" disabled
             ' sh "$(id -un)" "$RUNNER_TEMP/node_modules" "$(command -v node)"
 
   concord-comparison:
