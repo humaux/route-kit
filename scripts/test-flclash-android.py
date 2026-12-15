@@ -967,6 +967,9 @@ if __name__ == "__main__":
             assert window_kind(dialog + process + "}") == "Application Not Responding"
             assert system_ui_dialog_id(dialog + process + "}") is None
         assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
+        assert window_kind("mCurrentFocus=Window{abc u0 com.follow.clash/.MainActivity}") == "FlClash", "VPN app focus lost in other"
+        assert window_kind("mCurrentFocus=Window{abc u0 other.com.follow.clash/.MainActivity}") == "other"
+        assert window_kind("mCurrentFocus=Window{abc u0 arbitrary window title}") == "other"
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
