@@ -403,11 +403,18 @@ async function checkLauncherProxy() {
         const page = await context.newPage();
         const response = await page.goto(url, { timeout: 5000 });
         assert.equal(await response.text(), marker);
-        if (phase === "launcher-proxy") {
-          await page.evaluate(value => localStorage.setItem("marker", value), marker);
-        } else {
-          assert.equal(await page.evaluate(() => localStorage.getItem("marker")), marker, "profile was replaced");
-        }
+        // Opening a new database succeeds only after its version-change transaction commits.
+        const retained = await page.evaluate(name => new Promise((resolve, reject) => {
+          const request = indexedDB.open(name, 1);
+          let created = false;
+          request.onupgradeneeded = () => { created = true; };
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            request.result.close();
+            resolve(!created);
+          };
+        }), marker);
+        assert.equal(retained, phase === "launcher-restart", "unexpected profile marker");
       }
       console.log("Launcher passed local proxy and WebRTC checks before and after reopening one profile");
     }, {}, server.address().port);
