@@ -53,7 +53,7 @@ def loaded():
         conn.close()
 
 
-def observe(n, label, profile, refresh=None):
+def observe(n, label, profile, refresh=None, *, early=False):
     # Preserve first-match order. Route the three forwarding decisions to named local reject sinks.
     providers = profile["rule-providers"]
     cfg = {"mode": "rule", "log-level": "info", "ipv6": True, "find-process-mode": "off",
@@ -105,9 +105,15 @@ def observe(n, label, profile, refresh=None):
             if refresh:
                 refresh(counts)
             rows = []
-            trials = cases * 2 if label == "embedded" else cases
-            for seq, (key, network, host, port) in enumerate(trials):
-                turn, i = divmod(seq, len(cases))
+            order = list(range(len(cases)))
+            if early:
+                priority = ("udp3478", "s10", "s11")
+                front = [next(i for i in order if cases[i][0] == k) for k in priority]
+                order = front + [i for i in order if i not in front]
+            trials = order * 2 if label == "embedded" else order
+            for seq, i in enumerate(trials):
+                turn = seq // len(cases)
+                key, network, host, port = cases[i]
                 source = 20000 + n*1000 + seq
                 offset = round(1000 * (time.monotonic() - started))
                 kind = socket.SOCK_STREAM if network == "tcp" else socket.SOCK_DGRAM
@@ -137,13 +143,15 @@ def observe(n, label, profile, refresh=None):
                 assert re.fullmatch("[a-zA-Z0-9-]+", first)
                 rows.append([first, action, chosen])
                 if label == "embedded" and (key in ("s01", "s10", "s11", "s25", "udp3478") or rows[-1] != file[i]):
-                    print("RESULT-MS", turn, key, offset, first, action, flush=True)
+                    print("RESULT-MS", n, turn, key, offset, first, action, flush=True)
             if label == "embedded":
                 assert proc.poll() is None
                 hits = {"rk-"+x[0] for x in rows if x[0] != "Match"}
                 assert hits == set(files)
                 print("INLINE-HITS", len(hits), "of", len(files), "custom preserved", flush=True)
-                return rows[:len(cases)], rows[len(cases):]
+                assert sorted(order) == list(range(len(cases)))
+                return [[row for _, row in sorted(zip(order, run))] for run in
+                        (rows[:len(cases)], rows[len(cases):])]
             return rows
         finally:
             proc.terminate()
@@ -155,11 +163,17 @@ files = online["rule-providers"]
 file = observe(0, "files", online)
 agent = observe(2, "public", public)
 extra = observe(3, "extra", strict)
-inline, again = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
+embedded = json.loads((folder / "embedded.json").read_text())
+trials = {}
+for number in (1, 6, 7, 8, 9, 10):
+    print("COLD", number, "early" if number >= 8 else "original", flush=True)
+    trials[number] = observe(number, "embedded", embedded, early=number >= 8)
+    for when, trial in zip(("first", "same-process"), trials[number]):
+        print("INLINE-DIFF", number, when, len(trial),
+              [case[0] for case, x, y in zip(cases, file, trial) if x != y], flush=True)
+inline, again = trials[1]
 for (key, network, _, _), a, b, c, d in zip(cases, file, inline, agent, extra):
     print("OBS", key, network, *("/".join(x) for x in (a, b, c, d)))
-for when, trial in (("first", inline), ("same-process", again)):
-    print("INLINE-DIFF", when, len(trial), [case[0] for case, x, y in zip(cases, file, trial) if x != y], flush=True)
 for key in ("open", "quic"):
     idx = next(i for i, case in enumerate(cases) if case[0] == key)
     assert agent[idx][0] == "Match", key
@@ -330,3 +344,4 @@ for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK",
 check_refresh(4, "six", public, agent)
 check_refresh(5, "nine", online, file)
 assert file == inline == again, "initial or repeat matches diverged"
+assert all(file == a == b for a, b in trials.values()), "cold or repeat matches diverged"
