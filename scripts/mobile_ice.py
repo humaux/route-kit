@@ -111,6 +111,43 @@ def tap(node):
     shell("input", "tap", str((x + x2) // 2), str((y + y2) // 2))
 
 
+def chrome_signed_out_button(package):
+    # The two pinned builds share the reporting dialog, with different footer placement.
+    chrome = package == "com.android.chrome"
+    assert chrome or package == "org.chromium.chrome"
+
+    def manage():
+        # Manage is a link inside the pinned image's footer, not a separate control.
+        for pct in ((88, 77, 66) if chrome else (88, 77, 66, 55, 44, 33)):
+            row = select(screen(package), "signin_fre_footer")
+            assert row is not None and row.get("text", "").endswith("crash data to Google. Manage")
+            x, y, right, bottom = bounds(row)
+            assert bottom - y == 86 and (y > 1676 if chrome else right - x == 954)
+            assert any("mCurrentFocus=" in line and package + "/" in line
+                       for line in shell("dumpsys", "window").splitlines())
+            shell("input", "tap", str(x + (right - x) * pct // 100), str(bottom - 22))
+            nodes = screen(package)
+            if select(nodes, "Make Chrome better" if chrome else "fre_uma_dialog_dismiss_button") is not None:
+                return nodes
+        raise RuntimeError("missing Chrome reporting settings")
+
+    def reports(nodes):
+        assert select(nodes, "fre_uma_dialog_dismiss_button") is not None
+        check, = [n for n in nodes if n.get("checkable") == "true"]
+        return check
+
+    for attempt in range(2):
+        nodes = manage()
+        if not attempt and reports(nodes).get("checked") == "true":
+            tap(reports(nodes))
+            nodes = screen(package)
+        assert reports(nodes).get("checked") == "false"
+        done = select(nodes, "fre_uma_dialog_dismiss_button")
+        assert done.get("text") == "Done"
+        tap(done)
+    return select(screen(package), "signin_fre_dismiss_button")
+
+
 def setup():
     launch = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", PACKAGE)
