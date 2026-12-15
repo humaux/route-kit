@@ -2,7 +2,7 @@
 import os
 import re
 
-from mobile_ice import bounds, measure, screen, select, shell, tap
+from mobile_ice import adb, bounds, measure, screen, select, shell, tap
 
 
 APP = "org.chromium.chrome"
@@ -73,13 +73,36 @@ def prepare():
     raise RuntimeError("Chromium address bar missing")
 
 
+def compare():
+    previous = shell("pidof", APP).strip()
+    assert previous.isdecimal()
+    for mode in ("default", "apply", "restart", "restore"):
+        shell("am", "force-stop", APP)
+        assert not shell("pidof " + APP + " || true").strip(), "browser still running"
+        result = shell("am", "instrument", "-w", "-r", "-e", "mode", mode, "test.routekit/.Fixture").splitlines()
+        assert "INSTRUMENTATION_RESULT: verified=" + mode in result and "INSTRUMENTATION_CODE: -1" in result
+        print("Application restriction verified", mode, flush=True)
+        measure("chromium-" + mode, mode in ("apply", "restart"), package=APP, target=3479)
+        current = shell("pidof", APP).strip()
+        assert current.isdecimal() and current != previous, "expected a fresh Chromium process"
+        previous = current
+
+
 if __name__ == "__main__":
     if (not __debug__ or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
+            or adb("emu", "avd", "name").splitlines()[:1] != ["route-kit"]
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):
         raise SystemExit("requires a disposable hosted CI emulator")
     prepare()
-    measure("chromium-default", False, package=APP, target=3479)
-    measure("chromium-policy-missing", True, package=APP, target=3479)
+    admin = ("--user", "0", "test.routekit/.Admin")
+    assigned = shell("dpm", "set-profile-owner", *admin)
+    assert "Success:" in assigned, "failed to provision disposable test profile"
+    try:
+        compare()
+    finally:
+        removed = shell("dpm", "remove-active-admin", *admin)
+        assert "Success:" in removed, "failed to remove test profile owner"
+        print("Test profile owner removed", flush=True)
