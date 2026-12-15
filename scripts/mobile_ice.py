@@ -273,7 +273,7 @@ setTimeout(() => finish("timeout"), %d);
         benchmark = []
         ready = threading.Event()
         page_written = threading.Event()
-        reloaded = threading.Event()
+        page_loads = []
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -293,8 +293,7 @@ setTimeout(() => finish("timeout"), %d);
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 if self.path == "/":
-                    if page_written.is_set():
-                        reloaded.set()
+                    page_loads.append(True)
                     self.wfile.write(page)
                     page_written.set()
 
@@ -350,7 +349,7 @@ setTimeout(() => finish("timeout"), %d);
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
         if interrupt:
             assert queued is not None, "no initial STUN request with VPN running"
-            assert not reloaded.is_set(), "page reloaded during VPN interruption"
+            assert len(page_loads) == 1, "page reloaded during VPN interruption"
         if startup:
             assert state in (["complete"], ["complete-mapped"]), "incomplete startup ICE"
             assert requests or state != ["complete-mapped"], "unaccounted startup mapping"

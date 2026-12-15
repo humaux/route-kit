@@ -709,14 +709,7 @@ def wait_for_shutdown(phase):
     assert not running and not route, "FlClash not down for off control"
 
 
-def interrupt_vpn(phase, lockdown, old):
-    if not lockdown:
-        # The preceding dashboard stop left the bound profile in this process.
-        tap(item("Start"))
-        item("Stop")
-        deadline = time.monotonic() + 20
-        while not tunnel_present() and time.monotonic() < deadline:
-            time.sleep(0.25)
+def interrupt_vpn(phase, lockdown, vpn_pid):
     check_lockdown(lockdown)
     check_tunnel()
     check_chrome("before interruption " + phase)
@@ -725,7 +718,7 @@ def interrupt_vpn(phase, lockdown, old):
         nonlocal browser
         browser = shell("pidof", BROWSER).strip()
         assert browser.isdecimal(), "missing browser at first STUN request"
-        assert old.isdecimal() and shell("pidof", APP).strip() == old, "FlClash changed before interruption"
+        assert shell("pidof", APP).strip() == vpn_pid, "FlClash changed before interruption"
         check_tunnel()
         shell("am", "force-stop", APP)
         wait_for_shutdown(phase)
@@ -735,6 +728,7 @@ def interrupt_vpn(phase, lockdown, old):
                     startup=tunnel_present, interrupt=stop)
     assert shell("pidof", BROWSER).strip() == browser, "browser changed during interruption"
     assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
+    check_lockdown(lockdown)
     if lockdown:
         assert count == 0, "UDP delivered after VPN interruption under lockdown"
 
@@ -743,9 +737,10 @@ def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
+        shell("am", "force-stop", APP)
         if STARTUP:
             phase = "lockdown" if lockdown else "ordinary"
-            interrupt_vpn(phase, lockdown, old)
+            wait_for_shutdown(phase)
             check_lockdown(lockdown)
             if lockdown:
                 count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
@@ -755,8 +750,6 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert not tunnel_present()
             check_lockdown(lockdown)
             check_chrome("with VPN down " + phase)
-        else:
-            shell("am", "force-stop", APP)
         open_app()
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
@@ -812,6 +805,11 @@ def trial(bound, *, restarted=False, lockdown=False):
         leave_requests()
     probes(phase, bound, guards)
     if STARTUP and restarted:
+        # A route alone does not prove that a newly protected browser can send UDP.
+        # Both runs must first get a mapping on 3479 under their current settings.
+        interrupt_vpn(phase, lockdown, new)
+        open_app()
+        item("Dashboard")
         set_lockdown(not lockdown)
         if lockdown:
             shell("am", "force-stop", APP)
