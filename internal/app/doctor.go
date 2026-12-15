@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/netip"
+	"strings"
 
 	"github.com/humaux/route-kit/internal/domain/posture"
 	"github.com/humaux/route-kit/internal/port"
@@ -46,6 +47,7 @@ type DoctorReport struct {
 	TimezoneConflict  string                   `json:"timezone_conflict,omitempty"`
 	Mihomo            port.MihomoStatus        `json:"mihomo"`
 	DNS               *port.DNSCheck           `json:"dns,omitempty"`
+	DNSSkipped        bool                     `json:"dns_skipped,omitempty"`
 	IPv6              *port.IPv6Check          `json:"ipv6,omitempty"`
 	WebRTC            *WebRTCReport            `json:"webrtc,omitempty"`
 	Location          *port.LocationStatus     `json:"location,omitempty"`
@@ -97,26 +99,30 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		}
 	}
 	if ports.NetProbe != nil {
-		dnsHost := cfg.DNSHost
-		if dnsHost == "" {
+		dnsHost := strings.TrimSpace(cfg.DNSHost)
+		if dnsHost == "" && !cfg.ProxyConfigured {
 			dnsHost = "api.anthropic.com"
 		}
-		dnsRes := ports.NetProbe.CheckDNS(ctx, dnsHost)
-		if !cfg.Raw {
-			var fake []string
-			if dnsRes.FakeIP {
-				for _, s := range dnsRes.Addresses {
-					if addr, err := netip.ParseAddr(s); err == nil && fakeIPRange.Contains(addr) {
-						fake = append(fake, s)
+		if dnsHost == "" {
+			report.DNSSkipped = true
+		} else {
+			dnsRes := ports.NetProbe.CheckDNS(ctx, dnsHost)
+			if !cfg.Raw {
+				var fake []string
+				if dnsRes.FakeIP {
+					for _, s := range dnsRes.Addresses {
+						if addr, err := netip.ParseAddr(s); err == nil && fakeIPRange.Contains(addr) {
+							fake = append(fake, s)
+						}
 					}
 				}
+				dnsRes.Addresses = fake
+				if dnsRes.Error != "" {
+					dnsRes.Error = "dns lookup failed"
+				}
 			}
-			dnsRes.Addresses = fake
-			if dnsRes.Error != "" {
-				dnsRes.Error = "dns lookup failed"
-			}
+			report.DNS = &dnsRes
 		}
-		report.DNS = &dnsRes
 
 		v6Res := ports.NetProbe.CheckIPv6(ctx)
 		if !cfg.Raw {
@@ -128,10 +134,16 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 		report.IPv6 = &v6Res
 	}
 	if ports.Stun != nil {
-		rawCandidates := ports.Stun.Probe(ctx, cfg.StunEndpoints)
-		report.WebRTC = evaluateWebRTC(rawCandidates, egressIPs, cfg.Raw)
+		// The adapter falls back to public endpoints for any empty list.
+		if len(cfg.StunEndpoints) == 0 && (cfg.ProxyConfigured || cfg.StunEndpoints != nil) {
+			report.WebRTC = &WebRTCReport{Status: "skipped", Scope: "stun_only", Candidates: []port.StunCandidate{}}
+		} else {
+			rawCandidates := ports.Stun.Probe(ctx, cfg.StunEndpoints)
+			report.WebRTC = evaluateWebRTC(rawCandidates, egressIPs, cfg.Raw)
+		}
 		if cfg.ProxyConfigured {
-			report.WebRTC.ProxyGuidance = "Browser WebRTC UDP can bypass an HTTP/SOCKS proxy. " +
+			report.WebRTC.ProxyGuidance = "Only use --stun or --dns-host to opt into direct UDP or system DNS outside --proxy. " +
+				"Browser WebRTC UDP can bypass an HTTP/SOCKS proxy. " +
 				"mDNS can hide local addresses while STUN still reveals a mapped address. " +
 				"Neither stun_only nor blocked_or_unknown proves browser safety. " +
 				"Restrict non-proxied UDP in the browser or verify tunnel coverage for WebRTC UDP. " +

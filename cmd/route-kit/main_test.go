@@ -159,8 +159,66 @@ func TestDoctorProxySkipsDirectProbes(t *testing.T) {
 			if log.stun != 0 || log.dns != 0 || log.ipv6 != 1 {
 				t.Fatalf("proxy-only doctor invoked STUN=%d system DNS=%d IPv6=%d, want 0/0/1", log.stun, log.dns, log.ipv6)
 			}
-			if rep.WebRTC == nil || rep.WebRTC.Status != "skipped" || rep.DNS != nil {
+			if rep.WebRTC == nil || rep.WebRTC.Status != "skipped" || rep.DNS != nil || !rep.DNSSkipped {
 				t.Fatal("an unsent probe must not count as a measurement")
+			}
+			var text, data bytes.Buffer
+			if err := writeDoctorReport(&text, rep, cfg.Raw, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeDoctorReport(&data, rep, cfg.Raw, true); err != nil {
+				t.Fatal(err)
+			}
+			var got app.DoctorReport
+			if err := json.Unmarshal(data.Bytes(), &got); err != nil || !got.DNSSkipped || got.DNS != nil ||
+				got.WebRTC == nil || got.WebRTC.Status != "skipped" || got.WebRTC.Candidates == nil ||
+				!strings.Contains(text.String(), "dns: skipped\n") || !strings.Contains(text.String(), "webrtc: status=skipped\n") {
+				t.Error("expected explicit skips in JSON and text")
+			}
+		})
+	}
+}
+
+func TestDoctorDirectProbeFlags(t *testing.T) {
+	const proxy = "--proxy=http://proxy.invalid:7890"
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		host      string
+		stun      int
+		endpoints string
+	}{
+		{"defaults", nil, "api.anthropic.com", 1, ""},
+		{"empty proxy", []string{"--proxy="}, "api.anthropic.com", 1, ""},
+		{"DNS only", []string{"--dns-host=lookup.invalid", proxy}, "lookup.invalid", 0, ""},
+		{"STUN only", []string{proxy, "--stun= a.invalid:3478, ,b.invalid:3479 "}, "", 1, "a.invalid:3478,b.invalid:3479"},
+		{"both", []string{"--stun=a.invalid:3478", proxy, "--dns-host=lookup.invalid"}, "lookup.invalid", 1, "a.invalid:3478"},
+		{"clear values", []string{proxy, "--stun=a.invalid:3478", "--stun=, ,", "--dns-host= "}, "", 0, ""},
+		{"empty list", []string{"--stun="}, "api.anthropic.com", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg app.DoctorConfig
+			flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
+			doctorConfigFlags(flags, &cfg)
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			var log doctorProbeLog
+			rep, err := app.Doctor(context.Background(), cfg, app.DoctorPorts{Stun: &log, NetProbe: &log})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if log.ipv6 != 1 || log.host != tc.host || (log.dns == 0) != (tc.host == "") ||
+				rep.DNSSkipped != (tc.host == "") || (rep.DNS == nil) != rep.DNSSkipped ||
+				log.stun != tc.stun || strings.Join(log.endpoints, ",") != tc.endpoints {
+				t.Fatalf("unexpected probes: %+v, dns_skipped=%t", log, rep.DNSSkipped)
+			}
+			want := "blocked_or_unknown"
+			if tc.stun == 0 {
+				want = "skipped"
+			}
+			if rep.WebRTC == nil || rep.WebRTC.Status != want {
+				t.Errorf("expected STUN status %q", want)
 			}
 		})
 	}

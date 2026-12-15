@@ -200,6 +200,16 @@ func doctorConfigFlags(flags *flag.FlagSet, cfg *app.DoctorConfig) *string {
 		cfg.ProxyConfigured = value != ""
 		return nil
 	})
+	flags.StringVar(&cfg.DNSHost, "dns-host", "", "system DNS lookup for `host` outside --proxy (default without proxy: api.anthropic.com)")
+	flags.Func("stun", "direct UDP to comma-separated `endpoints` outside --proxy (default without proxy: "+strings.Join(stun.DefaultEndpoints, ",")+")", func(value string) error {
+		cfg.StunEndpoints = []string{}
+		for _, s := range strings.Split(value, ",") {
+			if endpoint := strings.TrimSpace(s); endpoint != "" {
+				cfg.StunEndpoints = append(cfg.StunEndpoints, endpoint)
+			}
+		}
+		return nil
+	})
 	var inputs app.VerifyConfig
 	bind := func(name string, path *string, help string) {
 		flags.Func(name, help, func(value string) error {
@@ -231,8 +241,6 @@ func runDoctor(args []string) {
 	fs2 := flag.NewFlagSet("doctor", flag.ExitOnError)
 	mihomoURL := fs2.String("mihomo", mihomoapi.DefaultBaseURL, "mihomo controller URL")
 	secret := fs2.String("secret", "", "mihomo controller bearer secret")
-	dnsHost := fs2.String("dns-host", "api.anthropic.com", "host to probe for DNS / fake-ip resolution")
-	stunList := fs2.String("stun", strings.Join(stun.DefaultEndpoints, ","), "comma-separated STUN endpoints for WebRTC leak probe")
 	var docCfg app.DoctorConfig
 	proxyURL := doctorConfigFlags(fs2, &docCfg)
 	raw := fs2.Bool("raw", false, "include unredacted egress IPs in local output")
@@ -245,18 +253,10 @@ func runDoctor(args []string) {
 		os.Exit(2)
 	}
 	a := fs.New()
-	var stunEndpoints []string
-	for _, s := range strings.Split(*stunList, ",") {
-		if t := strings.TrimSpace(s); t != "" {
-			stunEndpoints = append(stunEndpoints, t)
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	docCfg.Raw = *raw
 	docCfg.SystemZone = localTimezone(ctx)
-	docCfg.DNSHost = *dnsHost
-	docCfg.StunEndpoints = stunEndpoints
 	docPorts := app.DoctorPorts{
 		GeoIP:    geoClient,
 		Mihomo:   mihomoapi.New(*mihomoURL, *secret),
@@ -301,7 +301,9 @@ func writeDoctorReport(w io.Writer, rep app.DoctorReport, raw, asJSON bool) erro
 			fmt.Fprintf(&text, "egress[%s]: prefix=%s asn=%s country=%s tz=%s\n", o.Source, o.Prefix, o.ASN, o.Country, o.Timezone)
 		}
 	}
-	if rep.DNS != nil {
+	if rep.DNSSkipped {
+		fmt.Fprintln(&text, "dns: skipped")
+	} else if rep.DNS != nil {
 		fmt.Fprintf(&text, "dns[%s]: fake_ip=%v err=%q\n", rep.DNS.Host, rep.DNS.FakeIP, rep.DNS.Error)
 	}
 	if rep.IPv6 != nil {
