@@ -252,7 +252,7 @@ def find(predicate, name, *, package=APP, scroll=False):
         if scroll and i > 0:
             shell("input", "swipe", "505", "1500", "505", "700", "300")
     # Report only known controls, never arbitrary text from a request or a dialog.
-    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop",
+    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Start", "Stop", "Rule",
                "New version found", "Don't remind me again", "Update", "Download", "Startup failed")
     print("FlClash controls at failure", [key for key in markers if any(
         n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
@@ -839,8 +839,15 @@ def trial(bound, *, restarted=False, lockdown=False):
         count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304, startup=tunnel_present)
         if lockdown or covered:
             assert count == 0, "UDP delivered during protected startup"
+        print("Startup before return", phase, "route", tunnel_present(), "window", chrome_window(),
+              "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
         return_to_flclash()
-        item("Stop")
+        try:
+            item("Stop")
+        except RuntimeError:
+            print("Startup missing Stop", phase, "route", tunnel_present(),
+                  "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
+            raise
         wait_for_startup(phase, observed)
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
         print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)
