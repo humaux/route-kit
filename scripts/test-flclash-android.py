@@ -288,10 +288,19 @@ def enter(text):
 
 
 def open_app(*, cold=False):
-    launch = shell("am", "start", "-W", "-n", APP + "/.MainActivity")
-    if cold:
+    component = APP + "/.MainActivity"
+    if not cold:
+        shell("am", "start", "-W", "-n", component)
+        return
+    # After force-stop use the manifest's launcher intent. Status alone only excludes a timeout.
+    launch = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                   "-c", "android.intent.category.LAUNCHER", "-n", component).splitlines()
+    if "Status: ok" not in launch or "Activity: " + component not in launch:
         print("FlClash launch status ok", "Status: ok" in launch,
-              "reported FlClash", "Activity: " + APP + "/" in launch, flush=True)
+              "activity reported", any(line.startswith("Activity: ") for line in launch),
+              "window", chrome_window(), "awake", "mWakefulness=Awake" in shell("dumpsys", "power"),
+              "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
+        raise AssertionError("missing FlClash cold launch")
 
 
 def accept_statement():
@@ -988,6 +997,8 @@ if __name__ == "__main__":
         with patch(__name__ + ".shell", return_value="Status: ok\nLaunchState: UNKNOWN\n"):
             with TestCase().assertRaisesRegex(AssertionError, "missing FlClash cold launch"):
                 open_app(cold=True)
+        with patch(__name__ + ".shell", return_value="Status: ok\nActivity: com.follow.clash/.MainActivity\n"):
+            open_app(cold=True)
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
