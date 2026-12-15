@@ -490,6 +490,47 @@ jobs:
           name: dist-native
           path: dist/
 
+  routerless-ipv6:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/r35-concord-local-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *browser-tools
+      - &linux-core
+        name: Verify FlClash 0.9.6 for local observations
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 90 --retry 2 https://github.com/concord-net/FlClash/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.deb -o client.deb
+          echo "e5ebe87a9132f01922796ca0c36bebc8f57a669e66c853ec2e5e50afaceed239  client.deb" | sha256sum --check
+          dpkg-deb -x client.deb package
+          core=$(find package -type f -name FlClashCore)
+          test -x "$core"
+          install -m 0755 "$core" ./FlClashCore
+          mkdir public-probe
+      - name: Compare Chrome IPv4 ICE and Concord DNS without an IPv6 router
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            sh -ec '
+              current=$(readlink /proc/self/ns/net)
+              host=$(readlink /proc/1/ns/net)
+              test "$current" != "$host"
+              test "$(ip -o link show | wc -l)" = 1
+              ip link set lo up
+              ip link add rk35 type veth peer name peer35
+              ip addr add 192.0.2.50/30 dev rk35
+              ip link set peer35 up
+              ip link set rk35 up
+              export NODE_PATH="$2"
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host"
+              echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host"
+            ' sh "$(id -un)" "$RUNNER_TEMP/node_modules"
+
   concord-comparison:
     if: github.event_name == 'workflow_dispatch'
     needs: native
@@ -503,33 +544,12 @@ jobs:
         with:
           name: dist-native
           path: dist/
+      - *linux-core
       - name: Exercise public rule snapshots with isolated local destinations
         timeout-minutes: 6
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS >/dev/null)
-          curl -fsSL --max-time 90 --retry 2 https://github.com/concord-net/FlClash/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.deb -o client.deb
-          echo "e5ebe87a9132f01922796ca0c36bebc8f57a669e66c853ec2e5e50afaceed239  client.deb" | sha256sum --check
-          dpkg-deb -x client.deb package
-          core=$(find package -type f -name FlClashCore)
-          test -x "$core"
-          install -m 0755 "$core" ./FlClashCore
-          mkdir public-probe
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
-            sh -ec '
-              current=$(readlink /proc/self/ns/net)
-              host=$(readlink /proc/1/ns/net)
-              test "$current" != "$host"
-              test "$(ip -o link show | wc -l)" = 1
-              ip link set lo up
-              ip link add rk35 type veth peer name peer35
-              ip link set peer35 up
-              ip link set rk35 up
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host"
-              echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host"
-            ' sh "$(id -un)"
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > public-probe/online.js
           node scripts/test-mihomo-override.js public-probe/online.js public-probe/online.json dist/mihomo/ v2026.12.09
           node scripts/test-flclash.js dist/route-kit-flclash.js public-probe/online.js dist/mihomo/ public-probe/embedded.json

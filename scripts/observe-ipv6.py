@@ -108,7 +108,7 @@ def compare(general, dns):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
         upstream.bind(("127.0.0.1", 0))
         ns = ["udp://127.0.0.1:" + str(upstream.getsockname()[1])]
-        config = {"mode": "rule", "ipv6": general, "external-controller": "127.0.0.1:19091",
+        config = {"mode": "rule", "ipv6": general, "external-controller": "127.0.0.1:19091", "mixed-port": 17890,
                   "rules": ["IP-CIDR,127.0.0.1/32,DIRECT,no-resolve", "MATCH,REJECT"],
                   "dns": {"enable": True, "listen": "127.0.0.1:1061", "ipv6": dns, "enhanced-mode": "redir-host",
                           "nameserver": ns, "default-nameserver": ns}}
@@ -133,7 +133,7 @@ def compare(general, dns):
                 raise RuntimeError("no config readback")
             a = dns_query([upstream], "v4.route-kit.test", 1)
             aaaa = dns_query([upstream], "v6.route-kit.test", 28)
-            assert a == ("upstream", 1) and aaaa in (("empty", 0), ("upstream", 1))
+            assert a == ("upstream", 1) and aaaa == (("upstream", 1) if general and dns else ("empty", 0))
             assert interface() == link
             assert local_udp(socket.AF_INET, ("127.0.0.1", 0))
             v6 = local_udp(socket.AF_INET6, (link, 0, 0, socket.if_nametoindex("rk35")) if link else ("::1", 0))
@@ -141,6 +141,16 @@ def compare(general, dns):
             print("R35-IPV6", "os", int(enabled), "core", int(general), "dns", int(dns),
                   "link-local", int(bool(link)), "WAN-route 0", "A", a, "AAAA", aaaa,
                   "local-udp4 1", "local-udp6", int(v6), flush=True)
+            with socket.create_connection(("127.0.0.1", 17890), timeout=2):
+                pass
+            subprocess.run(["node", "-e", r"""
+                require('./scripts/test-browser-ice').checkDesktopUDP().catch(e => {
+                  const where = e.stack.match(/test-browser-ice\.js:\d+:\d+/);
+                  console.error('local ICE failed', where ? where[0] : 'startup');
+                  process.exitCode = 1;
+                });
+            """], check=True, timeout=40)
+            assert proc.poll() is None and interface() == link
         finally:
             proc.terminate()
             proc.wait(timeout=5)
