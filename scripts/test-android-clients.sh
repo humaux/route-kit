@@ -22,7 +22,7 @@ image='system-images;android-32;default;x86_64'
 avd_options=()
 if [[ ${1:-} == --managed-chromium ]]; then
   [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-  image='system-images;android-36;google_apis;x86_64'
+  image='system-images;android-35;google_apis;x86_64'
   avd_options=(-memory 4096)
 elif [[ ${1:-} == --flclash && ( ${2:-} == chrome || ${2:-} == chrome-http || ${2:-} == chrome-startup ) ]]; then
   image='system-images;android-35;google_apis_playstore;x86_64'
@@ -262,16 +262,12 @@ JAVA
 )
 if [[ ${1:-} == --managed-chromium ]]; then
   [[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
-  [[ $(adb shell getprop ro.build.version.sdk) == 36 ]]
-  [[ $(adb shell getprop ro.product.cpu.abilist) == *arm64-v8a* ]] || {
-    echo 'Android 16 emulator lacks ARM64 app support' >&2
-    exit 1
-  }
-  curl -fsSL --retry 2 --max-time 180 --max-filesize 443437676 \
-    https://storage.googleapis.com/chromium-browser-snapshots/Android_Arm64/1758269/chrome-android.zip \
+  [[ $(adb shell getprop ro.product.cpu.abi) == x86_64 ]]
+  curl -fsSL --retry 2 --max-time 180 --max-filesize 512191697 \
+    https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/1758260/chrome-android-desktop.zip \
     -o "$tmp/chromium.zip"
-  printf '%s  %s\n' 50ff2625dfccc0be2249b441a0bc113412cff7ac5817ea757632114472647b5b "$tmp/chromium.zip" | sha256sum -c -
-  unzip -p "$tmp/chromium.zip" chrome-android/apks/ChromePublic.apk >"$tmp/ChromePublic.apk"
+  printf '%s  %s\n' d1ed37d78d262245cb39edd3f1ede4c2daf98070498b5edd6bb4c3e82c10db1a "$tmp/chromium.zip" | sha256sum -c -
+  unzip -p "$tmp/chromium.zip" chrome-android-desktop/apks/ChromePublic.apk >"$tmp/ChromePublic.apk"
   adb install "$tmp/ChromePublic.apk"
   kill -0 "$emulator_pid"
   install_fixture policy
