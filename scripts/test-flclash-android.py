@@ -64,7 +64,7 @@ def wait_for_play_services():
         time.sleep(5)
         current = active_play_version()
         if provisioned(previous, current):
-            print("Chrome Play services after first run, before control", first, "to", current,
+            print("Play services before Chrome first run", first, "to", current,
                   "wait seconds", round(time.monotonic() - start), flush=True)
             return current
         previous = current
@@ -1083,10 +1083,11 @@ if __name__ == "__main__":
         setup()
     if BROWSER == CHROME:
         accept_statement()
-        # Keep first-run provisioning outside the single-process VPN comparison.
-        first_run_pid = prepare_chrome()
+        # Keep both Chrome processes on the same provisioned boot, separate from VPN setup.
+        assert pinned_chrome(shell("dumpsys", "package", CHROME)), "unexpected Chrome before provisioning"
         play_start = wait_for_play_services()
         boot_provisioned_emulator(play_start)
+        first_run_pid = prepare_chrome()
         signal.alarm(22 * 60)
         assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
         browser_pid = None
