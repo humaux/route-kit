@@ -314,7 +314,7 @@ def accept_statement():
 
 def configure():
     if BROWSER == CHROME:
-        # The Play image reboots after first run. Require the accepted state to persist.
+        # The Play image reboots after FlClash consent. Require that state to persist.
         open_app()
         item("Dashboard")
     else:
@@ -783,9 +783,18 @@ def wait_for_startup(phase, observed):
     dismissed = False
     while not tunnel_present() and time.monotonic() - observed < 20:
         if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
-            dialog = [n for n in screen(None) if n.get("package") in
+            nodes = screen(None)
+            dialog = [n for n in nodes if n.get("package") in
                       ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
-            if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
+            # The permission window may have vanished while uiautomator was taking its snapshot.
+            focus = chrome_window()
+            dashboard = any(n.get("package") == APP and label(n).split("\n")[0] == "Stop" for n in nodes)
+            if not dialog and dashboard and focus == "FlClash":
+                print("Permission window returned to FlClash without input", phase, flush=True)
+                continue
+            if (focus != "permissioncontroller/" or not any("FlClash" in label(n) for n in dialog)
+                    or not decline_notification(dialog)):
+                print("Unexpected permission state", focus, "dialog", bool(dialog), "stop", dashboard, flush=True)
                 raise RuntimeError("unexpected permission request during FlClash startup")
             dismissed = True
             print("Declined late FlClash notification", phase, flush=True)
