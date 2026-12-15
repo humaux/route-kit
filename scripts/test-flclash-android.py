@@ -1040,6 +1040,15 @@ if __name__ == "__main__":
         with patch(__name__ + ".shell", return_value="Status: ok\nActivity: com.follow.clash/.MainActivity\n"):
             open_app(cold=True)
 
+        url = BASE + "/guard.js"
+        snapshots = [[{"package": APP, "class": "android.widget.EditText", "text": s}]
+                     for s in ("", "", "", BASE, url)]
+        with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap"), \
+                patch(__name__ + ".screen", side_effect=snapshots), patch(__name__ + ".shell") as send:
+            enter(url)
+            assert [call.args for call in send.call_args_list] == [
+                ("input", "text", BASE), ("input", "text", "/guard.js")]
+
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
         stop = {"package": APP, "text": "Stop"}
