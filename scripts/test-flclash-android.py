@@ -287,10 +287,11 @@ def enter(text):
     raise RuntimeError("incomplete FlClash input")
 
 
-def open_app():
+def open_app(*, cold=False):
     launch = shell("am", "start", "-W", "-n", APP + "/.MainActivity")
-    print("FlClash launch status ok", "Status: ok" in launch,
-          "reported FlClash", "Activity: " + APP + "/" in launch, flush=True)
+    if cold:
+        print("FlClash launch status ok", "Status: ok" in launch,
+              "reported FlClash", "Activity: " + APP + "/" in launch, flush=True)
 
 
 def accept_statement():
@@ -783,7 +784,7 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert not tunnel_present()
             check_lockdown(lockdown)
             check_chrome("with VPN down " + phase)
-        open_app()
+        open_app(cold=STARTUP)
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
         assert old.isdecimal() and new.isdecimal() and old != new, "expected a fresh FlClash process"
@@ -841,7 +842,7 @@ def trial(bound, *, restarted=False, lockdown=False):
         # A route alone does not prove that a newly protected browser can send UDP.
         # Both runs must first get a mapping on 3479 under their current settings.
         interrupt_vpn(phase, lockdown, new)
-        open_app()
+        open_app(cold=True)
         item("Dashboard")
         set_lockdown(not lockdown)
         if lockdown:
@@ -983,6 +984,10 @@ if __name__ == "__main__":
                 patch(__name__ + ".chrome_window", return_value="FlClash"), patch(__name__ + ".tap") as click:
             assert item("Agree") is agree
             click.assert_called_once_with(offer[1])
+
+        with patch(__name__ + ".shell", return_value="Status: ok\nLaunchState: UNKNOWN\n"):
+            with TestCase().assertRaisesRegex(AssertionError, "missing FlClash cold launch"):
+                open_app(cold=True)
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
