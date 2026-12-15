@@ -1,4 +1,4 @@
-"""Disposable Android and iOS CI simulators only. Check STUN delivery and browser mapping without recording addresses."""
+"""Disposable CI browsers only. Check STUN delivery and browser mapping without recording addresses."""
 import os
 import re
 import socket
@@ -20,8 +20,21 @@ PACKAGE = "com.brave.browser"
 HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 
 
+def safari_version(ua, desktop):
+    if ("Macintosh" if desktop else "iPhone") not in ua or ("Mobile/" in ua) == desktop:
+        return None
+    match = re.search(r"\bVersion/([0-9.]{1,20}) (?:Mobile/\S+ )?Safari/[0-9.]+$", ua)
+    return match[1] if match else None
+
+
 def self_test():
     from unittest.mock import patch
+
+    mac = "Macintosh Version/26.1 Safari/605.1.15"
+    phone = "iPhone Version/26.1 Mobile/example Safari/604.1"
+    assert safari_version(mac, True) == safari_version(phone, False) == "26.1"
+    assert not safari_version(phone, True) and not safari_version(mac, False)
+    assert not safari_version("Macintosh Chrome/159.0 Safari/537.36", True)
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.bind(("127.0.0.1", 0))
@@ -275,12 +288,20 @@ def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=F
                         b'location.replace("http://127.0.0.1:%d/"));' % next_port)
         # Chrome 124's STUN_TOTAL_TIMEOUT is 39.75 s. Startup has no client rejection to corroborate a timeout.
         gather_ms = 45000 if startup else 9000
+        desktop = ios == "--macos"
+        # These are exposed APIs, not a readback of Safari's flags. No audio or video capture.
+        ready_target = b'"/ready"'
+        if ios:
+            ready_target = b"""["/ready",
+  globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs?.some(c => c.mimeType.toLowerCase() === "video/av1") ?? "unknown",
+  typeof globalThis.SFrameTransform === "function" || typeof globalThis.RTCRtpSFrameTransform === "function"
+].join("/")"""
         notify = b"""pc.onicegatheringstatechange = () => {
   if (pc.iceGatheringState === "gathering") fetch("/gathering");
 };
 """ if on_gathering else b""
         page = b"""<!doctype html><title>WebRTC control</title><script>
-const ready = fetch("/ready");
+const ready = fetch(%s);
 const pc = new RTCPeerConnection({iceServers:[{urls:"stun:%s:%d"}]});
 %s
 const kinds = new Set();
@@ -308,7 +329,8 @@ pc.onicecandidate = e => {
 pc.createDataChannel("control");
 pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => finish("error"));
 setTimeout(() => finish("timeout"), %d);
-</script>""" % (host.encode(), udp.getsockname()[1], notify + HOST_JS, navigate, mapping.encode(), gather_ms)
+</script>""" % (ready_target, host.encode(), udp.getsockname()[1], notify + HOST_JS, navigate, mapping.encode(), gather_ms)
+        safari = []
         state = []
         visibility = []
         benchmark = []
@@ -322,7 +344,12 @@ setTimeout(() => finish("timeout"), %d);
                 pass
 
             def do_GET(self):
-                if self.path == "/ready":
+                if ios and (flags := re.fullmatch(r"/ready/(true|false|unknown)/(true|false)", self.path)):
+                    version = safari_version(self.headers.get("User-Agent", ""), desktop)
+                    safari.append(version)
+                    print("Safari", label, "version", version, "AV1 receiver", flags[1], "SFrame API", flags[2], flush=True)
+                    ready.set()
+                elif not ios and self.path == "/ready":
                     ready.set()
                 if self.path == "/gathering":
                     gathering.set()
@@ -351,7 +378,12 @@ setTimeout(() => finish("timeout"), %d);
             threading.Thread(target=web.serve_forever, daemon=True).start()
             try:
                 url = f"http://127.0.0.1:{port}/"
-                if ios and not incoming:
+                if desktop and not incoming:
+                    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                    assert os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                    assert os.environ.get("GITHUB_REF") == "refs/heads/test/r34-safari-controls"
+                    subprocess.run(["open", "-b", "com.apple.Safari", url], check=True, timeout=30)
+                elif ios and not incoming:
                     subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
                 elif not ios:
                     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
@@ -401,6 +433,8 @@ setTimeout(() => finish("timeout"), %d);
               f"hostVisibility={visibility} benchmarkHost={benchmark}", flush=True)
         assert page_written.is_set(), f"browser control page not written for {label}"
         assert ready.is_set(), f"missing ready callback for {label} after writing the page"
+        if ios:
+            assert len(page_loads) == len(safari) == 1 and safari[0], "expected one Safari page on the target platform"
         if on_gathering:
             assert resumed and len(page_loads) == 1, "missing gathering signal or unexpected page reload"
         if interrupt:
@@ -432,8 +466,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.platform == "darwin":
         # Keep one Safari tab. Queue the next navigation on its own listener until the first check passes.
         with ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as second:
-            measure("safari-3478", False, target=3478, ios=sys.argv[1], next_port=second.server_port)
-            measure("safari-3479", False, target=3479, ios=sys.argv[1], incoming=second)
+            browser = "mac-safari" if sys.argv[1] == "--macos" else "ios-safari"
+            measure(browser + "-3478", False, target=3478, ios=sys.argv[1], next_port=second.server_port)
+            measure(browser + "-3479", False, target=3479, ios=sys.argv[1], incoming=second)
         raise SystemExit(0)
     if (len(sys.argv) != 1 or os.environ.get("ANDROID_SERIAL") != "emulator-5554"
             or shell("getprop", "ro.kernel.qemu").strip() != "1"):

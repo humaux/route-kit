@@ -35,7 +35,9 @@ env:
   QJS_SHA256: 85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d
 
 jobs:
+  # Standalone Safari comparison. Only this diagnostic ref selects a single manual job.
   test:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +57,7 @@ jobs:
         run: bash scripts/test-claude-clean-e2e.sh
 
   cross-build:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +75,7 @@ jobs:
           done
 
   lint:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,9 +196,17 @@ jobs:
           xcrun simctl list devices available | grep -E '^-- iOS|iPhone .*Booted' | cut -d "(" -f1
           xcrun simctl launch "$device" com.apple.mobilesafari
           python3 scripts/mobile_ice.py "$device"
+      - name: Compare the native macOS Safari on the same hosted runner
+        if: "!cancelled() && github.ref == 'refs/heads/test/r34-safari-controls' && runner.environment == 'github-hosted'"
+        run: |
+          set -eu
+          sw_vers -productVersion
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
+          python3 scripts/mobile_ice.py --self-test
+          python3 scripts/mobile_ice.py --macos
 
   desktop-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-safari-controls'
     strategy:
       fail-fast: false
       matrix:
@@ -252,6 +264,7 @@ jobs:
           node scripts/test-flclash-desktop.js "$core"
 
   vuln:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,6 +276,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
 
   notice:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -280,6 +294,7 @@ jobs:
           echo "NOTICE.md credits every upstream in upstream.lock"
 
   secrets-scan:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,6 +307,7 @@ jobs:
       - run: go run github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION} git --redact --verbose .
 
   rules:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -503,7 +519,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   managed-android-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-safari-controls'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
