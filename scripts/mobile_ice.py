@@ -328,6 +328,8 @@ setTimeout(() => finish("timeout"), %d);
                     try:
                         data, peer = udp.recvfrom(4096)
                     except socket.timeout:
+                        if on_page_pending and not page_written.is_set() and on_page_pending():
+                            on_page_pending = None
                         if on_gathering and not resumed:
                             if not gathering.is_set():
                                 continue

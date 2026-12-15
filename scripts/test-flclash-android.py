@@ -787,26 +787,32 @@ def check_interrupted_delivery(lockdown, count):
         assert count > 0, "missing post-interruption positive control"
 
 
-def wait_for_startup(phase, observed):
+def decline_startup_notification(phase):
     # Android 15 can present FlClash's notification prompt after the dashboard is visible.
+    if chrome_window() != "permissioncontroller/":
+        return False
+    nodes = screen(None)
+    dialog = [n for n in nodes if n.get("package") in
+              ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
+    # The permission window may have vanished while uiautomator was taking its snapshot.
+    focus = chrome_window()
+    dashboard = any(n.get("package") == APP and label(n).split("\n")[0] == "Stop" for n in nodes)
+    if not dialog and dashboard and focus == "FlClash":
+        print("Permission window returned to FlClash without input", phase, flush=True)
+        return False
+    notice = any(re.search(r"\bFlClash\b", label(n)) and "notification" in label(n).lower() for n in dialog)
+    if focus != "permissioncontroller/" or not notice or not decline_notification(dialog):
+        print("Unexpected permission state", focus, "dialog", bool(dialog), "stop", dashboard, flush=True)
+        raise RuntimeError("unexpected permission request during FlClash startup")
+    print("Declined late FlClash notification", phase, flush=True)
+    return True
+
+
+def wait_for_startup(phase, observed):
     dismissed = False
     while not tunnel_present() and time.monotonic() - observed < 20:
-        if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
-            nodes = screen(None)
-            dialog = [n for n in nodes if n.get("package") in
-                      ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
-            # The permission window may have vanished while uiautomator was taking its snapshot.
-            focus = chrome_window()
-            dashboard = any(n.get("package") == APP and label(n).split("\n")[0] == "Stop" for n in nodes)
-            if not dialog and dashboard and focus == "FlClash":
-                print("Permission window returned to FlClash without input", phase, flush=True)
-                continue
-            if (focus != "permissioncontroller/" or not any("FlClash" in label(n) for n in dialog)
-                    or not decline_notification(dialog)):
-                print("Unexpected permission state", focus, "dialog", bool(dialog), "stop", dashboard, flush=True)
-                raise RuntimeError("unexpected permission request during FlClash startup")
+        if BROWSER == CHROME and not dismissed and decline_startup_notification(phase):
             dismissed = True
-            print("Declined late FlClash notification", phase, flush=True)
             item("Stop")
             continue
         time.sleep(0.25)
@@ -863,7 +869,9 @@ def trial(bound, *, restarted=False, lockdown=False):
         print("First route at Stop", phase, covered, flush=True)
         # Keep the first probe at Stop. Do not leave FlClash backgrounded for Chrome's full ICE timeout.
         count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304,
-                        startup=tunnel_present, on_gathering=open_app if BROWSER == CHROME else None)
+                        startup=tunnel_present, on_gathering=open_app if BROWSER == CHROME else None,
+                        on_page_pending=(lambda: decline_startup_notification(phase + " before page"))
+                        if BROWSER == CHROME else None)
         if lockdown or covered:
             assert count == 0, "UDP delivered during protected startup"
         print("Startup after ICE", phase, "route", tunnel_present(), "window", chrome_window(),
@@ -1079,6 +1087,15 @@ if __name__ == "__main__":
             view.assert_called_once()
         stop = {"package": APP, "text": "Stop"}
         other = {"package": "com.android.permissioncontroller", "text": "FlClash camera access"}
+        deny = {**other, "text": "Don't allow", "resource-id": "android:id/permission_deny_button"}
+        notice = {**other, "text": "Allow FlClash to send you notifications?", "resource-id": ""}
+        with patch(__name__ + ".chrome_window", return_value="permissioncontroller/"), \
+                patch(__name__ + ".screen", side_effect=[[notice, deny], [other, deny]]), \
+                patch(__name__ + ".tap") as click:
+            assert decline_startup_notification("pending")
+            with TestCase().assertRaisesRegex(RuntimeError, "unexpected permission request"):
+                decline_startup_notification("camera")
+            click.assert_called_once_with(deny)
         with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap") as click, \
                 patch(__name__ + ".tunnel_present", side_effect=[False, True, False, False]), \
                 patch(__name__ + ".chrome_window", side_effect=["permissioncontroller/", "FlClash"] * 3), \
