@@ -165,23 +165,32 @@ public class Fixture extends Instrumentation {
     start();
   }
 
-  public void onStart() {
-    UiAutomation ui = getUiAutomation();
+  private AccessibilityNodeInfo window(UiAutomation ui) {
     try {
       ui.waitForIdle(250, 1500);
     } catch (TimeoutException busy) {
-      // Live traffic may never stop. Still require a complete tree with Back.
+      // Live traffic may never stop. The caller must still validate the snapshot.
     }
-    AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+    return ui.getRootInActiveWindow();
+  }
+
+  public void onStart() {
+    UiAutomation ui = getUiAutomation();
+    AccessibilityNodeInfo root = window(ui);
     Bundle result = new Bundle();
     if (statement != null) {
-      AccessibilityNodeInfo edit = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-      if (edit != null && edit.isVisibleToUser() && edit.isEditable() && !edit.isPassword()
-          && "com.follow.clash".equals(String.valueOf(edit.getPackageName()))
-          && "android.widget.EditText".equals(String.valueOf(edit.getClassName()))) {
+      // Re-read focus during the window transition. Never repeat a text action.
+      for (int attempt = 0; attempt < 4; attempt++) {
+        if (attempt > 0) root = window(ui);
+        AccessibilityNodeInfo edit = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (edit == null || !edit.isVisibleToUser() || !edit.isEditable()) continue;
+        if (edit.isPassword() || !"com.follow.clash".equals(String.valueOf(edit.getPackageName()))
+            || !"android.widget.EditText".equals(String.valueOf(edit.getClassName()))
+            || !android.text.TextUtils.isEmpty(edit.getText())) break;
         Bundle text = new Bundle();
         text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, statement);
         result.putBoolean("entered", edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text));
+        break;
       }
       finish(-1, result);
       return;

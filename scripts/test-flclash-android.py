@@ -256,7 +256,11 @@ def enter(text):
         assert editor.get("focused") == "true" and not editor.get("text")
         result = shell("am", "instrument", "-w", "-r", "-e", "statement", shlex.quote(STATEMENT),
                        "test.routekit/.Fixture")
-        assert "INSTRUMENTATION_RESULT: entered=true" in result and "INSTRUMENTATION_CODE: -1" in result
+        codes = [line for line in result.splitlines() if line.startswith("INSTRUMENTATION_CODE:")]
+        entered = [line for line in result.splitlines() if line.startswith("INSTRUMENTATION_RESULT: entered=")]
+        assert codes == ["INSTRUMENTATION_CODE: -1"], "missing or conflicting statement completion code"
+        assert entered, "FlClash statement editor was not ready"
+        assert entered == ["INSTRUMENTATION_RESULT: entered=true"], "statement input was not confirmed"
         find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == STATEMENT,
              "completed restatement")
         return
