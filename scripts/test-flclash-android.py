@@ -302,10 +302,10 @@ def accept_statement():
     item("Dashboard")
 
 
-def private_row(nodes):
+def private_row(nodes, title="Bypass private addresses"):
     # Identify label and switch together. A prior scroll's vertical offset is not an identity.
     app = [n for n in nodes if n.get("package") == APP]
-    labels = [n for n in app if label(n).split("\n")[0] == "Bypass private addresses"]
+    labels = [n for n in app if label(n).split("\n")[0] == title]
     if len(labels) != 1:
         return None
     row = labels[0]
@@ -314,6 +314,41 @@ def private_row(nodes):
                abs(sum(bounds(n)[1::2]) - (top + bottom)) < 70]
     if len(toggles) == 1:
         return row, toggles[0].get("checked")
+
+
+def vpn_family(enable, initial=False):
+    item("IPv6", scroll=True)
+    pressed = False
+    for _ in range(7):
+        pair = private_row(screen(None), "IPv6")
+        if pair is None:
+            continue
+        row, checked = pair
+        if checked == str(enable).lower():
+            assert initial != pressed
+            print("R35-VPN IPv6 switch", checked, "changed", pressed, flush=True)
+            return
+        assert not initial and checked in ("true", "false")
+        if not pressed:
+            assert chrome_window() == "FlClash"
+            tap(row)
+            pressed = True
+    raise RuntimeError("no IPv6 switch confirmation")
+
+
+def snapshot_family(enabled):
+    check_tunnel()
+    raw = shell("ip", "-6", "addr", "show", "dev", "tun0")
+    paths = shell("ip", "-6", "route", "show", "table", "all")
+    ula = any(ipaddress.ip_address(a) in ipaddress.ip_network("fc00::/7")
+              for a in re.findall(r"inet6 ([0-9a-f:]+)/", raw))
+    route = any("dev tun0" in line and line.startswith(("default ", "::/0 ")) for line in paths.splitlines())
+    others = shell("ip", "-6", "addr", "show", "scope", "link")
+    other = any("inet6 " in group and "tun0" not in group and "lo:" not in group
+                for group in re.split(r"(?m)^\d+: ", others))
+    print("R35-VPN requested", enabled, "tun-ULA", ula, "tun-default6", route,
+          "other-link-local", other, "v4-tunnel", tunnel_present(), flush=True)
+    assert ula == enabled and route == enabled
 
 
 def include_fixture():
@@ -364,6 +399,7 @@ def configure():
     tap(item("Tools"))
     tap(item("Advanced configuration"))
     tap(item("Network"))
+    vpn_family(False, initial=True)
     # The emulator routes the local STUN fixture via a private address.
     include_fixture()
     shell("input", "keyevent", "BACK")
@@ -862,7 +898,7 @@ def reconnect(phase):
     return pid
 
 
-def trial(bound, *, restarted=False, lockdown=False):
+def trial(bound, *, restarted=False, lockdown=False, ipv6=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
@@ -925,6 +961,7 @@ def trial(bound, *, restarted=False, lockdown=False):
         check_lockdown(lockdown)
     check_tunnel()
     guards = (3478, 19302)
+    snapshot_family(ipv6)
     restored = BROWSER == BRAVE and bound and not restarted
     if restored:
         brave_controls()
@@ -940,6 +977,7 @@ def trial(bound, *, restarted=False, lockdown=False):
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
     probes(phase, bound, guards)
+    snapshot_family(ipv6)
     if STARTUP and restarted:
         if lockdown:
             interrupt_vpn(phase, True, new)
@@ -1063,6 +1101,17 @@ requestAnimationFrame(ready);
             print("FlClash requested the bundled script" if STARTUP else
                   "FlClash requested the URL override and all nine mirrored providers")
             trial(True, restarted=True)
+            assert VARIANT == "webview"
+            for enabled in (True, False):
+                item("Start")
+                tap(item("Tools"))
+                tap(item("Advanced configuration"))
+                tap(item("Network"))
+                vpn_family(enabled)
+                shell("input", "keyevent", "BACK")
+                shell("input", "keyevent", "BACK")
+                tap(item("Dashboard"))
+                trial(True, restarted=True, ipv6=enabled)
             if STARTUP:
                 trial(True, restarted=True, lockdown=True)
         finally:
