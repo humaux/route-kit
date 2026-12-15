@@ -843,6 +843,13 @@ def trial(bound, *, restarted=False, lockdown=False):
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
         print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)
         check_lockdown(lockdown)
+    if REFRESH and restarted:
+        observed = time.monotonic()
+        print("Sync restart first route", tunnel_present(), flush=True)
+        wait_for_startup("sync", observed)
+        print("Sync restart route", tunnel_present(), round(time.monotonic() - observed, 2), "s after Stop", flush=True)
+        assert shell("pidof", APP).strip() == new, "profile restarted again after Sync"
+        item("Stop")
     check_tunnel()
     guards = (3478, 19302)
     http_node = HTTP_NODE or (REFRESH and restarted)
