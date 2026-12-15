@@ -109,8 +109,8 @@ function addMacPeerRoute() {
   return () => route("delete");
 }
 
-async function checkGuard(call, decisions, expectedFallback) {
-  // Check the local TUN peer route before asking Chrome to send anything.
+async function checkGuard(context, call, decisions, expectedFallback) {
+  // Check the TUN peer route before asking Chrome to probe that peer.
   const probe = require("node:dgram").createSocket("udp4");
   try {
     probe.connect(3478, peer);
@@ -121,14 +121,12 @@ async function checkGuard(call, decisions, expectedFallback) {
   }
   decisions.clear();
   await call("log.watch", { level: "info", credit: 16 });
-  await withChrome(true, "default", async context => {
-    // One ICE session per port. A shared session may yield just one rule log.
-    for (const port of [3479, 3478]) {
-      const { state, candidates } = await collectICE(await context.newPage(), port, peer);
-      console.log("TUN test port=" + port + " state=" + state);
-      assert.ok(!candidates.some(c => c.type === "srflx"));
-    }
-  });
+  // One ICE session per port. A shared session may yield just one rule log.
+  for (const port of [3479, 3478]) {
+    const { state, candidates } = await collectICE(await context.newPage(), port, peer);
+    console.log("TUN test port=" + port + " state=" + state);
+    assert.ok(!candidates.some(c => c.type === "srflx"));
+  }
   // Drain log frames preceding the reply without restarting the engine.
   await call("config.general");
   call.stopWatching();
@@ -198,11 +196,17 @@ async function main() {
       await once(client, "connect");
       client.destroy();
       console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
-      await checkDesktopUDP(expected);
-      if (phase === "tun" || tcpOnly) {
-        const removeRoute = win ? null : addMacPeerRoute();
+      for (const mode of ["default", "udp-launch"]) {
+        let removeRoute;
         try {
-          await checkGuard(call, decisions, tcpOnly ? "Network(udp)" : "Match");
+          await withChrome(true, mode, async context => {
+            // Prove this browser can send a Binding request before measuring rejection.
+            await checkDesktopUDP(context, mode, expected);
+            if (mode === "default" && (phase === "tun" || tcpOnly)) {
+              if (!win) removeRoute = addMacPeerRoute();
+              await checkGuard(context, call, decisions, tcpOnly ? "Network(udp)" : "Match");
+            }
+          });
         } catch (error) {
           report(error);
           return;
