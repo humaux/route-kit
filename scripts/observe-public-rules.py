@@ -53,7 +53,7 @@ def loaded():
         conn.close()
 
 
-def observe(n, label, profile, refresh=None, *, early=False, cold=None):
+def observe(n, label, profile, refresh=None, *, early=False, cold=None, sentinel=False):
     # Preserve first-match order. Route the three forwarding decisions to named local reject sinks.
     providers = profile["rule-providers"]
     cfg = {"mode": "rule", "log-level": "info", "ipv6": True, "find-process-mode": "off",
@@ -116,8 +116,18 @@ def observe(n, label, profile, refresh=None, *, early=False, cold=None):
                 order = front + [i for i in order if i not in front]
             paired = label == "embedded" or cold is not None
             trials = order * 2 if paired else order
+            if sentinel:
+                # An independent transport peer per request. Preserve every early decision.
+                probe_idx = next(i for i, case in enumerate(cases) if case[0] == "s10")
+                assert file[probe_idx][:2] == ["reject", "REJECT"]
+                trials = [probe_idx] * 64 + trials
+                ready = False
             for seq, i in enumerate(trials):
-                turn = seq // len(cases)
+                if sentinel and seq < 64 and ready:
+                    continue
+                if sentinel and seq >= 64:
+                    assert ready
+                turn = len(rows) // len(cases)
                 key, network, host, port = cases[i]
                 source = 20000 + n*1000 + seq
                 offset = round(1000 * (time.monotonic() - started))
@@ -146,7 +156,13 @@ def observe(n, label, profile, refresh=None, *, early=False, cold=None):
                 rule = re.fullmatch(r"RuleSet\((?:rk|ar)-([a-z-]+)\)", match)
                 first = rule[1] if rule else match.split("(")[0]
                 assert re.fullmatch("[a-zA-Z0-9-]+", first)
+                if sentinel and seq < 64:
+                    ready = [first, action, chosen] == file[i]
+                    print("R35-SENTINEL", n, seq, key, offset, first, action, flush=True)
+                    continue
                 rows.append([first, action, chosen])
+                if label == "embedded" and (key == "private" or key.startswith("udp")):
+                    print("R35-GUARD", n, turn, key, first, action, flush=True)
                 if label == "embedded" and (key in ("s01", "s10", "s11", "s25", "udp3478") or rows[-1] != file[i]):
                     print("RESULT-MS", n, turn, key, offset, first, action, flush=True)
                 if cold is not None and (key == "udp3478" or rows[-1] != cold[i]):
@@ -184,6 +200,12 @@ for number in (1, 6, 7, 8, 9, 10):
         print("INLINE-DIFF", number, when, len(trial),
               [case[0] for case, x, y in zip(cases, file, trial) if x != y], flush=True)
 inline, again = trials[1]
+for number in (17, 18, 19):
+    pair = observe(number, "embedded", embedded, early=True, sentinel=True)
+    for turn, group in enumerate(pair):
+        diff = [case[0] for case, a, b in zip(cases, file, group) if a != b]
+        print("R35-AFTER-SENTINEL", number, turn, len(group), diff, flush=True)
+        assert group == file
 for (key, network, _, _), a, b, c, d in zip(cases, file, inline, agent, extra):
     print("OBS", key, network, *("/".join(x) for x in (a, b, c, d)))
 for key in ("open", "quic"):

@@ -37,7 +37,7 @@ env:
 jobs:
   # This diagnostics-only ref requests the Linux matrix. PR and main are unchanged.
   test:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +57,7 @@ jobs:
         run: bash scripts/test-claude-clean-e2e.sh
 
   cross-build:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +75,7 @@ jobs:
           done
 
   lint:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,7 +176,7 @@ jobs:
           echo "depguard gate is active"
 
   ios-ice:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-concord-local-compare'
     runs-on: macos-latest
     timeout-minutes: 9
     steps:
@@ -198,7 +198,7 @@ jobs:
           python3 scripts/mobile_ice.py "$device"
 
   desktop-ice:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-concord-local-compare'
     strategy:
       fail-fast: false
       matrix:
@@ -256,7 +256,7 @@ jobs:
           node scripts/test-flclash-desktop.js "$core"
 
   vuln:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,7 +268,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
 
   notice:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -515,6 +515,19 @@ jobs:
           test -x "$core"
           install -m 0755 "$core" ./FlClashCore
           mkdir public-probe
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            sh -ec '
+              test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+              test "$(ip -o link show | wc -l)" = 1
+              ip link set lo up
+              ip link add rk35 type veth peer name peer35
+              ip link set peer35 up
+              ip link set rk35 up
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled
+              echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled
+            ' sh "$(id -un)"
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > public-probe/online.js
           node scripts/test-mihomo-override.js public-probe/online.js public-probe/online.json dist/mihomo/ v2026.12.09
           node scripts/test-flclash.js dist/route-kit-flclash.js public-probe/online.js dist/mihomo/ public-probe/embedded.json
@@ -533,7 +546,7 @@ jobs:
             sh -ec 'ip link set lo up; exec runuser -u "$1" -- python3 -I scripts/observe-public-rules.py' sh "$(id -un)"
 
   android-clients:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-concord-local-compare'
     needs: rules
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -552,7 +565,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   flclash-android:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-concord-local-compare'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-concord-local-compare'
     needs: native
     runs-on: ubuntu-latest
     # Chrome's Play Store image gets a separate provisioning budget before the 22-minute control.
