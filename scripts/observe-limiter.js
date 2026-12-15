@@ -30,30 +30,38 @@ function verifyPackage() {
 let stage = "package";
 const mode = "disable_non_proxied_udp";
 const trials = [];
+async function readPolicy(page, label) {
+  const [value, level, selected] = await page.evaluate(async () => {
+    const policy = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
+    return [policy.value, policy.levelOfControl, document.querySelector('input:checked')?.id || "none"];
+  });
+  assert(["default", "default_public_interface_only", "default_public_and_private_interfaces", mode].includes(value));
+  assert(["not_controllable", "controlled_by_other_extensions", "controllable_by_this_extension",
+    "controlled_by_this_extension"].includes(level));
+  console.log("Selection", label, value, level, selected === value ? "radio-matches" : "radio-differs");
+  return { value, level };
+}
+
 async function measure(ctx, name, blocked, page) {
   stage = name;
   const owned = "controlled_by_this_extension";
   const value = blocked ? mode : "default";
   const level = name === "installed" ? "controllable_by_this_extension" : owned;
-  if (page) {
+  // Only wait after an explicit selection. Observe the browser's actual policy on reload.
+  if (page && !/^(reopened|second-boot)/.test(name)) {
     await page.waitForFunction(async ([v,l]) => {
       const state = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
       return state.value === v && state.levelOfControl === l;
     }, [value,level], {timeout:5000});
-    console.log("Selection", name, value, level);
   }
+  const before = page && await readPolicy(page, name);
   const {requests,state,candidates} = await localUDP(name, await ctx.newPage(), true, bindingReply);
   const hosts = candidates.filter(c => c.type === "host");
   const mdns = hosts.filter(c => c.address?.endsWith(".local")).length;
   const mapped = candidates.filter(c => c.type === "srflx" && c.address === "192.0.2.1");
   console.log("Trial", name, state, "requests", requests, "hosts", hosts.length, "mdns", mdns, "mapped", mapped.length);
-  if (page) {
-    const after = await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.get({}));
-    assert.equal(after.value, value);
-    assert.equal(after.levelOfControl, level);
-    console.log("Selection after", name, value, level);
-  }
-  trials.push({ name, state, requests, mapped, candidates, mdns, blocked });
+  const after = page && await readPolicy(page, "after " + name);
+  trials.push({ name, state, requests, mapped, candidates, mdns, blocked, value, level, before, after });
 }
 
 async function main() {
@@ -82,6 +90,7 @@ async function main() {
       const item = page.locator("extensions-item").filter({hasText:"WebRTC Network Limiter"});
       const id = await item.getAttribute("id", {timeout:10000});
       assert.match(id, /^[a-p]{32}$/);
+      console.log("Unpacked ID matches signed ID", id === "npeicpdbkakmehahjeeohfdhnlpdklia");
       originalId ??= id;
       assert.equal(id, originalId);
       await page.goto("chrome-extension://" + id + "/options.html");
@@ -95,7 +104,7 @@ async function main() {
         for (const suffix of ["", "-next", "-third"]) {
           await measure(ctx, prefix + suffix, true, page);
         }
-        await page.locator("#default").check();
+        await page.locator("#default").click();
         await measure(ctx, "restored-" + restart, false, page);
         if (restart === 1) {
           await page.locator("#"+mode).check();
@@ -108,8 +117,12 @@ async function main() {
   await withChrome(true, "udp-launch", ctx => measure(ctx, "launcher", true), { executablePath, headless });
   // Preserve the first failure without losing the remaining controls.
   assert.equal(trials.length, 13);
-  for (const { name, state, requests, mapped, candidates, mdns, blocked } of trials) {
+  for (const { name, state, requests, mapped, candidates, mdns, blocked, before, after, value, level } of trials) {
     stage = name;
+    if (name !== "launcher") {
+      assert.deepEqual(before, { value, level });
+      assert.deepEqual(after, { value, level });
+    }
     assert.equal(state, "complete");
     assert.equal(requests > 0, !blocked);
     assert.equal(mapped.length > 0, !blocked);

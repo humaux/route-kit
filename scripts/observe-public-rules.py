@@ -1,5 +1,7 @@
 """Manual, isolated comparison of public rule snapshots. No subscription or network egress."""
+from collections import Counter
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import select
 import socket
 import struct
 import subprocess
+import threading
 import time
 
 assert __debug__ and os.geteuid() and [i for _, i in socket.if_nameindex()] == ["lo"]
@@ -50,7 +53,7 @@ def loaded():
         conn.close()
 
 
-def observe(n, label, profile):
+def observe(n, label, profile, refresh=None):
     # Preserve first-match order. Route the three forwarding decisions to named local reject sinks.
     providers = profile["rule-providers"]
     cfg = {"mode": "rule", "log-level": "info", "ipv6": True, "find-process-mode": "off",
@@ -84,6 +87,8 @@ def observe(n, label, profile):
             print("COUNTS", label, json.dumps(counts, sort_keys=True), flush=True)
             if label in ("public", "extra"):
                 assert [counts["ar-"+k] for k in names] == [11, 132, 208263, 27291, 109651, 9735]
+            if refresh:
+                refresh(counts)
             rows = []
             for i, (key, network, host, port) in enumerate(cases):
                 source = 20000 + n*1000 + i
@@ -131,6 +136,57 @@ for key in ("open", "quic"):
 for i, case in enumerate(original):
     assert file[i][:2] == [case["set"] or "Match", case["action"]], i+1
 print("PAIRED", len(cases), "preserved", len(original))
+
+
+def check_refresh(n, label, profile, expected):
+    # Only replace provider transport. The mirror serves the original pinned bytes twice.
+    source = profile["rule-providers"]
+    data = {key: Path(p["path"]).read_bytes() for key, p in source.items()}
+    received = Counter()
+
+    class Mirror(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            key = self.path.removeprefix("/")
+            if key not in data:
+                self.send_error(404)
+                return
+            received[key] += 1
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data[key])))
+            self.end_headers()
+            self.wfile.write(data[key])
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as web:
+        remote = {k: {**v, "type":"http", "path":str(folder / ("cache-"+k)), "interval":86400,
+                      "url":f"http://127.0.0.1:{web.server_port}/{k}"} for k, v in source.items()}
+        assert not any(Path(p["path"]).exists() for p in remote.values())
+
+        def refresh(counts):
+            assert received == Counter(source.keys())
+            for key in remote:
+                conn = http.client.HTTPConnection("127.0.0.1", 19091, timeout=12)
+                try:
+                    conn.request("PUT", "/providers/rules/" + key)
+                    assert conn.getresponse().status == 204
+                finally:
+                    conn.close()
+                assert received[key] == 2 and Path(remote[key]["path"]).read_bytes() == data[key], key
+            assert loaded() == counts and all(received[k] == 2 for k in remote)
+            print("REFRESH", label, len(remote), "sets requested twice, cache bytes match, rules", sum(counts.values()), flush=True)
+
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        try:
+            assert observe(n, label, {**profile, "rule-providers":remote}, refresh) == expected
+            print("RECHECK", label, len(expected), "identical decisions after refresh", flush=True)
+        finally:
+            web.shutdown()
+
+
+check_refresh(4, "six", public, agent)
+check_refresh(5, "nine", json.loads((folder / "online.json").read_text()), file)
 
 
 # Local responders distinguish an actual forwarded query from a synthetic answer.
