@@ -93,6 +93,7 @@ async function main() {
 
 main().catch(e => {
   console.error("Trial failed", stage, e.name, e.stack?.match(/observe-limiter\.js:\d+:\d+/)?.[0],
-    /sandbox/i.test(e.message), /executable/i.test(e.message));
+    ["No usable sandbox", "SUID sandbox", "Operation not permitted", "ERR_BLOCKED_BY_CLIENT",
+      "ERR_FAILED", "waiting for locator", "executable doesn't exist", "zygote", "Timeout"].filter(x => e.message.includes(x)));
   process.exitCode = 1;
 });

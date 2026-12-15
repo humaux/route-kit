@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import socket
+import struct
 import subprocess
 import time
 
@@ -129,3 +131,108 @@ for key in ("open", "quic"):
 for i, case in enumerate(original):
     assert file[i][:2] == [case["set"] or "Match", case["action"]], i+1
 print("PAIRED", len(cases), "preserved", len(original))
+
+
+# Local responders distinguish an actual forwarded query from a synthetic answer.
+def dns_query(sockets, host, qtype):
+    name = b"".join(bytes([len(label)]) + label.encode() for label in host.split(".")) + b"\0"
+    question = name + struct.pack("!HH", qtype, 1)
+    token = os.urandom(2)
+    end = 12 + len(question)
+    seen = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.connect(("127.0.0.1", 1061))
+        client.send(token + struct.pack("!5H", 256, 1, 0, 0, 0) + question)
+        for _ in range(8):
+            ready = select.select([client, *sockets], [], [], 3)[0]
+            if not ready:
+                raise TimeoutError("no DNS result")
+            for index, sock in enumerate(sockets):
+                if sock not in ready:
+                    continue
+                query, peer = sock.recvfrom(4096)
+                assert query[12:end].lower() == question and not query[2] & 128
+                seen.append(index)
+                value = socket.inet_aton("192.0.2." + str(10 + index)) if qtype == 1 else socket.inet_pton(
+                    socket.AF_INET6, "2001:db8::" + str(10 + index))
+                rr = struct.pack("!HHHIH", 0xc00c, qtype, 1, 10, len(value)) + value
+                sock.sendto(query[:2] + struct.pack("!5H", 0x8180, 1, 1, 0, 0) + query[12:end] + rr, peer)
+            if client in ready:
+                reply = client.recv(4096)
+                break
+        else:
+            raise RuntimeError("DNS transaction did not finish")
+    assert reply[:2] == token and reply[12:end].lower() == question
+    flags, qd, an = struct.unpack_from("!HHH", reply, 2)
+    assert flags & 0xfa0f == 0x8000 and qd == 1, "DNS status or question count"
+    if not an:
+        assert qtype == 28
+        answer = "empty"
+    else:
+        assert an == 1 and qtype == 1
+        start = end + (2 if reply[end:end+2] == b"\xc0\x0c" else len(name))
+        assert struct.unpack_from("!HH", reply, start) == (1, 1)
+        raw = reply[start+10:start+14]
+        if raw[:2] == b"\xc6\x12":
+            answer = "fake"
+        else:
+            assert len(seen) == 1 and raw == bytes([192,0,2,10 + seen[0]])
+            answer = "upstream"
+    assert not select.select(sockets, [], [], 0.05)[0], "unexpected additional resolver"
+    return answer, ["default", "domestic", "proxy", "private"][seen[0]] if len(seen) == 1 else str(len(seen))
+
+
+def dns_compare(label, providers, mode, prefix):
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        sockets, upstream = [], []
+        for _ in range(4):
+            sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            sock.bind(("127.0.0.1", 0))
+            sockets.append(sock)
+            upstream.append(["udp://127.0.0.1:" + str(sock.getsockname()[1])])
+        dns = {"listen": "127.0.0.1:1061", "enable": True, "ipv6": False, "enhanced-mode": mode,
+               "nameserver": upstream[0], "default-nameserver": upstream[0]}
+        if prefix:
+            dns.update({"respect-rules": True, "direct-nameserver": [], "proxy-server-nameserver": upstream[0],
+                        "fake-ip-range": "198.18.0.1/16", "fake-ip-filter": ["*.lan", "rule-set:"+prefix+"private"],
+                        "nameserver-policy": {"rule-set:"+prefix+key: upstream[i+1]
+                                              for i, key in enumerate(("direct", "proxy", "private"))}})
+        cfg = {"mode": "rule", "ipv6": False, "external-controller": "127.0.0.1:19091",
+               "rules": ["IP-CIDR,127.0.0.1/32,DIRECT,no-resolve", "MATCH,REJECT"],
+               "dns": dns, "rule-providers": providers, "find-process-mode":"off"}
+        path = folder / "dns.json"
+        path.write_text(json.dumps(cfg))
+        log = stack.enter_context((folder / "dns.log").open("w"))
+        proc = subprocess.Popen(["./mihomo","-d",".","-f",str(path)], stdout=log, stderr=log)
+        try:
+            for _ in range(120):
+                if proc.poll() is not None:
+                    raise RuntimeError("DNS config failed: " + label)
+                try:
+                    counts = loaded()
+                    if sorted(counts) == sorted(providers) and min(counts.values()) > 0:
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("DNS not ready")
+            hosts = {"lan":"router.lan", "short":"www.douyin.com", "social":"www.xiaohongshu.com",
+                     "toutiao":"www.toutiao.com", "news":"news.qq.com", "api":"api.anthropic.com", "off":offlist}
+            for key, host in hosts.items():
+                for qtype in (1,28):
+                    answer, source = dns_query(sockets, host, qtype)
+                    print("DNS-OBS", label, key, qtype, answer, source, flush=True)
+                    if not prefix and qtype == 1:
+                        assert (answer, source) == ("upstream", "default")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+files = json.loads((folder / "online.json").read_text())["rule-providers"]
+dns_compare("single", files, "redir-host", "")
+for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK", files, "rk-")):
+    for mode in ("redir-host", "fake-ip"):
+        dns_compare(label + "-" + mode, providers, mode, prefix)
