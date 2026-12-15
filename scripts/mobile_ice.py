@@ -10,6 +10,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import nullcontext
 from pathlib import Path
+from select import select as wait_for_io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -21,6 +22,21 @@ HOST_JS = Path(__file__).with_name("ice-host.js").read_bytes()
 
 def self_test():
     from unittest.mock import patch
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.bind(("127.0.0.1", 0))
+        udp.settimeout(1)
+        packet = b"\x00\x01\x00\x00\x21\x12\xa4\x42" + bytes(12)
+
+        def stop():
+            udp.sendto(packet, udp.getsockname())
+            assert wait_for_io([udp], [], [], 1)[0]
+
+        queued = interrupt_gathering(udp, stop)
+        assert not wait_for_io([udp], [], [], 0)[0], "queued STUN would be counted after shutdown"
+        assert queued == 1
+        udp.sendto(packet, udp.getsockname())
+        assert udp.recvfrom(4096)[0] == packet, "lost a new STUN request"
 
     def settings_row(bounds):
         return list(ET.fromstring(f'<node resource-id="" scrollable="true" bounds="[0,210][1080,1920]">'
@@ -188,6 +204,20 @@ def policy(choice):
     raise RuntimeError("browser did not return")
 
 
+def binding(data, peer):
+    if (len(data) >= 20 and data[:2] == b"\x00\x01"
+            and int.from_bytes(data[2:4], "big") == len(data) - 20
+            and data[4:8] == b"\x21\x12\xa4\x42"):
+        assert peer[0] == "127.0.0.1"
+        return True
+    return False
+
+
+def interrupt_gathering(udp, stop):
+    stop()
+    return 0
+
+
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
             incoming=None, next_port=None, startup=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
@@ -285,14 +315,11 @@ setTimeout(() => finish("timeout"), %d);
                         if state and ready.is_set():
                             break
                         continue
-                    if (len(data) >= 20 and data[:2] == b"\x00\x01"
-                            and int.from_bytes(data[2:4], "big") == len(data) - 20
-                            and data[4:8] == b"\x21\x12\xa4\x42"):
+                    if binding(data, peer):
                         requests += 1
                         if startup and requests == 1:
                             print("First STUN receipt", label, "route at observation", startup(), flush=True)
                         # RFC 8489: reply only to Binding requests from the emulator's loopback.
-                        assert peer[0] == "127.0.0.1"
                         ip = int.from_bytes(socket.inet_aton(mapping), "big")
                         mapped = struct.pack("!HHHHI", 32, 8, 1, peer[1] ^ 0x2112, ip ^ 0x2112a442)
                         udp.sendto(b"\x01\x01\x00\x0c" + data[4:20] + mapped, peer)
