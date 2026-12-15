@@ -751,7 +751,7 @@ def wait_for_shutdown(phase):
 def interrupt_vpn(phase, lockdown, vpn_pid):
     check_lockdown(lockdown)
     check_tunnel()
-    # The settings changed on a running VPN. Check a fresh mapping under the new policy.
+    # Require an independent mapping on a VPN started with the tested settings.
     measure(phase + "-connected-3479", False, package=BROWSER, target=3479)
     check_chrome("before interruption " + phase)
 
@@ -805,18 +805,30 @@ def wait_for_startup(phase, observed):
         time.sleep(0.25)
 
 
+def reconnect(phase):
+    # Recovery stays in the foreground. Only the separate cold-start probes race the VPN.
+    assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
+    open_app(cold=True)
+    tap(item("Dashboard"))
+    pid = shell("pidof", APP).strip()
+    assert pid.isdecimal()
+    tap(item("Rule"))
+    tap(item("Start"))
+    item("Stop")
+    wait_for_startup(phase, time.monotonic())
+    check_tunnel()
+    assert shell("pidof", APP).strip() == pid, "FlClash changed during recovery"
+    return pid
+
+
 def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
         old = shell("pidof", APP).strip()
-        if STARTUP and lockdown:
-            interrupt_vpn("lockdown", True, old)
-        else:
-            shell("am", "force-stop", APP)
+        shell("am", "force-stop", APP)
         if STARTUP:
             phase = "lockdown" if lockdown else "ordinary"
-            if not lockdown:
-                wait_for_shutdown(phase)
+            wait_for_shutdown(phase)
             check_lockdown(lockdown)
             if lockdown:
                 count = measure("lockdown-off-19303", False, package=BROWSER, target=19303, startup=tunnel_present)
@@ -876,14 +888,18 @@ def trial(bound, *, restarted=False, lockdown=False):
         leave_requests()
     probes(phase, bound, guards)
     if STARTUP and restarted:
-        # Use the two existing shutdowns after changing protection, with no extra VPN starts.
+        if lockdown:
+            interrupt_vpn(phase, True, new)
+            reconnect("before restoring settings")
         check_chrome("before changing VPN protection " + phase)
         set_lockdown(not lockdown)
         if lockdown:
-            interrupt_vpn("ordinary", False, new)
+            shell("am", "force-stop", APP)
+            wait_for_shutdown("restored")
             measure("restored-off-19303", False, package=BROWSER, target=19303)
             assert not tunnel_present()
             check_lockdown(False)
+            interrupt_vpn("ordinary", False, reconnect("restored"))
         return
     if not STARTUP and BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
