@@ -277,13 +277,20 @@ def enter(text):
     if BROWSER != CHROME:
         shell("input", "text", text.replace(" ", "%s"))
         return
-    # Android 15 dropped characters from a single long input.
+    # Android 15 needs short chunks. A stale UI snapshot must not replay a chunk.
+    sent = 0
     for _ in range(14):
-        current = field().get("text", "")
-        assert text.startswith(current), "unexpected field content"
+        editor = field()
+        current = editor.get("text", "")
+        assert text.startswith(current), ("unexpected field content", sent, len(current),
+                                         editor.get("focused") == "true")
         if current == text:
             return
-        shell("input", "text", text[len(current):len(current) + 22].replace(" ", "%s"))
+        if len(current) < sent:
+            continue
+        chunk = text[len(current):len(current) + 22]
+        shell("input", "text", chunk.replace(" ", "%s"))
+        sent = len(current) + len(chunk)
     raise RuntimeError("incomplete FlClash input")
 
 
@@ -865,6 +872,12 @@ def trial(bound, *, restarted=False, lockdown=False):
         except RuntimeError:
             print("Startup missing Stop", phase, "route", tunnel_present(),
                   "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
+            logs = shell("logcat", "-d", "--pid=" + new)
+            print("FlClash startup markers", [tag for tag in (
+                "Unable to bind background service", "Unable to start background service",
+                "Background service disconnected", "Unable to set up core",
+                "Unable to process service start request", "ForegroundServiceStartNotAllowedException",
+                "SecurityException", "MissingForegroundServiceTypeException") if tag in logs], flush=True)
             raise
         wait_for_startup(phase, observed)
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
