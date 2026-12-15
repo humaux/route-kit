@@ -1013,6 +1013,17 @@ if __name__ == "__main__":
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
+        stop = {"package": APP, "text": "Stop"}
+        other = {"package": "com.android.permissioncontroller", "text": "FlClash camera access"}
+        with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap") as click, \
+                patch(__name__ + ".tunnel_present", side_effect=[False, True, False, False]), \
+                patch(__name__ + ".chrome_window", side_effect=["permissioncontroller/", "FlClash"] * 3), \
+                patch(__name__ + ".screen", side_effect=[[stop], [other, stop], []]):
+            wait_for_startup("returned dashboard", time.monotonic())
+            for _ in range(2):
+                with TestCase().assertRaisesRegex(RuntimeError, "unexpected permission request"):
+                    wait_for_startup("ambiguous permission", time.monotonic())
+            click.assert_not_called()
         with TestCase().assertRaisesRegex(AssertionError, "missing post-interruption positive control"):
             check_interrupted_delivery(False, 0)
         with TestCase().assertRaisesRegex(AssertionError, "UDP delivered after VPN interruption"):
