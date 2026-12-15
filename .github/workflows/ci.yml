@@ -518,15 +518,17 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
             sh -ec '
-              test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+              current=$(readlink /proc/self/ns/net)
+              host=$(readlink /proc/1/ns/net)
+              test "$current" != "$host"
               test "$(ip -o link show | wc -l)" = 1
               ip link set lo up
               ip link add rk35 type veth peer name peer35
               ip link set peer35 up
               ip link set rk35 up
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host"
               echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host"
             ' sh "$(id -un)"
           sed 's/__TAG__/v2026.12.09/g' scripts/route-kit-mihomo.js.tmpl > public-probe/online.js
           node scripts/test-mihomo-override.js public-probe/online.js public-probe/online.json dist/mihomo/ v2026.12.09

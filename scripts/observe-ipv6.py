@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 
-assert __debug__ and os.geteuid() != 0 and not os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
+assert __debug__ and os.geteuid() != 0
+assert os.readlink("/proc/self/ns/net") == sys.argv[2] != sys.argv[3] and sys.argv[3].startswith("net:[")
 assert {dev for _, dev in socket.if_nameindex()} == {"lo", "rk35", "peer35"}
 assert sys.argv[1] in ("enabled", "disabled")
 enabled = sys.argv[1] == "enabled"
