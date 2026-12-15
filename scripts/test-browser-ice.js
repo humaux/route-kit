@@ -395,6 +395,13 @@ async function main() {
   const mode = process.argv[2];
   if (mode === "--local") return checkLocalUDP();
   if (mode === "--self-test") {
+    // Playwright resolves goto() for HTTP errors. Such a document must never reach ICE.
+    await assert.rejects(collectICE({
+      async route() {},
+      async goto(url) { return { url: () => url, status: () => 503 }; },
+      async evaluate() { throw new Error("ICE started on an error page"); },
+      async close() {}
+    }, 3479), /unexpected ICE fixture response/);
     checkLauncherPorts();
     if (process.platform === "win32") {
       const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rk-missing-"));
