@@ -301,7 +301,7 @@ func TestDoctorWebRTCProxyGuidance(t *testing.T) {
 				if !ok || !strings.Contains(text.String(), "  proxy_guidance: "+s+"\n") {
 					t.Fatal("expected the same guidance in both outputs")
 				}
-				for _, phrase := range []string{"WebRTC UDP can bypass", "HTTP/SOCKS", "mDNS", "mapped address", "stun_only", "blocked_or_unknown", "browser safety", "non-proxied UDP", "tunnel coverage", "voice and video calls", "chrome-webrtc.cmd", "chrome-webrtc.sh", "system proxy or VPN", "repository root", "https://github.com/humaux/route-kit#chrome-webrtc"} {
+				for _, phrase := range []string{"IPv6 check uses the proxy", "--stun", "--dns-host", "WebRTC UDP can bypass", "HTTP/SOCKS", "mDNS", "mapped address", "stun_only", "blocked_or_unknown", "browser safety", "non-proxied UDP", "tunnel coverage", "voice and video calls", "chrome-webrtc.cmd", "chrome-webrtc.sh", "system proxy or VPN", "repository root", "https://github.com/humaux/route-kit#chrome-webrtc"} {
 					if !strings.Contains(s, phrase) {
 						t.Errorf("proxy guidance missing %q", phrase)
 					}

@@ -142,7 +142,8 @@ func Doctor(ctx context.Context, cfg DoctorConfig, ports DoctorPorts) (DoctorRep
 			report.WebRTC = evaluateWebRTC(rawCandidates, egressIPs, cfg.Raw)
 		}
 		if cfg.ProxyConfigured {
-			report.WebRTC.ProxyGuidance = "Only use --stun or --dns-host to opt into direct UDP or system DNS outside --proxy. " +
+			report.WebRTC.ProxyGuidance = "The IPv6 check uses the proxy and cannot establish native IPv6 connectivity. " +
+				"--stun and --dns-host explicitly enable UDP and system DNS checks outside --proxy. " +
 				"Browser WebRTC UDP can bypass an HTTP/SOCKS proxy. " +
 				"mDNS can hide local addresses while STUN still reveals a mapped address. " +
 				"Neither stun_only nor blocked_or_unknown proves browser safety. " +
