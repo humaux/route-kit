@@ -948,6 +948,15 @@ requestAnimationFrame(ready);
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
         from unittest import TestCase
+        from unittest.mock import patch
+
+        offer = [{"package": APP, "content-desc": text, "clickable": "true", "enabled": "true"}
+                 for text in ("New version found", "Don't remind me again", "Update")]
+        agree = {"package": APP, "content-desc": "Agree"}
+        with patch(__name__ + ".screen", side_effect=[offer, [agree]]), \
+                patch(__name__ + ".chrome_window", return_value="FlClash"), patch(__name__ + ".tap") as click:
+            assert item("Agree") is agree
+            click.assert_called_once_with(offer[1])
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
