@@ -224,7 +224,7 @@ def interrupt_gathering(udp, stop):
 
 
 def measure(label, protected, *, package=PACKAGE, target=0, ios=None, rejected=False,
-            incoming=None, next_port=None, startup=None, interrupt=None, on_gathering=None):
+            incoming=None, next_port=None, startup=None, interrupt=None, on_gathering=None, on_page_pending=None):
     # 10.0.2.2 is the emulator's alias for the runner's loopback. No Internet STUN.
     host = "127.0.0.1" if ios else "10.0.2.2"
     # Safari shares the runner's loopback. Simulate a distinct mapping so ICE

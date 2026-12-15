@@ -1068,6 +1068,15 @@ if __name__ == "__main__":
 
         check_interrupted_delivery(False, 1)
         check_interrupted_delivery(True, 0)
+        # A successful VIEW launch can leave the first navigation behind a system prompt.
+        with patch("mobile_ice.adb"), patch("mobile_ice.shell", return_value="Status: ok") as view, \
+                patch("mobile_ice.time") as clock, \
+                patch(__name__ + ".screen", side_effect=InterruptedError("inspect pending prompt")) as inspect:
+            clock.monotonic.side_effect = [0, 1, 61]
+            with TestCase().assertRaisesRegex(InterruptedError, "inspect pending prompt"):
+                measure("pending", False, package=CHROME, startup=tunnel_present, on_gathering=open_app,
+                        on_page_pending=inspect)
+            view.assert_called_once()
         stop = {"package": APP, "text": "Stop"}
         other = {"package": "com.android.permissioncontroller", "text": "FlClash camera access"}
         with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap") as click, \
