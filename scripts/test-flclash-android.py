@@ -778,6 +778,22 @@ def check_interrupted_delivery(lockdown, count):
         assert count > 0, "missing post-interruption positive control"
 
 
+def wait_for_startup(phase, observed):
+    # Android 15 can present FlClash's notification prompt after the dashboard is visible.
+    dismissed = False
+    while not tunnel_present() and time.monotonic() - observed < 20:
+        if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
+            dialog = [n for n in screen(None) if n.get("package") in
+                      ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
+            if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
+                raise RuntimeError("unexpected permission request during FlClash startup")
+            dismissed = True
+            print("Declined late FlClash notification", phase, flush=True)
+            item("Stop")
+            continue
+        time.sleep(0.25)
+
+
 def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
@@ -816,19 +832,7 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert count == 0, "UDP delivered during protected startup"
         return_to_flclash()
         item("Stop")
-        # Android 15 can present FlClash's notification prompt after the dashboard is visible.
-        dismissed = False
-        while not tunnel_present() and time.monotonic() - observed < 20:
-            if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
-                dialog = [n for n in screen(None) if n.get("package") in
-                          ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
-                if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
-                    raise RuntimeError("unexpected permission request during FlClash startup")
-                dismissed = True
-                print("Declined late FlClash notification", phase, flush=True)
-                item("Stop")
-                continue
-            time.sleep(0.25)
+        wait_for_startup(phase, observed)
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
         print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)
         check_lockdown(lockdown)
@@ -854,7 +858,12 @@ def trial(bound, *, restarted=False, lockdown=False):
         # Both runs must first get a mapping on 3479 under their current settings.
         interrupt_vpn(phase, lockdown, new)
         open_app(cold=True)
-        item("Dashboard")
+        tap(item("Dashboard"))
+        tap(item("Rule"))
+        tap(item("Start"))
+        item("Stop")
+        wait_for_startup(phase, time.monotonic())
+        check_chrome("before changing VPN protection " + phase)
         set_lockdown(not lockdown)
         if lockdown:
             shell("am", "force-stop", APP)
