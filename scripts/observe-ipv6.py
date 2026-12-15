@@ -143,7 +143,7 @@ def compare(general, dns):
                   "local-udp4 1", "local-udp6", int(v6), flush=True)
             with socket.create_connection(("127.0.0.1", 17890), timeout=2):
                 pass
-            subprocess.run(["node", "-e", r"""
+            subprocess.run([sys.argv[4], "-e", r"""
                 require('./scripts/test-browser-ice').checkDesktopUDP().catch(e => {
                   const where = e.stack.match(/test-browser-ice\.js:\d+:\d+/);
                   console.error('local ICE failed', where ? where[0] : 'startup');

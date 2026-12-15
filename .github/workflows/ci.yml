@@ -526,10 +526,10 @@ jobs:
               ip link set peer35 up
               ip link set rk35 up
               export NODE_PATH="$2"
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host"
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py enabled "$current" "$host" "$3"
               echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
-              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host"
-            ' sh "$(id -un)" "$RUNNER_TEMP/node_modules"
+              runuser -u "$1" -- python3 -I scripts/observe-ipv6.py disabled "$current" "$host" "$3"
+            ' sh "$(id -un)" "$RUNNER_TEMP/node_modules" "$(command -v node)"
 
   concord-comparison:
     if: github.event_name == 'workflow_dispatch'
