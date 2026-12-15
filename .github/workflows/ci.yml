@@ -35,7 +35,9 @@ env:
   QJS_SHA256: 85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d
 
 jobs:
+  # Run just the desktop comparison on the manual diagnostics branch.
   test:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +57,7 @@ jobs:
         run: bash scripts/test-claude-clean-e2e.sh
 
   cross-build:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +75,7 @@ jobs:
           done
 
   lint:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,7 +176,7 @@ jobs:
           echo "depguard gate is active"
 
   ios-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: macos-latest
     timeout-minutes: 9
     steps:
@@ -198,7 +202,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/test/r34-safari-flclash-096' && '["macos-26-intel"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     defaults:
@@ -210,6 +214,7 @@ jobs:
           persist-credentials: false
       - *browser-tools
       - name: Compare disposable Chrome profiles without a subscription
+        if: github.ref != 'refs/heads/test/r34-safari-flclash-096'
         env:
           NODE_PATH: ${{ runner.temp }}/node_modules
         run: |
@@ -217,6 +222,15 @@ jobs:
           node scripts/test-browser-ice.js --local
           node scripts/test-client-pages.js --check-proxy
           node scripts/test-browser-ice.js --public
+      - name: Check Safari and Chrome fixtures without external STUN
+        if: github.ref == 'refs/heads/test/r34-safari-flclash-096'
+        env:
+          NODE_PATH: ${{ runner.temp }}/node_modules
+        run: |
+          python3 scripts/mobile_ice.py --self-test
+          node scripts/test-browser-ice.js --self-test
+          sw_vers -productVersion
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Safari.app/Contents/Info.plist
       - name: Compare FlClash 0.9.6 with and without a desktop TUN
         env:
           NODE_PATH: ${{ runner.temp }}/node_modules
@@ -250,8 +264,12 @@ jobs:
           core="$PWD/$core"
           cd "$GITHUB_WORKSPACE"
           node scripts/test-flclash-desktop.js "$core"
+          if [[ "$GITHUB_REF" == refs/heads/test/r34-safari-flclash-096 ]]; then
+            node scripts/test-flclash-desktop.js "$core" --safari
+          fi
 
   vuln:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,6 +281,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
 
   notice:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -280,6 +299,7 @@ jobs:
           echo "NOTICE.md credits every upstream in upstream.lock"
 
   secrets-scan:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,6 +312,7 @@ jobs:
       - run: go run github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION} git --redact --verbose .
 
   rules:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -503,7 +524,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   managed-android-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r34-safari-flclash-096'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

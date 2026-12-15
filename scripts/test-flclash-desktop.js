@@ -109,8 +109,12 @@ function addMacPeerRoute() {
   return () => route("delete");
 }
 
+function safari(mode) {
+  execFileSync("python3", [path.join(__dirname, "mobile_ice.py"), mode], { stdio: "inherit", timeout: 140000 });
+}
+
 async function checkGuard(context, call, decisions, expectedFallback) {
-  // Check the TUN peer route before asking Chrome to probe that peer.
+  // Check the TUN peer route before asking either browser to probe that peer.
   const probe = require("node:dgram").createSocket("udp4");
   try {
     probe.connect(3478, peer);
@@ -122,7 +126,8 @@ async function checkGuard(context, call, decisions, expectedFallback) {
   decisions.clear();
   await call("log.watch", { level: "info", credit: 16 });
   // One ICE session per port. A shared session may yield just one rule log.
-  for (const port of [3479, 3478]) {
+  if (!context) safari("--macos-tun");
+  else for (const port of [3479, 3478]) {
     const { state, candidates } = await collectICE(await context.newPage(), port, peer);
     console.log("TUN test port=" + port + " state=" + state);
     assert.ok(!candidates.some(c => c.type === "srflx"));
@@ -141,6 +146,9 @@ async function main() {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  const useSafari = process.argv[3] === "--safari";
+  if (useSafari) assert.ok(!win && process.env.GITHUB_REF === "refs/heads/test/r34-safari-flclash-096");
+  console.log("Browser=" + (useSafari ? "Safari" : "Chrome"));
   const home = fs.mkdtempSync(path.join(win ? os.tmpdir() : "/tmp", "rk-desktop-"));
   const address = win ? "\\\\.\\pipe\\rk-" + require("node:crypto").randomUUID() : path.join(home, "ipc");
   const core = path.resolve(process.argv[2]);
@@ -196,7 +204,17 @@ async function main() {
       await once(client, "connect");
       client.destroy();
       console.log("proxy=ready test-address=" + (expected ? phase + "/30" : "absent"));
-      for (const mode of ["default", "udp-launch"]) {
+      if (useSafari) {
+        safari("--macos");
+        if (phase === "tun" || tcpOnly) {
+          const removeRoute = addMacPeerRoute();
+          try {
+            await checkGuard(null, call, decisions, tcpOnly ? "Network(udp)" : "Match");
+          } finally {
+            removeRoute();
+          }
+        }
+      } else for (const mode of ["default", "udp-launch"]) {
         let removeRoute;
         try {
           await withChrome(true, mode, async context => {
