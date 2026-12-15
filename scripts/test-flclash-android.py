@@ -64,7 +64,7 @@ def wait_for_play_services():
         time.sleep(5)
         current = active_play_version()
         if provisioned(previous, current):
-            print("Chrome Play services after first run, before control", first, "to", current,
+            print("Play services before Chrome first run", first, "to", current,
                   "wait seconds", round(time.monotonic() - start), flush=True)
             return current
         previous = current
@@ -139,7 +139,8 @@ def prepare_chrome():
                 raise
             views.append("no tree")
     else:
-        print("Chrome first-run page", views, "window", chrome_window(),
+        print("Chrome first-run page", views, "VIEW reported Chrome", "Activity: " + CHROME + "/" in launch,
+              "window", chrome_window(),
               "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
               "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
         raise RuntimeError("missing Chrome first-run page")
@@ -218,9 +219,30 @@ def decline_notification(nodes):
     return False
 
 
+def update_cancel(nodes):
+    # v0.9.5 checks for updates before requesting consent. Only decline that specific offer.
+    app = [n for n in nodes if n.get("package") == APP]
+    if not any("New version found" in label(n).splitlines() for n in app):
+        return None
+    buttons = [n for n in app if n.get("clickable") == "true" and n.get("enabled") == "true"]
+    cancel = [n for n in buttons if label(n) == "Don't remind me again"]
+    if len(cancel) == 1 and any(label(n) in ("Update", "Download") for n in buttons):
+        return cancel[0]
+    return None
+
+
 def find(predicate, name, *, package=APP, scroll=False):
+    declined = False
     for i in range(7):
         nodes = screen(None)
+        cancel = update_cancel(nodes) if package == APP else None
+        if cancel is not None:
+            if not declined:
+                assert chrome_window() == "FlClash", "update offer lost focus"
+                tap(cancel)
+                declined = True
+                print("Declined FlClash update before", name, flush=True)
+            continue
         if BROWSER == CHROME and decline_notification(nodes):
             print("Declined notification while waiting for", name, flush=True)
             continue
@@ -230,7 +252,8 @@ def find(predicate, name, *, package=APP, scroll=False):
         if scroll and i > 0:
             shell("input", "swipe", "505", "1500", "505", "700", "300")
     # Report only known controls, never arbitrary text from a request or a dialog.
-    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Stop")
+    markers = ("Agree", "Confirm", "Dashboard", "Requests", "Back", "Close", "Start", "Stop", "Rule",
+               "New version found", "Don't remind me again", "Update", "Download", "Startup failed")
     print("FlClash controls at failure", [key for key in markers if any(
         n.get("package") == APP and label(n).split("\n")[0] == key for n in nodes)],
         "window", chrome_window(), "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
@@ -254,18 +277,37 @@ def enter(text):
     if BROWSER != CHROME:
         shell("input", "text", text.replace(" ", "%s"))
         return
-    # Android 15 dropped characters from a single long input.
+    # Android 15 needs short chunks. A stale UI snapshot must not replay a chunk.
+    sent = 0
     for _ in range(14):
-        current = field().get("text", "")
-        assert text.startswith(current), "unexpected field content"
+        editor = field()
+        current = editor.get("text", "")
+        assert text.startswith(current), ("unexpected field content", sent, len(current),
+                                         editor.get("focused") == "true")
         if current == text:
             return
-        shell("input", "text", text[len(current):len(current) + 22].replace(" ", "%s"))
+        if len(current) < sent:
+            continue
+        chunk = text[len(current):len(current) + 22]
+        shell("input", "text", chunk.replace(" ", "%s"))
+        sent = len(current) + len(chunk)
     raise RuntimeError("incomplete FlClash input")
 
 
-def open_app():
-    shell("am", "start", "-W", "-n", APP + "/.MainActivity")
+def open_app(*, cold=False):
+    component = APP + "/.MainActivity"
+    if not cold:
+        shell("am", "start", "-W", "-n", component)
+        return
+    # After force-stop use the manifest's launcher intent. Status alone only excludes a timeout.
+    launch = shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
+                   "-c", "android.intent.category.LAUNCHER", "-n", component).splitlines()
+    if "Status: ok" not in launch or "Activity: " + component not in launch:
+        print("FlClash launch status ok", "Status: ok" in launch,
+              "activity reported", any(line.startswith("Activity: ") for line in launch),
+              "window", chrome_window(), "awake", "mWakefulness=Awake" in shell("dumpsys", "power"),
+              "running", shell("pidof " + APP + " || true").strip().isdecimal(), flush=True)
+        raise AssertionError("missing FlClash cold launch")
 
 
 def accept_statement():
@@ -279,7 +321,7 @@ def accept_statement():
 
 def configure():
     if BROWSER == CHROME:
-        # The Play image reboots after first run. Require the accepted state to persist.
+        # The Play image reboots after FlClash consent. Require that state to persist.
         open_app()
         item("Dashboard")
     else:
@@ -483,6 +525,8 @@ def window_kind(focus):
             return "System UI not responding"
         return "Application Not Responding"
     # Never print arbitrary window titles, UI text or package names.
+    if re.fullmatch(r"mCurrentFocus=Window\{[0-9a-f]+ u0 " + re.escape(APP) + r"/[^\s}]+\}", focus):
+        return "FlClash"
     for marker in (CHROME + "/", "permissioncontroller/", "com.android.systemui/",
                    "com.google.android.gms/", "com.android.vending/", "launcher",
                    "Application Error", "StatusBar", "NotificationShade", "Keyguard"):
@@ -666,6 +710,8 @@ def set_lockdown(enable):
     settings = "com.android.settings"
 
     check_lockdown(not enable)
+    # Compare the same connected profile on both visits to Android VPN settings.
+    check_tunnel()
     launch = shell("am", "start", "-W", "--activity-clear-top", "-a", "android.settings.VPN_SETTINGS")
     assert "Status: ok" in launch, "VPN settings did not open"
     for _ in range(7):
@@ -709,6 +755,85 @@ def wait_for_shutdown(phase):
     assert not running and not route, "FlClash not down for off control"
 
 
+def interrupt_vpn(phase, lockdown, vpn_pid):
+    check_lockdown(lockdown)
+    check_tunnel()
+    # Require an independent mapping on a VPN started with the tested settings.
+    measure(phase + "-connected-3479", False, package=BROWSER, target=3479)
+    check_chrome("before interruption " + phase)
+
+    def stop():
+        nonlocal browser
+        browser = shell("pidof", BROWSER).strip()
+        assert browser.isdecimal(), "missing browser at first STUN request"
+        assert shell("pidof", APP).strip() == vpn_pid, "FlClash changed before interruption"
+        check_tunnel()
+        shell("am", "force-stop", APP)
+        wait_for_shutdown(phase)
+
+    browser = None
+    count = measure(phase + "-interrupted-3482", False, package=BROWSER, target=3482,
+                    startup=tunnel_present, interrupt=stop)
+    assert shell("pidof", BROWSER).strip() == browser, "browser changed during interruption"
+    assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
+    check_lockdown(lockdown)
+    check_interrupted_delivery(lockdown, count)
+
+
+def check_interrupted_delivery(lockdown, count):
+    if lockdown:
+        assert count == 0, "UDP delivered after VPN interruption under lockdown"
+    else:
+        assert count > 0, "missing post-interruption positive control"
+
+
+def decline_startup_notification(phase):
+    # Android 15 can present FlClash's notification prompt after the dashboard is visible.
+    if chrome_window() != "permissioncontroller/":
+        return False
+    nodes = screen(None)
+    dialog = [n for n in nodes if n.get("package") in
+              ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
+    # The permission window may have vanished while uiautomator was taking its snapshot.
+    focus = chrome_window()
+    dashboard = any(n.get("package") == APP and label(n).split("\n")[0] == "Stop" for n in nodes)
+    if not dialog and dashboard and focus == "FlClash":
+        print("Permission window returned to FlClash without input", phase, flush=True)
+        return False
+    notice = any(re.search(r"\bFlClash\b", label(n)) and "notification" in label(n).lower() for n in dialog)
+    if focus != "permissioncontroller/" or not notice or not decline_notification(dialog):
+        print("Unexpected permission state", focus, "dialog", bool(dialog), "stop", dashboard, flush=True)
+        raise RuntimeError("unexpected permission request during FlClash startup")
+    print("Declined late FlClash notification", phase, flush=True)
+    return True
+
+
+def wait_for_startup(phase, observed):
+    dismissed = False
+    while not tunnel_present() and time.monotonic() - observed < 20:
+        if BROWSER == CHROME and not dismissed and decline_startup_notification(phase):
+            dismissed = True
+            item("Stop")
+            continue
+        time.sleep(0.25)
+
+
+def reconnect(phase):
+    # Recovery stays in the foreground. Only the separate cold-start probes race the VPN.
+    assert not tunnel_present() and not shell("pidof " + APP + " || true").strip()
+    open_app(cold=True)
+    tap(item("Dashboard"))
+    pid = shell("pidof", APP).strip()
+    assert pid.isdecimal()
+    tap(item("Rule"))
+    tap(item("Start"))
+    item("Stop")
+    wait_for_startup(phase, time.monotonic())
+    check_tunnel()
+    assert shell("pidof", APP).strip() == pid, "FlClash changed during recovery"
+    return pid
+
+
 def trial(bound, *, restarted=False, lockdown=False):
     phase = "restart" if restarted else f"bound={bound}"
     if restarted:
@@ -726,7 +851,7 @@ def trial(bound, *, restarted=False, lockdown=False):
             assert not tunnel_present()
             check_lockdown(lockdown)
             check_chrome("with VPN down " + phase)
-        open_app()
+        open_app(cold=STARTUP)
         tap(item("Dashboard"))
         new = shell("pidof", APP).strip()
         assert old.isdecimal() and new.isdecimal() and old != new, "expected a fresh FlClash process"
@@ -742,24 +867,31 @@ def trial(bound, *, restarted=False, lockdown=False):
         observed = time.monotonic()
         covered = tunnel_present()
         print("First route at Stop", phase, covered, flush=True)
-        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304, startup=tunnel_present)
+        # Keep the first probe at Stop. Do not leave FlClash backgrounded for Chrome's full ICE timeout.
+        count = measure(phase + "-startup-19304", False, package=BROWSER, target=19304,
+                        startup=tunnel_present, on_gathering=open_app if BROWSER == CHROME else None,
+                        on_page_pending=(lambda: decline_startup_notification(phase + " before page"))
+                        if BROWSER == CHROME else None)
         if lockdown or covered:
             assert count == 0, "UDP delivered during protected startup"
-        return_to_flclash()
-        item("Stop")
-        # Android 15 can present FlClash's notification prompt after the dashboard is visible.
-        dismissed = False
-        while not tunnel_present() and time.monotonic() - observed < 20:
-            if BROWSER == CHROME and not dismissed and chrome_window() == "permissioncontroller/":
-                dialog = [n for n in screen(None) if n.get("package") in
-                          ("com.google.android.permissioncontroller", "com.android.permissioncontroller")]
-                if not any("FlClash" in label(n) for n in dialog) or not decline_notification(dialog):
-                    raise RuntimeError("unexpected permission request during FlClash startup")
-                dismissed = True
-                print("Declined late FlClash notification", phase, flush=True)
-                item("Stop")
-                continue
-            time.sleep(0.25)
+        print("Startup after ICE", phase, "route", tunnel_present(), "window", chrome_window(),
+              "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
+        if BROWSER != CHROME:
+            return_to_flclash()
+        check_chrome("after startup ICE " + phase)
+        try:
+            item("Stop")
+        except RuntimeError:
+            print("Startup missing Stop", phase, "route", tunnel_present(),
+                  "same app", shell("pidof " + APP + " || true").strip() == new, flush=True)
+            logs = shell("logcat", "-d", "--pid=" + new)
+            print("FlClash startup markers", [tag for tag in (
+                "Unable to bind background service", "Unable to start background service",
+                "Background service disconnected", "Unable to set up core",
+                "Unable to process service start request", "ForegroundServiceStartNotAllowedException",
+                "SecurityException", "MissingForegroundServiceTypeException") if tag in logs], flush=True)
+            raise
+        wait_for_startup(phase, observed)
         assert shell("pidof", APP).strip() == new, "FlClash changed during startup"
         print("Startup post-probe route check", phase, round(time.monotonic() - observed, 2), "s after Stop", flush=True)
         check_lockdown(lockdown)
@@ -781,6 +913,10 @@ def trial(bound, *, restarted=False, lockdown=False):
         leave_requests()
     probes(phase, bound, guards)
     if STARTUP and restarted:
+        if lockdown:
+            interrupt_vpn(phase, True, new)
+            reconnect("before restoring settings")
+        check_chrome("before changing VPN protection " + phase)
         set_lockdown(not lockdown)
         if lockdown:
             shell("am", "force-stop", APP)
@@ -788,6 +924,7 @@ def trial(bound, *, restarted=False, lockdown=False):
             measure("restored-off-19303", False, package=BROWSER, target=19303)
             assert not tunnel_present()
             check_lockdown(False)
+            interrupt_vpn("ordinary", False, reconnect("restored"))
         return
     if not STARTUP and BROWSER == CHROME and (not bound or restarted):
         handoff("restart" if restarted else "unbound", bound)
@@ -907,6 +1044,71 @@ requestAnimationFrame(ready);
 
 if __name__ == "__main__":
     if __debug__ and sys.argv[1:] == ["--self-test"]:
+        from unittest import TestCase
+        from unittest.mock import patch
+
+        offer = [{"package": APP, "content-desc": text, "clickable": "true", "enabled": "true"}
+                 for text in ("New version found", "Don't remind me again", "Update")]
+        assert update_cancel(offer[:2] + [{**offer[2], "content-desc": "Download"}]) is offer[1]
+        assert update_cancel(offer[1:]) is None and update_cancel(offer[:2]) is None
+        assert update_cancel(offer + [offer[1]]) is None
+        assert update_cancel([offer[0], dict(offer[1], package=CHROME), offer[2]]) is None
+        agree = {"package": APP, "content-desc": "Agree"}
+        with patch(__name__ + ".screen", side_effect=[offer, offer, [agree]]), \
+                patch(__name__ + ".chrome_window", return_value="FlClash"), patch(__name__ + ".tap") as click:
+            assert item("Agree") is agree
+            click.assert_called_once_with(offer[1])
+
+        with patch(__name__ + ".shell", return_value="Status: ok\nLaunchState: UNKNOWN\n"):
+            with TestCase().assertRaisesRegex(AssertionError, "missing FlClash cold launch"):
+                open_app(cold=True)
+        with patch(__name__ + ".shell", return_value="Status: ok\nActivity: com.follow.clash/.MainActivity\n"):
+            open_app(cold=True)
+
+        url = BASE + "/guard.js"
+        snapshots = [[{"package": APP, "class": "android.widget.EditText", "text": s}]
+                     for s in ("", "", "", BASE, url)]
+        with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap"), \
+                patch(__name__ + ".screen", side_effect=snapshots), patch(__name__ + ".shell") as send:
+            enter(url)
+            assert [call.args for call in send.call_args_list] == [
+                ("input", "text", BASE), ("input", "text", "/guard.js")]
+
+        check_interrupted_delivery(False, 1)
+        check_interrupted_delivery(True, 0)
+        # A successful VIEW launch can leave the first navigation behind a system prompt.
+        with patch("mobile_ice.adb"), patch("mobile_ice.shell", return_value="Status: ok") as view, \
+                patch("mobile_ice.time") as clock, \
+                patch(__name__ + ".screen", side_effect=InterruptedError("inspect pending prompt")) as inspect:
+            clock.monotonic.side_effect = [0, 1, 61]
+            with TestCase().assertRaisesRegex(InterruptedError, "inspect pending prompt"):
+                measure("pending", False, package=CHROME, startup=tunnel_present, on_gathering=open_app,
+                        on_page_pending=inspect)
+            view.assert_called_once()
+        stop = {"package": APP, "text": "Stop"}
+        other = {"package": "com.android.permissioncontroller", "text": "FlClash camera access"}
+        deny = {**other, "text": "Don't allow", "resource-id": "android:id/permission_deny_button"}
+        notice = {**other, "text": "Allow FlClash to send you notifications?", "resource-id": ""}
+        with patch(__name__ + ".chrome_window", return_value="permissioncontroller/"), \
+                patch(__name__ + ".screen", side_effect=[[notice, deny], [other, deny]]), \
+                patch(__name__ + ".tap") as click:
+            assert decline_startup_notification("pending")
+            with TestCase().assertRaisesRegex(RuntimeError, "unexpected permission request"):
+                decline_startup_notification("camera")
+            click.assert_called_once_with(deny)
+        with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap") as click, \
+                patch(__name__ + ".tunnel_present", side_effect=[False, True, False, False]), \
+                patch(__name__ + ".chrome_window", side_effect=["permissioncontroller/", "FlClash"] * 3), \
+                patch(__name__ + ".screen", side_effect=[[stop], [other, stop], []]):
+            wait_for_startup("returned dashboard", time.monotonic())
+            for _ in range(2):
+                with TestCase().assertRaisesRegex(RuntimeError, "unexpected permission request"):
+                    wait_for_startup("ambiguous permission", time.monotonic())
+            click.assert_not_called()
+        with TestCase().assertRaisesRegex(AssertionError, "missing post-interruption positive control"):
+            check_interrupted_delivery(False, 0)
+        with TestCase().assertRaisesRegex(AssertionError, "UDP delivered after VPN interruption"):
+            check_interrupted_delivery(True, 1)
         title = {"text": "FlClash", "bounds": "[80,245][540,304]"}
         gear = {"resource-id": "com.android.settings:id/settings_button", "bounds": "[920,220][1040,340]"}
         assert vpn_gear([title, gear]) is gear
@@ -938,6 +1140,9 @@ if __name__ == "__main__":
             assert window_kind(dialog + process + "}") == "Application Not Responding"
             assert system_ui_dialog_id(dialog + process + "}") is None
         assert window_kind("mCurrentFocus=Window{abc u0 launcher/.Home}") == "launcher"
+        assert window_kind("mCurrentFocus=Window{abc u0 com.follow.clash/.MainActivity}") == "FlClash", "VPN app focus lost in other"
+        assert window_kind("mCurrentFocus=Window{abc u0 other.com.follow.clash/.MainActivity}") == "other"
+        assert window_kind("mCurrentFocus=Window{abc u0 arbitrary window title}") == "other"
         exit_record = ("ApplicationExitInfo #0:\n  timestamp=2026-12-01 01:02:03.004 pid=42 realUid=1001\n"
                        "  process=com.android.chrome reason=2 (SIGNALED) subreason=0 (UNKNOWN) status=9\n")
         unrelated = exit_record.replace("pid=42", "pid=421")
@@ -970,10 +1175,11 @@ if __name__ == "__main__":
         setup()
     if BROWSER == CHROME:
         accept_statement()
-        # Keep first-run provisioning outside the single-process VPN comparison.
-        first_run_pid = prepare_chrome()
+        # Keep both Chrome processes on the same provisioned boot, separate from VPN setup.
+        assert pinned_chrome(shell("dumpsys", "package", CHROME)), "unexpected Chrome before provisioning"
         play_start = wait_for_play_services()
         boot_provisioned_emulator(play_start)
+        first_run_pid = prepare_chrome()
         signal.alarm(22 * 60)
         assert pinned_chrome(shell("dumpsys", "package", CHROME)), "Chrome changed after first run"
         browser_pid = None
