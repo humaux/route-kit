@@ -19,9 +19,12 @@ APP = "com.follow.clash"
 CHROME = "com.android.chrome"
 WEBVIEW = "org.chromium.webview_shell"
 BROWSERS = {"chrome": CHROME, "chrome-http": CHROME, "chrome-startup": CHROME, "brave": BRAVE,
+            "webview-refresh": WEBVIEW, "webview-bundle-refresh": WEBVIEW,
             "webview": WEBVIEW, "webview-http": WEBVIEW, "webview-startup": WEBVIEW}
 VARIANT = sys.argv[1] if len(sys.argv) == 2 else None
 STARTUP = VARIANT in ("webview-startup", "chrome-startup")
+REFRESH = VARIANT in ("webview-refresh", "webview-bundle-refresh")
+BUNDLED = STARTUP or VARIANT == "webview-bundle-refresh"
 BROWSER = BROWSERS.get(VARIANT)
 HTTP_NODE = VARIANT in ("webview-http", "chrome-http")
 BASE = "http://127.0.0.1:18084"
@@ -343,12 +346,16 @@ def configure():
     tap(item("Dashboard"))
 
 
-def attach():
+def profile_menu():
     tap(item("Profiles"))
     profile = find(lambda n: "r25" in label(n).lower() or "Remote" in label(n), "local profile")
     x, y, x2, y2 = map(int, re.findall(r"\d+", profile.get("bounds")))
     point = (str((x + x2) // 2), str((y + y2) // 2))
     shell("input", "swipe", *point, *point, "900")
+
+
+def attach():
+    profile_menu()
     tap(item("Extend"))
     tap(item("Go to script configuration"))
     tap(item("Add"))
@@ -623,16 +630,16 @@ def chrome_page(phase):
     print("Chrome foreground ready", phase, flush=True)
 
 
-def probes(phase, bound, guards):
+def probes(phase, bound, guards, http_node=HTTP_NODE):
     check_chrome("before " + phase)
     if phase.endswith(("-wifi", "-cellular")):
         chrome_page(phase)
     # A stale rejection from the previous transport must not count for a handoff.
     off_list = 3479
-    if HTTP_NODE and phase.endswith(("-cellular", "-wifi")):
+    if http_node and phase.endswith(("-cellular", "-wifi")):
         off_list = 3480 if phase.endswith("-cellular") else 3481
     for port in (off_list, *guards):
-        blocked = bound and (port in guards or HTTP_NODE)
+        blocked = bound and (port in guards or http_node)
         measure(f"flclash-{phase}-{port}", False, package=BROWSER,
                 target=port, rejected=blocked)
         check_chrome(f"after {phase}-{port}")
@@ -838,6 +845,7 @@ def trial(bound, *, restarted=False, lockdown=False):
         check_lockdown(lockdown)
     check_tunnel()
     guards = (3478, 19302)
+    http_node = HTTP_NODE or (REFRESH and restarted)
     restored = BROWSER == BRAVE and bound and not restarted
     if restored:
         brave_controls()
@@ -848,11 +856,11 @@ def trial(bound, *, restarted=False, lockdown=False):
         tap(item("Tools"))
         tap(item("Requests"))
         for entries in requests_view():
-            for port in ((3479, *guards) if HTTP_NODE else guards):
+            for port in ((3479, *guards) if http_node else guards):
                 assert not any(rejected(n, port) for n in entries), f"stale rejection for {port} before {phase}"
         print("FlClash request view has no prior guard rejections before", phase, flush=True)
         leave_requests()
-    probes(phase, bound, guards)
+    probes(phase, bound, guards, http_node)
     if STARTUP and restarted:
         # A route alone does not prove that a newly protected browser can send UDP.
         # Both runs must first get a mapping on 3479 under their current settings.
@@ -884,19 +892,21 @@ def run():
     remote = "https://github.com/humaux/route-kit/releases/download/__TAG__"
     assert template.count(remote) == 1
     # An HTTP node cannot carry UDP. Keep the unbound profile explicitly direct.
-    node = ({"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 18084}
-            if HTTP_NODE else {"name": "Observer", "type": "direct"})
+    tcp = {"name": "TCP-only", "type": "http", "server": "127.0.0.1", "port": 18084}
+    node = tcp if HTTP_NODE else {"name": "Observer", "type": "direct"}
+    changed = json.dumps({"mode": "rule", "proxies": [tcp], "rules": ["MATCH,DIRECT"]}).encode()
+    refreshed = threading.Event()
     assets = {
         "/r25.yaml": json.dumps({"mode": "rule", "proxies": [node],
                                    "rules": ["MATCH,DIRECT"]}).encode(),
         "/guard.js": template.replace(remote, BASE).encode(),
     }
-    if STARTUP:
+    if BUNDLED:
         assets["/guard.js"] = Path("dist/route-kit-flclash.js").read_bytes()
     else:
         for name in re.findall(r'url: base \+ "/mihomo-([\w.-]+)"', template):
             assets["/mihomo-" + name] = (Path("dist/mihomo") / name).read_bytes()
-    assert len(assets) == (2 if STARTUP else 11) and all(assets.values())
+    assert len(assets) == (2 if BUNDLED else 11) and all(assets.values())
     served = set()
     via_node = set()
 
@@ -909,7 +919,7 @@ def run():
         def do_CONNECT(self):
             # The core may fetch providers through the selected node before private rules load.
             # Serve this mirror on the same socket. Never forward to a network destination.
-            if not HTTP_NODE or self.connected or self.path != BASE.removeprefix("http://"):
+            if not (HTTP_NODE or REFRESH) or self.connected or self.path != BASE.removeprefix("http://"):
                 self.send_error(403)
                 return
             self.send_response_only(200, "Connection established")
@@ -960,6 +970,8 @@ requestAnimationFrame(ready);
             self.end_headers()
             self.wfile.write(body)
             served.add(self.path)
+            if REFRESH and self.path == "/r25.yaml" and body == changed:
+                refreshed.set()
             if self.connected:
                 via_node.add(self.path)
 
@@ -978,9 +990,21 @@ requestAnimationFrame(ready);
             trial(True)
             print("FlClash provider requests through HTTP node", len(via_node), flush=True)
             assert served == assets.keys(), f"missing mirrored assets: {sorted(assets.keys() - served)}"
-            print("FlClash requested the bundled script" if STARTUP else
+            print("FlClash requested the bundled script" if BUNDLED else
                   "FlClash requested the URL override and all nine mirrored providers")
+            if REFRESH:
+                profile_menu()
+                sync = item("Sync")
+                assert not refreshed.is_set() and assets["/r25.yaml"] != changed
+                assets["/r25.yaml"] = changed
+                tap(sync)
+                assert refreshed.wait(20), "no updated profile request"
+                tap(item("Dashboard"))
+                item("Start")
+                print("Updated local subscription supplied after Sync", VARIANT, flush=True)
             trial(True, restarted=True)
+            if REFRESH:
+                print("Reloaded TCP-only profile and verified Network plus both rule rejections", VARIANT)
             if STARTUP:
                 trial(True, restarted=True, lockdown=True)
         finally:

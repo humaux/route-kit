@@ -174,6 +174,10 @@ jobs:
   isolated-limiter:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        display: [headless, window]
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,6 +186,8 @@ jobs:
       - *browser-tools
       - name: Check privacy setting and local STUN in a disposable offline profile
         timeout-minutes: 6
+        env:
+          DISPLAY_MODE: ${{ matrix.display }}
         run: |
           set -euo pipefail
           curl -qfsSL --max-time 120 --max-filesize 209000000 --proto '=https' 'https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip?generation=1796174843618660' -o cft.zip
@@ -197,9 +203,13 @@ jobs:
               ip addr add 192.0.2.17/24 dev offline
               ip link set offline up
               ip route add default dev offline
+              if [ "$4" = window ]; then
+                exec runuser -u "$1" -- env GITHUB_ACTIONS=true NODE_PATH="$2/node_modules" \
+                  xvfb-run -a "$3" scripts/observe-limiter.js window
+              fi
               exec runuser -u "$1" -- env GITHUB_ACTIONS=true NODE_PATH="$2/node_modules" \
-                "$3" scripts/observe-limiter.js' \
-              sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
+                "$3" scripts/observe-limiter.js headless' \
+              sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)" "$DISPLAY_MODE"
 
   ios-ice:
     if: github.event_name == 'workflow_dispatch'
@@ -563,7 +573,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webview, webview-http, chrome, chrome-http, brave, webview-startup, chrome-startup]
+        browser: [webview, webview-http, chrome, chrome-http, brave, webview-startup, chrome-startup, webview-refresh, webview-bundle-refresh]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

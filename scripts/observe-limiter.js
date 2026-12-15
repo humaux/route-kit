@@ -29,6 +29,7 @@ function verifyPackage() {
 
 let stage = "package";
 const mode = "disable_non_proxied_udp";
+const trials = [];
 async function measure(ctx, name, blocked, page) {
   stage = name;
   const owned = "controlled_by_this_extension";
@@ -46,10 +47,13 @@ async function measure(ctx, name, blocked, page) {
   const mdns = hosts.filter(c => c.address?.endsWith(".local")).length;
   const mapped = candidates.filter(c => c.type === "srflx" && c.address === "192.0.2.1");
   console.log("Trial", name, state, "requests", requests, "hosts", hosts.length, "mdns", mdns, "mapped", mapped.length);
-  assert.equal(state, "complete");
-  assert.equal(requests > 0, !blocked);
-  assert.equal(mapped.length > 0, !blocked);
-  if (blocked) assert.equal(candidates.length, mdns);
+  if (page) {
+    const after = await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.get({}));
+    assert.equal(after.value, value);
+    assert.equal(after.levelOfControl, level);
+    console.log("Selection after", name, value, level);
+  }
+  trials.push({ name, state, requests, mapped, candidates, mdns, blocked });
 }
 
 async function main() {
@@ -60,10 +64,13 @@ async function main() {
   assert.equal(manifest.version, "0.2.1.4");
   assert.deepEqual(manifest.permissions, ["privacy"]);
   const executablePath = path.resolve("chrome-linux64/chrome");
-  for (const restart of [false,true]) {
+  assert(["headless","window"].includes(process.argv[2]));
+  const headless = process.argv[2] === "headless";
+  let originalId;
+  for (const restart of [0,1,2]) {
     stage = "sandbox";
     const ctx = await chromium.launchPersistentContext(path.resolve("fresh-profile"), {
-      executablePath, chromiumSandbox: true, headless: true,
+      executablePath, chromiumSandbox: true, headless,
       proxy: { server: "http://127.0.0.1:17890" },
       ignoreDefaultArgs:["--disable-extensions", "--disable-component-extensions-with-background-pages"],
       args:["--disable-background-networking","--disable-extensions-except="+ext,"--load-extension="+ext]});
@@ -75,20 +82,39 @@ async function main() {
       const item = page.locator("extensions-item").filter({hasText:"WebRTC Network Limiter"});
       const id = await item.getAttribute("id", {timeout:10000});
       assert.match(id, /^[a-p]{32}$/);
+      originalId ??= id;
+      assert.equal(id, originalId);
       await page.goto("chrome-extension://" + id + "/options.html");
       if (!restart) {
         await measure(ctx, "installed", false, page);
         await page.locator("#"+mode).check();
         await measure(ctx, "selected", true, page);
+        await measure(ctx, "selected-next", true, page);
       } else {
-        await measure(ctx, "reopened", true, page);
+        const prefix = restart === 1 ? "reopened" : "second-boot";
+        for (const suffix of ["", "-next", "-third"]) {
+          await measure(ctx, prefix + suffix, true, page);
+        }
         await page.locator("#default").check();
-        await measure(ctx, "restored", false, page);
+        await measure(ctx, "restored-" + restart, false, page);
+        if (restart === 1) {
+          await page.locator("#"+mode).check();
+          await measure(ctx, "reselected", true, page);
+        }
       }
     } finally { await ctx.close(); }
   }
   stage = "launcher";
-  await withChrome(true, "udp-launch", ctx => measure(ctx, "launcher", true), { executablePath });
+  await withChrome(true, "udp-launch", ctx => measure(ctx, "launcher", true), { executablePath, headless });
+  // Preserve the first failure without losing the remaining controls.
+  assert.equal(trials.length, 13);
+  for (const { name, state, requests, mapped, candidates, mdns, blocked } of trials) {
+    stage = name;
+    assert.equal(state, "complete");
+    assert.equal(requests > 0, !blocked);
+    assert.equal(mapped.length > 0, !blocked);
+    if (blocked) assert.equal(candidates.length, mdns);
+  }
 }
 
 main().catch(e => {
