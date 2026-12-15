@@ -15,6 +15,7 @@ import time
 
 assert __debug__ and os.geteuid() and [i for _, i in socket.if_nameindex()] == ["lo"]
 folder = Path("public-probe")
+late = []
 original = json.loads(Path("data/samples/first-match.json").read_text())
 # Same local control and default TCP port as test-client-routing.js.
 original.append({"host": "router.lan", "set": "private", "action": "DIRECT"})
@@ -68,10 +69,15 @@ def observe(n, label, profile, refresh=None):
     path, log = folder / "check.json", folder / "check.log"
     path.write_text(json.dumps(cfg))
     with log.open("w") as sink:
+        started = time.monotonic()
         proc = subprocess.Popen(["./FlClashCore", "run", "-d", ".", "-f", str(path)], stdout=sink, stderr=sink)
         try:
             counts = {}
-            for _ in range(120):
+            # Retain the original cutoff. Collect load time separately if parsing continues.
+            for poll in range(600 if label == "embedded" else 120):
+                if poll == 120:
+                    late.append(label)
+                    print("LOAD-LATE", label, len(counts), round(time.monotonic() - started, 2), flush=True)
                 if proc.poll() is not None:
                     lines = log.read_text().splitlines()
                     print("startup stage", label, len(lines), [x for x in ["tunnel","rule","proxy","unmarshal","permission"] if lines and x in lines[-1].lower()])
@@ -89,6 +95,7 @@ def observe(n, label, profile, refresh=None):
                       [s for s in ("deadline", "connection refused", "using local-direct", "using route-kit",
                                     "i/o timeout", "failed to initial", "failed to parse", "eof") if s in trace])
                 raise RuntimeError("providers not ready")
+            print("LOAD-READY", label, len(counts), round(time.monotonic() - started, 2), flush=True)
             print("COUNTS", label, json.dumps(counts, sort_keys=True), flush=True)
             if label in ("public", "extra"):
                 assert [counts["ar-"+k] for k in names] == [11, 132, 208263, 27291, 109651, 9735]
@@ -130,9 +137,9 @@ def observe(n, label, profile, refresh=None):
 
 
 file = observe(0, "files", json.loads((folder / "online.json").read_text()))
-inline = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
 agent = observe(2, "public", public)
 extra = observe(3, "extra", strict)
+inline = observe(1, "embedded", json.loads((folder / "embedded.json").read_text()))
 for (key, network, _, _), a, b, c, d in zip(cases, file, inline, agent, extra):
     print("OBS", key, network, *("/".join(x) for x in (a, b, c, d)))
 assert file == inline
@@ -191,10 +198,6 @@ def check_refresh(n, label, profile, expected):
         finally:
             web.shutdown()
             print("MIRROR", label, sorted(received.values()), flush=True)
-
-
-check_refresh(4, "six", public, agent)
-check_refresh(5, "nine", json.loads((folder / "online.json").read_text()), file)
 
 
 # Local responders distinguish an actual forwarded query from a synthetic answer.
@@ -307,3 +310,7 @@ for label, providers, prefix in (("AR", public["rule-providers"], "ar-"), ("RK",
             for suffix in (False, True):
                 name = label + "-" + mode + ("-private" if first else "-direct") + ("-suffix" if suffix else "")
                 dns_compare(name, providers, mode, prefix, first, suffix)
+
+check_refresh(4, "six", public, agent)
+check_refresh(5, "nine", json.loads((folder / "online.json").read_text()), file)
+assert not late, "providers late at original cutoff"

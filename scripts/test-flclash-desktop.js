@@ -187,6 +187,11 @@ async function main() {
       }));
       const { warnings } = await call("config.apply");
       console.log("Concord config warnings=" + warnings.length);
+      for (const { code, path: key, message } of warnings) {
+        const section = /^(rules|tun|dns|proxy-groups|proxies|rule-providers)\b/.exec(key)?.[1];
+        console.log("Concord warning", /^[a-z_]{1,48}$/.test(code || "") ? code : "other",
+          section || "other", "mentions-match=" + /\bmatch\b/i.test(message));
+      }
       if (phase === "proxy") await call("engine.start");
       await verifyInterface(expected);
       const client = net.connect(17890, "127.0.0.1");

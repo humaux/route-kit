@@ -82,11 +82,15 @@ public class Fixture extends Instrumentation {
   private boolean complete = true;
   private boolean back;
   private String pick;
+  private String statement;
   private AccessibilityNodeInfo candidate;
 
   public void onCreate(Bundle args) {
     super.onCreate(args);
-    if (args != null) pick = args.getString("pick");
+    if (args != null) {
+      pick = args.getString("pick");
+      statement = args.getString("statement");
+    }
     start();
   }
 
@@ -97,8 +101,21 @@ public class Fixture extends Instrumentation {
     } catch (TimeoutException busy) {
       // Live traffic may never stop. Still require a complete tree with Back.
     }
-    collect(ui.getRootInActiveWindow());
+    AccessibilityNodeInfo root = ui.getRootInActiveWindow();
     Bundle result = new Bundle();
+    if (statement != null) {
+      AccessibilityNodeInfo edit = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+      if (edit != null && edit.isVisibleToUser() && edit.isEditable() && !edit.isPassword()
+          && "com.follow.clash".equals(String.valueOf(edit.getPackageName()))
+          && "android.widget.EditText".equals(String.valueOf(edit.getClassName()))) {
+        Bundle text = new Bundle();
+        text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, statement);
+        result.putBoolean("entered", edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text));
+      }
+      finish(-1, result);
+      return;
+    }
+    collect(root);
     result.putString("tree", complete ? "read" : "incomplete");
     result.putString("rows", complete ? rows.toString() : "[]");
     if (pick != null) {

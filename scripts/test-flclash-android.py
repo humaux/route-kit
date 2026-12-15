@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import signal
 import sys
 import threading
@@ -277,6 +278,16 @@ def enter(text):
     if BROWSER != CHROME:
         shell("input", "text", text.replace(" ", "%s"))
         return
+    if text == STATEMENT:
+        # Verify both the displayed statement (caller) and the complete value before confirming.
+        editor = field()
+        assert editor.get("focused") == "true" and not editor.get("text")
+        result = shell("am", "instrument", "-w", "-r", "-e", "statement", shlex.quote(STATEMENT),
+                       "test.routekit/.Fixture")
+        assert "INSTRUMENTATION_RESULT: entered=true" in result and "INSTRUMENTATION_CODE: -1" in result
+        find(lambda n: n.get("class") == "android.widget.EditText" and n.get("text") == STATEMENT,
+             "completed restatement")
+        return
     # Android 15 needs short chunks. A stale UI snapshot must not replay a chunk.
     sent = 0
     for _ in range(14):
@@ -339,7 +350,8 @@ def include_fixture():
     pressed = False
     try:
         for _ in range(7):
-            pair = private_row(screen(None))
+            nodes = screen(None)
+            pair = private_row(nodes)
             if not pair:
                 continue
             row, checked = pair
@@ -348,6 +360,13 @@ def include_fixture():
                 return
             if not pressed and checked == "true":
                 assert chrome_window() == "FlClash"
+                bottom = max(bounds(n)[3] for n in nodes if n.get("package") == APP)
+                _, top, _, end = bounds(row)
+                print("Private row", top, end, "viewport end", bottom, flush=True)
+                if end > bottom * 0.86:
+                    # Keep this tap clear of the system navigation area and re-read after scrolling.
+                    shell("input", "swipe", "505", str(bottom * 2 // 3), "505", str(bottom // 2), "450")
+                    continue
                 tap(row)
                 pressed = True
         raise RuntimeError("private bypass not confirmed off")
@@ -1083,11 +1102,15 @@ if __name__ == "__main__":
         assert private_row([row, toggle, toggle]) is None
         assert private_row([row, dict(toggle, package=CHROME)]) is None
         assert private_row([dict(row, bounds="[0,500][510,620]"), toggle]) is None
+        view = {"package": APP, "bounds": "[0,0][1080,1920]"}
+        edge = [view, dict(row, bounds="[0,1790][510,1920]"), dict(toggle, bounds="[600,1810][780,1900]")]
         with patch(__name__ + ".item"), patch(__name__ + ".chrome_window", return_value="FlClash"), \
-                patch(__name__ + ".screen", side_effect=[[row, toggle], [row, toggle],
-                                                         [row, dict(toggle, checked="false")]]), \
+                patch(__name__ + ".shell") as command, \
+                patch(__name__ + ".screen", side_effect=[edge, [view, row, toggle], [view, row, toggle],
+                                                         [view, row, dict(toggle, checked="false")]]), \
                 patch(__name__ + ".tap") as click:
             include_fixture()
+            assert command.call_args_list[0].args[:2] == ("input", "swipe")
             click.assert_called_once_with(row)
 
         offer = [{"package": APP, "content-desc": text, "clickable": "true", "enabled": "true"}
