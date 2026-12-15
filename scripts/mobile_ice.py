@@ -419,8 +419,8 @@ setTimeout(() => finish("timeout"), %d);
             assert visibility in (["none"], ["mdns-only"]) and benchmark == [False], "unmasked host"
         else:
             assert state == ["complete-mapped"] and requests > 0, "missing STUN response or mapping"
-            if ios or package == PACKAGE:
-                assert visibility == ["mdns-only"], "missing fully masked Brave or Safari control"
+            if ios or package in (PACKAGE, "org.chromium.chrome"):
+                assert visibility == ["mdns-only"], "missing fully masked browser control"
 
 
 if __name__ == "__main__":
