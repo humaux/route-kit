@@ -139,7 +139,8 @@ def prepare_chrome():
                 raise
             views.append("no tree")
     else:
-        print("Chrome first-run page", views, "window", chrome_window(),
+        print("Chrome first-run page", views, "VIEW reported Chrome", "Activity: " + CHROME + "/" in launch,
+              "window", chrome_window(),
               "running", shell("pidof com.android.chrome || true").strip().isdecimal(),
               "pinned", pinned_chrome(shell("dumpsys", "package", CHROME)), flush=True)
         raise RuntimeError("missing Chrome first-run page")
@@ -483,6 +484,8 @@ def window_kind(focus):
             return "System UI not responding"
         return "Application Not Responding"
     # Never print arbitrary window titles, UI text or package names.
+    if re.fullmatch(r"mCurrentFocus=Window\{[0-9a-f]+ u0 " + re.escape(APP) + r"/[^\s}]+\}", focus):
+        return "FlClash"
     for marker in (CHROME + "/", "permissioncontroller/", "com.android.systemui/",
                    "com.google.android.gms/", "com.android.vending/", "launcher",
                    "Application Error", "StatusBar", "NotificationShade", "Keyguard"):
