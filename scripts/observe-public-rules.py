@@ -70,6 +70,7 @@ def observe(n, label, profile, refresh=None):
     with log.open("w") as sink:
         proc = subprocess.Popen(["./mihomo", "-d", ".", "-f", str(path)], stdout=sink, stderr=sink)
         try:
+            counts = {}
             for _ in range(120):
                 if proc.poll() is not None:
                     lines = log.read_text().splitlines()
@@ -83,6 +84,10 @@ def observe(n, label, profile, refresh=None):
                     pass
                 time.sleep(0.05)
             else:
+                trace = log.read_text().lower()
+                print("NOT-READY", label, len(counts), "available", sum(v > 0 for v in counts.values()),
+                      [s for s in ("deadline", "connection refused", "using local-direct", "using route-kit",
+                                    "i/o timeout", "failed to initial", "failed to parse", "eof") if s in trace])
                 raise RuntimeError("providers not ready")
             print("COUNTS", label, json.dumps(counts, sort_keys=True), flush=True)
             if label in ("public", "extra"):
@@ -160,7 +165,8 @@ def check_refresh(n, label, profile, expected):
             self.wfile.write(data[key])
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as web:
-        remote = {k: {**v, "type":"http", "path":str(folder / ("cache-"+k)), "interval":86400,
+        # Only the mirror uses DIRECT. The rule actions themselves still end in reject sinks.
+        remote = {k: {**v, "type":"http", "path":str(folder / ("cache-"+k)), "interval":86400, "proxy":"DIRECT",
                       "url":f"http://127.0.0.1:{web.server_port}/{k}"} for k, v in source.items()}
         assert not any(Path(p["path"]).exists() for p in remote.values())
 
@@ -183,6 +189,7 @@ def check_refresh(n, label, profile, expected):
             print("RECHECK", label, len(expected), "identical decisions after refresh", flush=True)
         finally:
             web.shutdown()
+            print("MIRROR", label, sorted(received.values()), flush=True)
 
 
 check_refresh(4, "six", public, agent)

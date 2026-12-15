@@ -177,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        display: [headless, window]
+        display: [headless, window, crx-headless, crx-window]
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,12 +203,12 @@ jobs:
               ip addr add 192.0.2.17/24 dev offline
               ip link set offline up
               ip route add default dev offline
-              if [ "$4" = window ]; then
+              if [ "$4" = window ] || [ "$4" = crx-window ]; then
                 exec runuser -u "$1" -- env GITHUB_ACTIONS=true NODE_PATH="$2/node_modules" \
-                  xvfb-run -a "$3" scripts/observe-limiter.js window
+                  xvfb-run -a "$3" scripts/observe-limiter.js "$4"
               fi
               exec runuser -u "$1" -- env GITHUB_ACTIONS=true NODE_PATH="$2/node_modules" \
-                "$3" scripts/observe-limiter.js headless' \
+                "$3" scripts/observe-limiter.js "$4"' \
               sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)" "$DISPLAY_MODE"
 
   ios-ice:

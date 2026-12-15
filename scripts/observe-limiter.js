@@ -72,28 +72,57 @@ async function main() {
   assert.equal(manifest.version, "0.2.1.4");
   assert.deepEqual(manifest.permissions, ["privacy"]);
   const executablePath = path.resolve("chrome-linux64/chrome");
-  assert(["headless","window"].includes(process.argv[2]));
-  const headless = process.argv[2] === "headless";
+  assert(["headless","window","crx-headless","crx-window"].includes(process.argv[2]));
+  const headless = process.argv[2].endsWith("headless");
+  const signed = process.argv[2].startsWith("crx-");
+  const storeID = "npeicpdbkakmehahjeeohfdhnlpdklia";
+  // Linux checks the extensions directory alongside the binary, here the disposable CfT copy.
+  const metadata = path.resolve("chrome-linux64/extensions", storeID + ".json");
+  const ignoreDefaultArgs = ["--disable-extensions", "--disable-component-extensions-with-background-pages"];
+  const args = ["--disable-background-networking"];
+  if (signed) {
+    ignoreDefaultArgs.push("--disable-default-apps");
+    fs.mkdirSync(path.dirname(metadata), {recursive:true});
+    fs.writeFileSync(metadata, JSON.stringify({
+      external_crx: path.resolve("limiter.crx"), external_version: manifest.version
+    }), {flag:"wx"});
+  } else {
+    args.push("--disable-extensions-except="+ext, "--load-extension="+ext);
+  }
   let originalId;
   for (const restart of [0,1,2]) {
     stage = "sandbox";
     const ctx = await chromium.launchPersistentContext(path.resolve("fresh-profile"), {
       executablePath, chromiumSandbox: true, headless,
       proxy: { server: "http://127.0.0.1:17890" },
-      ignoreDefaultArgs:["--disable-extensions", "--disable-component-extensions-with-background-pages"],
-      args:["--disable-background-networking","--disable-extensions-except="+ext,"--load-extension="+ext]});
+      ignoreDefaultArgs, args});
     try {
       assert.equal(ctx.browser().version(),"159.0.8154.59");
       stage = "extension";
       const page = await ctx.newPage();
       await page.goto("chrome://extensions/");
       const item = page.locator("extensions-item").filter({hasText:"WebRTC Network Limiter"});
-      const id = await item.getAttribute("id", {timeout:10000});
+      const id = await item.getAttribute("id", {timeout:15000});
       assert.match(id, /^[a-p]{32}$/);
-      console.log("Unpacked ID matches signed ID", id === "npeicpdbkakmehahjeeohfdhnlpdklia");
+      console.log("Installation", signed ? "signed" : "unpacked", restart, "matches store ID", id === storeID);
+      if (signed) {
+        assert.equal(id, storeID);
+        const toggle = item.locator("#enableToggle");
+        if (await toggle.isVisible()) {
+          const enabled = await toggle.getAttribute("aria-checked");
+          console.log("Installed state", enabled === "true", "interactive", await toggle.isEnabled());
+          if (!restart && enabled === "false") {
+            await toggle.click();
+            await item.locator('#enableToggle[aria-checked="true"]').waitFor({timeout:10000});
+          } else {
+            assert.equal(enabled, "true");
+          }
+        }
+      }
       originalId ??= id;
       assert.equal(id, originalId);
       await page.goto("chrome-extension://" + id + "/options.html");
+      assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), manifest.version);
       if (!restart) {
         await measure(ctx, "installed", false, page);
         await page.locator("#"+mode).check();
@@ -114,6 +143,7 @@ async function main() {
     } finally { await ctx.close(); }
   }
   stage = "launcher";
+  if (signed) fs.unlinkSync(metadata);
   await withChrome(true, "udp-launch", ctx => measure(ctx, "launcher", true), { executablePath, headless });
   // Preserve the first failure without losing the remaining controls.
   assert.equal(trials.length, 13);
