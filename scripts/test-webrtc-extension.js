@@ -95,6 +95,7 @@ async function test(port, url, marker) {
     await measure("restored", "default");
   }, {
     executablePath: process.argv[2],
+    headless: false,
     ignoreDefaultArgs: ["--disable-extensions"],
     // First launch only, via Playwright's private pipe in the network namespace.
     args: ["--enable-unsafe-extension-debugging"]
