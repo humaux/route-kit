@@ -10,7 +10,6 @@ const path = require("node:path");
 const { chromium, errors } = require("playwright-core");
 const { hostKind, hostVisibility } = require("./ice-host");
 const { observation } = require("./route-observation");
-const proxy = "http://127.0.0.1:17890";
 
 // Reference queries stay out of the browser's proxy context. Require agreement
 // on both sides of the ICE sample, even when a provider is intermittent.
@@ -201,8 +200,8 @@ function checkLauncherPorts() {
   }
 }
 
-async function withChrome(proxied, profileMode, visit, options = {}, port = new URL(proxy).port) {
-  const args = ["--disable-background-networking"];
+async function withChrome(proxied, profileMode, visit, options = {}, port = 17890) {
+  const args = ["--disable-background-networking", ...(options.args || [])];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
   const root = fs.mkdtempSync(path.join(base, "route-kit-ice-"));
@@ -228,9 +227,9 @@ async function withChrome(proxied, profileMode, visit, options = {}, port = new 
     }
     async function open() {
       context = await chromium.launchPersistentContext(profile, {
-        ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
+        ...options, channel: options.executablePath ? undefined : "chrome", chromiumSandbox: true, serviceWorkers: "block",
         // The launcher must supply its own proxy setting. Playwright must not repair it.
-        proxy: proxied && profileMode !== "udp-launch" ? { server: proxy } : undefined, args
+        proxy: proxied && profileMode !== "udp-launch" ? { server: "http://127.0.0.1:" + port } : undefined, args
       });
       const version = context.browser()?.version();
       assert.ok(version, "missing Chrome version");
@@ -312,21 +311,23 @@ async function collectICE(page, localPort, localAddress = "127.0.0.1") {
 
 // Observe STUN Binding requests at the destination, without using external ICE
 // servers. A silent default profile must never make the restricted trial pass.
-async function localUDP(profileMode, page, proxied = true, reply) {
-  const socket = require("node:dgram").createSocket("udp4");
+async function localUDP(profileMode, page, proxied = true, reply, family = 4) {
+  const loopback = family === 6 ? "::1" : "127.0.0.1";
+  const socket = require("node:dgram").createSocket("udp" + family);
   const { once } = require("node:events");
   let requests = 0;
   socket.on("message", (packet, peer) => {
     if (packet.length < 20 || packet.readUInt16BE(0) !== 1 ||
         packet.readUInt16BE(2) !== packet.length - 20 || packet.readUInt32BE(4) !== 0x2112a442) return;
     requests++;
-    if (reply && peer.address === "127.0.0.1") socket.send(reply(packet, peer.port), peer.port, peer.address);
+    if (reply && peer.address === loopback) socket.send(reply(packet, peer.port, family), peer.port, peer.address);
   });
   try {
-    socket.bind(0, "127.0.0.1");
+    socket.bind(0, loopback);
     await once(socket, "listening");
     const port = socket.address().port;
-    const { state, candidates } = page ? await collectICE(page, port) : await gather(proxied, profileMode, port);
+    const { state, candidates } = page ? await collectICE(page, port, family === 6 ? "[::1]" : loopback)
+      : await gather(proxied, profileMode, port);
     if (!reply) console.log(JSON.stringify({ localSTUN: profileMode, requests, state }));
     return { requests, state, candidates };
   } finally {
@@ -334,24 +335,28 @@ async function localUDP(profileMode, page, proxied = true, reply) {
   }
 }
 
-// RFC 8489 Binding success with a synthetic XOR-MAPPED-ADDRESS (192.0.2.1).
-function bindingReply(packet, port) {
-  const response = Buffer.alloc(32);
-  response.writeUInt32BE(0x0101000c);
+// RFC 8489 §14.2. IPv6 also uses the transaction ID after the magic cookie.
+function bindingReply(packet, port, family) {
+  const address = Buffer.from(family === 6 ? "20010db8000000000000000000000001" : "c0000201", "hex");
+  const response = Buffer.alloc(28 + address.length);
+  response.writeUInt16BE(0x0101);
+  response.writeUInt16BE(8 + address.length, 2);
   packet.copy(response, 4, 4, 20);
-  response.writeUInt32BE(0x00200008, 20);
-  response.writeUInt16BE(1, 24);
+  response.writeUInt16BE(0x0020, 20);
+  response.writeUInt16BE(4 + address.length, 22);
+  response.writeUInt16BE(family === 6 ? 2 : 1, 24);
   response.writeUInt16BE(port ^ 0x2112, 26);
-  response.writeUInt32BE((0xc0000201 ^ 0x2112a442) >>> 0, 28);
+  for (let i = 0; i < address.length; i++) response[28 + i] = address[i] ^ packet[4 + i];
   return response;
 }
 
-async function checkDesktopUDP(context, profileMode, tunAddress) {
-  const sample = await localUDP(profileMode, await context.newPage(), true, bindingReply);
+async function checkDesktopUDP(context, profileMode, tunAddress, family = 4) {
+  const sample = await localUDP(profileMode, await context.newPage(), true, bindingReply, family);
   const { state, requests, candidates } = sample;
   const result = summarize(candidates, null, null, { state });
   const { host, mdns, benchmarkHost, hostVisibility } = result;
-  const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === "192.0.2.1");
+  const expected = family === 6 ? "2001:db8::1" : "192.0.2.1";
+  const mapped = candidates.some(c => c.type === "srflx" && candidateIP(c.address) === expected);
   const tunHost = !!tunAddress && candidates.some(c => c.type === "host" && candidateIP(c.address) === tunAddress);
   console.log(JSON.stringify({ profileMode, state, requests, mapped, host, mdns, hostVisibility, benchmarkHost, tunHost }));
   assert.equal(state, "complete");
@@ -384,7 +389,7 @@ async function checkLocalUDP() {
   await checkLauncherProxy();
 }
 
-async function checkLauncherProxy() {
+async function withProxyFixture(visit) {
   const { once } = require("node:events");
   const marker = require("node:crypto").randomUUID();
   const url = "http://route-kit.invalid/" + marker;
@@ -396,6 +401,14 @@ async function checkLauncherProxy() {
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
+    return await visit(server.address().port, url, marker);
+  } finally {
+    server.close();
+  }
+}
+
+async function checkLauncherProxy() {
+  await withProxyFixture(async (port, url, marker) => {
     await withChrome(true, "udp-launch", async (context, reopen) => {
       for (const phase of ["launcher-proxy", "launcher-restart"]) {
         if (phase === "launcher-restart") context = await reopen();
@@ -417,10 +430,8 @@ async function checkLauncherProxy() {
         assert.equal(retained, phase === "launcher-restart", "unexpected profile marker");
       }
       console.log("Launcher passed local proxy and WebRTC checks before and after reopening one profile");
-    }, {}, server.address().port);
-  } finally {
-    server.close();
-  }
+    }, {}, port);
+  });
 }
 
 async function main() {
@@ -586,7 +597,7 @@ async function main() {
   }
 }
 
-module.exports = { withChrome, checkDefaultUDP, checkRestrictedUDP, checkDesktopUDP, collectICE };
+module.exports = { withChrome, withProxyFixture, checkDefaultUDP, checkRestrictedUDP, checkDesktopUDP, collectICE };
 
 if (require.main === module) main().catch(error => {
   const line = error.stack?.match(/test-browser-ice\.js:\d+:\d+/)?.[0] || "startup";
