@@ -20,11 +20,20 @@ async function install(context) {
   xdo("windowfocus", "--sync", window);
   assert.equal(xdo("getwindowfocus", "-f"), window);
   console.log("Extension directory picker focused");
-  xdo("key", "ctrl+l");
-  xdo("type", "--", extension);
-  xdo("key", "Return");
+  xdo("key", "ctrl+l", "ctrl+a");
+  xdo("type", "--", extension + "/");
+  assert.equal(xdo("getwindowfocus", "-f"), window);
+  xdo("key", "ctrl+a", "ctrl+c");
+  const typed = execFileSync("xclip", ["-selection", "clipboard", "-out"], { encoding: "utf8", timeout: 3000, stdio: "pipe" });
+  assert.ok(typed === extension + "/", "unexpected folder");
+  console.log("Extension directory confirmed");
+  xdo("key", "End", "alt+o");
   const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
-  const id = await item.getAttribute("id", { timeout: 8000 });
+  const id = await item.getAttribute("id", { timeout: 8000 }).catch(async error => {
+    console.log("Extension picker still focused", xdo("getwindowfocus", "-f") === window,
+      "error dialog", await manager.locator("extensions-load-error").count());
+    throw error;
+  });
   assert.match(id, /^[a-p]{32}$/);
   await manager.close();
   return id;

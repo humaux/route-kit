@@ -182,9 +182,9 @@ jobs:
       - name: Verify Chrome for Testing for unpacked extension support
         run: |
           set -euo pipefail
-          if ! command -v xdotool >/dev/null; then
+          if ! command -v xdotool xclip >/dev/null; then
             sudo -n apt-get -q update
-            sudo -n apt-get -q install -y --no-install-recommends xdotool
+            sudo -n apt-get -q install -y --no-install-recommends xdotool xclip
           fi
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 2 --max-time 80 https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip -o chrome.zip
