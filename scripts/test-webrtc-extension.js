@@ -27,7 +27,7 @@ async function install(context) {
   const typed = execFileSync("xclip", ["-selection", "clipboard", "-out"], { encoding: "utf8", timeout: 3000, stdio: "pipe" });
   assert.ok(typed === extension + "/", "unexpected folder");
   console.log("Extension directory confirmed");
-  xdo("key", "End", "alt+o");
+  xdo("key", "End", "Return");
   const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
   const id = await item.getAttribute("id", { timeout: 8000 }).catch(async error => {
     console.log("Extension picker still focused", xdo("getwindowfocus", "-f") === window,
