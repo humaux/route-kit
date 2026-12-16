@@ -17,7 +17,14 @@ async function popup(context) {
 
 async function check(page, enabled) {
   const next = enabled ? "clear" : "set";
-  await page.locator("button[data-action=" + next + "]:enabled").waitFor({ timeout: 5000 });
+  await page.locator("button[data-action]").waitFor({ timeout: 5000 });
+  await page.locator("button[data-action=" + next + "]:enabled").waitFor({ timeout: 5000 }).catch(async error => {
+    const state = await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.get({}));
+    console.log("Extension readback", { restricted: state.value === "disable_non_proxied_udp",
+      defaultValue: state.value === "default", owned: state.levelOfControl === "controlled_by_this_extension",
+      available: state.levelOfControl === "controllable_by_this_extension" });
+    throw error;
+  });
   const { value, levelOfControl } = await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.get({}));
   assert.equal(value, enabled ? "disable_non_proxied_udp" : "default");
   assert.equal(levelOfControl, enabled ? "controlled_by_this_extension" : "controllable_by_this_extension");
@@ -42,9 +49,16 @@ async function test(port, url, marker) {
     await page.locator("button").click();
     await check(page, true);
     await measure("enabled", "restricted");
+    const markerKey = require("node:crypto").randomUUID();
+    const original = page.url();
+    await page.evaluate(key => localStorage.setItem(key, "retained"), markerKey);
     context = await reopen();
     page = await popup(context);
+    assert.equal(page.url(), original);
+    const retained = await page.evaluate(key => localStorage.getItem(key) === "retained", markerKey);
+    console.log("Extension reopened same ID, marker retained", retained);
     await check(page, true);
+    assert.ok(retained);
     await measure("reopened", "restricted");
     await page.locator("button").click();
     await check(page, false);
