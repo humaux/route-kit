@@ -1,59 +1,57 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const path = require("node:path");
 const { withChrome, withProxyFixture, checkDesktopUDP } = require("./test-browser-ice");
 const extension = path.join(__dirname, "chrome-webrtc-extension");
 
-// Chrome removes debug-protocol installs at startup. Use the native picker in Xvfb.
+// Chrome removes debug-protocol installs on restart. Drop the directory in its UI.
 async function install(context) {
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   const manager = await context.newPage();
   await manager.goto("chrome://extensions/");
   const toggle = manager.locator("#devMode");
   if (!await toggle.evaluate(element => element.checked)) await toggle.click();
-  await manager.locator("#loadUnpacked").click({ timeout: 5000 });
+  await manager.locator("#loadUnpacked").waitFor({ timeout: 5000 });
+  await manager.bringToFront();
   const xdo = (...args) => execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
-  const window = xdo("search", "--sync", "--onlyvisible", "--name", "^Select the extension directory[.]?$");
-  assert.match(window, /^\d+$/);
-  xdo("windowfocus", "--sync", window);
-  assert.equal(xdo("getwindowfocus", "-f"), window);
-  console.log("Extension directory picker focused");
-  xdo("key", "ctrl+l", "ctrl+a");
-  xdo("type", "--", extension + "/");
-  assert.equal(xdo("getwindowfocus", "-f"), window);
-  xdo("key", "ctrl+a", "ctrl+c");
-  const typed = execFileSync("xclip", ["-selection", "clipboard", "-out"], { encoding: "utf8", timeout: 3000, stdio: "pipe" });
-  assert.ok(typed === extension + "/", "unexpected folder");
-  console.log("Extension directory confirmed");
-  xdo("key", "End", "Return");
-  // Confirm the one visible Open control in the same row as Cancel, not a fixed pixel.
-  const pixels = execFileSync("import", ["-window", window, "png:-"], { timeout: 10000, stdio: "pipe", maxBuffer: 8000000 });
-  const data = execFileSync("tesseract", ["stdin", "stdout", "--psm", "11", "tsv"], {
-    timeout: 10000, input: pixels, encoding: "utf8", stdio: "pipe"
-  });
-  function control(label) {
-    const rows = data.split("\n").map(line => line.split("\t")).filter(row => row[11] === label);
-    assert.equal(rows.length, 1, "unexpected button count");
-    const [x, y, w, h] = rows[0].slice(6, 10).map(Number);
-    return [x + Math.floor(w / 2), y + Math.floor(h / 2)];
+  const dest = xdo("search", "--sync", "--onlyvisible", "--name", "^Extensions");
+  assert.match(dest, /^\d+$/);
+  console.log("Extension manager ready");
+  const source = spawn("/usr/bin/python3", ["-c", `
+import gi, pathlib, sys
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk
+win = Gtk.Window(title="route-kit fixture")
+win.set_default_size(160, 60)
+win.move(0, 0)
+button = Gtk.Button(label="route-kit")
+win.add(button)
+button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY)
+button.drag_source_add_uri_targets()
+button.connect("drag-data-get", lambda w, c, data, info, time: data.set_uris([pathlib.Path(sys.argv[1]).as_uri()]))
+win.show_all()
+Gtk.main()
+`, extension], { stdio: "ignore" });
+  try {
+    const src = xdo("search", "--sync", "--onlyvisible", "--pid", String(source.pid), "--name", "^route-kit fixture$");
+    assert.match(src, /^\d+$/);
+    console.log("Extension drag source ready");
+    xdo("mousemove", "--window", src, "60", "28", "mousedown", "1", "mousemove", "--window", src, "110", "36");
+    xdo("mousemove", "--window", dest, "430", "350");
+    xdo("mousemove", "--window", dest, "500", "390");
+    await manager.locator("extensions-drop-overlay").waitFor({ timeout: 5000 });
+    console.log("Extension drop target ready");
+    xdo("mousemove", "--window", dest, "535", "405", "mouseup", "1");
+    const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
+    const id = await item.getAttribute("id", { timeout: 8000 });
+    assert.match(id, /^[a-p]{32}$/);
+    await manager.close();
+    return id;
+  } finally {
+    source.kill();
   }
-  const [x, y] = control("Open");
-  const [left, top] = control("Cancel");
-  assert.ok(x > left && Math.abs(y - top) < 10);
-  assert.equal(xdo("getwindowfocus", "-f"), window);
-  xdo("mousemove", "--window", window, String(x), String(y), "click", "1");
-  console.log("Extension directory accepted via Open");
-  const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
-  const id = await item.getAttribute("id", { timeout: 8000 }).catch(async error => {
-    console.log("Extension picker still focused", xdo("getwindowfocus", "-f") === window,
-      "error dialog", await manager.locator("extensions-load-error").count());
-    throw error;
-  });
-  assert.match(id, /^[a-p]{32}$/);
-  await manager.close();
-  return id;
 }
 
 async function popup(context, id) {
