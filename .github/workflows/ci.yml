@@ -172,7 +172,7 @@ jobs:
           echo "depguard gate is active"
 
   webrtc-extension:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -205,7 +205,7 @@ jobs:
               ip -6 route add default via 2001:db8:36::1 dev rk36
               # Reuse the preinstalled Chrome sandbox for the unpacked build.
               export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
-              test -u "$CHROME_DEVEL_SANDBOX"
+              test -u "$CHROME_DEVEL_SANDBOX" || { echo "Chrome sandbox helper unavailable"; exit 1; }
               export NODE_PATH="$2/node_modules"
               exec runuser -u "$1" -- "$3" scripts/test-webrtc-extension.js "$2/chrome-linux64/chrome"
             ' sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
