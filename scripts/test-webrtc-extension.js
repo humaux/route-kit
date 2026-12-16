@@ -29,21 +29,23 @@ import pyatspi as api
 
 desktop = api.Registry.getDesktop(0)
 print("Extension UI apps", desktop.childCount, flush=True)
-picker = api.findDescendant(desktop, lambda el: el.name in ("Select the extension directory", "Select the extension directory."))
+picker = api.findDescendant(desktop, lambda el: el.name in ("Select the extension directory", "Select the extension directory."), True)
 assert picker, "No directory picker"
 def selected(el):
     return el.getState().contains(api.STATE_SHOWING)
 buttons = api.findAllDescendants(picker, lambda el: el.getRole() == api.ROLE_PUSH_BUTTON and selected(el))
 targets = [el for el in buttons if el.name in ("Open", "_Open")]
 print("Extension picker buttons", len(buttons), "Open", len(targets), flush=True)
-assert len(targets) == 1
-button = targets[0]
-assert button.getState().contains(api.STATE_SENSITIVE)
 entries = api.findAllDescendants(picker, lambda el: el.getRole() in (api.ROLE_TEXT, api.ROLE_ENTRY) and selected(el))
 matched = [el for el in entries if el.queryText().getText(0, -1) == sys.argv[1] + "/"]
 print("Extension picker field", len(entries), "verified", len(matched), flush=True)
+assert len(targets) == 1
+button = targets[0]
+print("Extension Open sensitive", button.getState().contains(api.STATE_SENSITIVE), flush=True)
+assert button.getState().contains(api.STATE_SENSITIVE)
 assert len(matched) == 1
 assert button.queryAction().doAction(0)
+print("Extension picker confirmed", flush=True)
 `, extension],
     { timeout: 10000, stdio: ["ignore", "inherit", "pipe"] });
   const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
@@ -94,6 +96,11 @@ async function check(page, enabled) {
 }
 
 async function test(port, url, marker) {
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  assert.equal(process.env.GSETTINGS_BACKEND, "memory");
+  execFileSync("gdbus", ["call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus",
+    "--method", "org.freedesktop.DBus.Properties.Set", "org.a11y.Status", "IsEnabled", "<true>"],
+  { timeout: 5000, stdio: "pipe" });
   await withChrome(true, "extension", async (context, reopen) => {
     assert.equal(context.browser().version(), "159.0.8154.107");
     async function measure(phase, mode) {

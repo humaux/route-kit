@@ -216,7 +216,7 @@ jobs:
               ip route add default via 192.0.2.49 dev rk36
               ip -6 route add default via 2001:db8:36::1 dev rk36
               export NODE_PATH="$2/node_modules"
-              export RUNNER_ENVIRONMENT=github-hosted LC_ALL=C.UTF-8 GTK_A11Y=atspi
+              export RUNNER_ENVIRONMENT=github-hosted LC_ALL=C.UTF-8 GTK_A11Y=atspi GSETTINGS_BACKEND=memory
               exec runuser -u "$1" -- xvfb-run -a dbus-run-session -- "$3" scripts/test-webrtc-extension.js /opt/route-kit-cft/chrome
             ' sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
