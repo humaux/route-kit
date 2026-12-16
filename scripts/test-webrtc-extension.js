@@ -7,6 +7,10 @@ const extension = path.join(__dirname, "chrome-webrtc-extension");
 
 async function popup(context, id) {
   const page = await context.newPage();
+  await page.goto("chrome://extensions/");
+  await page.locator("#devMode[checked]").waitFor({ timeout: 5000 });
+  await page.locator("extensions-item#" + id + " #enableToggle[checked]").waitFor({ timeout: 5000 });
+  console.log("Extension enabled in Chrome");
   await page.goto("chrome-extension://" + id + "/popup.html");
   return page;
 }
@@ -39,10 +43,16 @@ async function test(port, url, marker) {
         await checkDesktopUDP(context, mode, null, family);
       }
     }
-    // --load-extension registers a command-line extension that Chrome skips at restart.
+    // Follow Chrome's developer-mode prerequisite before the one unpacked install.
+    const manager = await context.newPage();
+    await manager.goto("chrome://extensions/");
+    const toggle = manager.locator("#devMode");
+    if (!await toggle.evaluate(element => element.checked)) await toggle.click();
+    await manager.locator("#loadUnpacked").waitFor({ timeout: 5000 });
     const browser = await context.browser().newBrowserCDPSession();
     const { id } = await browser.send("Extensions.loadUnpacked", { path: extension });
     await browser.detach();
+    await manager.close();
     assert.match(id, /^[a-p]{32}$/);
     let page = await popup(context, id);
     await check(page, false);
