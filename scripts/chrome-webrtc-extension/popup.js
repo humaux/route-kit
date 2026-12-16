@@ -24,7 +24,7 @@ function render(title, detail, next = "") {
   button.disabled = !next;
   button.textContent = next === "set" ? label("限制非代理 UDP", "Limit non-proxied UDP")
     : next === "clear" ? label("撤销此扩展的设置", "Remove this override")
-    : label("未更改设置", "No changes made");
+    : label("暂不可操作", "Control unavailable");
 }
 
 let busy = false;

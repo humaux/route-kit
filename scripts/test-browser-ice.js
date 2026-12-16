@@ -238,9 +238,8 @@ async function withChrome(proxied, profileMode, visit, options = {}, port = 1789
       if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
       return context;
     }
-    return await visit(await open(), async inspect => {
+    return await visit(await open(), async () => {
       await context.close();
-      if (inspect) inspect(profile);
       return open();
     });
   } finally {

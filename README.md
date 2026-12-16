@@ -52,6 +52,22 @@ In isolated [Windows](https://github.com/humaux/route-kit/actions/runs/492480684
 
 **Desktop browser protection.** Check the browser as well as the client. In a Windows test with FlClash 0.9.5, Chrome 156 and only an HTTP proxy, both the online and bundled scripts exposed direct IPv4 and IPv6 through WebRTC even with mDNS masking. In Chrome, the [WebRTC Network Limiter](https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia) requires selecting the option to disable non-proxied UDP. In managed desktop Edge, check [WebRtcLocalhostIpHandling](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/webrtclocalhostiphandling). Record the previous setting, retest on the same network and node, then check calls. Restore that setting if needed. The test applied the Chrome preference in a disposable profile. No candidates appeared under that setting. This observation does not establish protection on other devices.
 
+<a name="chrome-webrtc-extension"></a>
+
+### Desktop Chrome in your usual profile / 桌面 Chrome 日常配置
+
+1. Review the three files in [chrome-webrtc-extension](scripts/chrome-webrtc-extension). Use that directory from a checkout, or extract the `route-kit-webrtc-extension` artifact from a successful [CI run on main](https://github.com/humaux/route-kit/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) to a folder you will keep.
+2. In `chrome://extensions`, turn on Developer mode and [load the unpacked folder](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) containing `manifest.json`. Open **route-kit WebRTC** and choose **Limit non-proxied UDP**. Keep Developer mode on while using the unpacked extension. Check the confirmation, reload tabs, then retest on the same network and try a call.
+3. To undo, choose **Remove this override** and reload tabs. If a policy or another extension controls the setting, check there first. If you prefer to leave Developer mode off, use the separate profile below.
+
+1. 先检查[扩展目录](scripts/chrome-webrtc-extension)里的三个文件。可直接使用本仓库的这个目录，或在[主线 CI](https://github.com/humaux/route-kit/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)成功记录中下载 `route-kit-webrtc-extension`，解压到固定目录。
+2. 打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。打开 **route-kit WebRTC**，点「限制非代理 UDP」。使用解压版期间保持开发者模式开启。确认已生效后刷新网页，在同一网络复测并试一次通话。
+3. 要恢复原设置，点「撤销此扩展的设置」并刷新网页。如果由策略或其他扩展管理，请先检查相应设置。希望保持开发者模式关闭时，可选下方独立窗口。
+
+The extension only requests [privacy](https://developer.chrome.com/docs/extensions/reference/api/privacy). Installation leaves WebRTC unchanged. The switch applies to this regular desktop profile and can affect calls. It does not configure a proxy, force mDNS or cover other apps, phones or incognito windows.
+
+扩展只申请 [privacy 权限](https://developer.chrome.com/docs/extensions/reference/api/privacy)，安装时不改 WebRTC。开关只影响当前桌面普通配置，可能影响通话。它不设置代理、不强制 mDNS，也不覆盖其他应用、手机或无痕窗口。
+
 <a name="chrome-webrtc"></a>
 
 ### Desktop Chrome in a separate profile / 桌面 Chrome 独立窗口
