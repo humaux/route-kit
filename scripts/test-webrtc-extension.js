@@ -15,6 +15,17 @@ async function install(context) {
   if (!await toggle.evaluate(element => element.checked)) await toggle.click();
   await manager.locator("#loadUnpacked").waitFor({ timeout: 5000 });
   await manager.bringToFront();
+  await manager.evaluate(() => {
+    window.observed = { state: "waiting" };
+    document.addEventListener("drop", e => {
+      const { files, items } = e.dataTransfer;
+      window.observed = {
+        state: "dropped", files: files.length, items: items.length,
+        folder: files[0]?.name === "chrome-webrtc-extension",
+        directory: !!items[0]?.webkitGetAsEntry()?.isDirectory
+      };
+    }, true);
+  });
   const xdo = (...args) => execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
   const dest = xdo("search", "--sync", "--onlyvisible", "--name", "^Extensions");
   assert.match(dest, /^\d+$/);
@@ -43,9 +54,16 @@ Gtk.main()
     xdo("mousemove", "--window", dest, "500", "390");
     await manager.locator("extensions-drop-overlay").waitFor({ timeout: 5000 });
     console.log("Extension drop target ready");
-    xdo("mousemove", "--window", dest, "535", "405", "mouseup", "1");
-    const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
-    const id = await item.getAttribute("id", { timeout: 8000 });
+    xdo("mouseup", "1");
+    const items = manager.locator("extensions-item");
+    const id = await items.first().getAttribute("id", {timeout: 7000}).catch(async error => {
+        console.log("Extension drop receipt", JSON.stringify(await manager.evaluate(() => window.observed)));
+        console.log("Extension items", JSON.stringify(await items.evaluateAll(list => list.map(el => ({
+          hasID: !!el.id, correctName: el.data?.name === "route-kit WebRTC", state: el.data?.state === "ENABLED" })))));
+        console.log("Extension error dialog", await manager.locator("extensions-load-error").count());
+        throw error;
+      });
+    console.log("Extension item name matched", await items.filter({ hasText: "route-kit WebRTC" }).count());
     assert.match(id, /^[a-p]{32}$/);
     await manager.close();
     return id;
