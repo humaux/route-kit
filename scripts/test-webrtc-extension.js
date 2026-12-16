@@ -17,6 +17,9 @@ async function install(context) {
   await manager.bringToFront();
   await manager.evaluate(() => {
     window.observed = { state: "waiting" };
+    window.addEventListener("dragover", e => {
+      Object.assign(window.observed, { over: true, handled: e.defaultPrevented, effect: e.dataTransfer.dropEffect });
+    });
     document.addEventListener("drop", e => {
       const { files, items } = e.dataTransfer;
       window.observed = {
@@ -33,7 +36,7 @@ async function install(context) {
   const source = spawn("/usr/bin/python3", ["-c", `
 import gi, pathlib, sys
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, GLib
 win = Gtk.Window(title="route-kit fixture")
 win.set_default_size(160, 60)
 win.move(0, 0)
@@ -42,9 +45,21 @@ win.add(button)
 button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY)
 button.drag_source_add_uri_targets()
 button.connect("drag-data-get", lambda w, c, data, info, time: data.set_uris([pathlib.Path(sys.argv[1]).as_uri()]))
+def ready(context):
+    if not context.get_selected_action():
+        return True
+    print("ready", flush=True)
+    return False
+button.connect("drag-begin", lambda w,c: GLib.timeout_add(30, ready, c))
+button.connect("drag-failed", lambda w,c,reason: print("failed", int(reason), flush=True))
+button.connect("drag-end", lambda w,c: print("ended", int(c.get_selected_action()), flush=True))
 win.show_all()
 Gtk.main()
-`, extension], { stdio: "ignore" });
+`, extension], { stdio: ["ignore", "pipe", "ignore"] });
+  const accepted = new Promise(resolve => source.stdout.on("data", data => {
+    console.log("Extension native target", data.toString().trim().replace(/[^a-z0-9 ]/g, ""));
+    if (data.toString().startsWith("ready")) resolve();
+  }));
   try {
     const src = xdo("search", "--sync", "--onlyvisible", "--pid", String(source.pid), "--name", "^route-kit fixture$");
     assert.match(src, /^\d+$/);
@@ -54,6 +69,12 @@ Gtk.main()
     xdo("mousemove", "--window", dest, "500", "390");
     await manager.locator("extensions-drop-overlay").waitFor({ timeout: 5000 });
     console.log("Extension drop target ready");
+    xdo("mousemove", "--window", dest, "550", "400");
+    await manager.waitForFunction(() => window.observed.handled, null, {timeout: 3500}).catch(async error => {
+      console.log("Extension hover receipt", JSON.stringify(await manager.evaluate(() => window.observed)));
+      throw error;
+    });
+    await Promise.race([accepted, require("node:timers/promises").setTimeout(4000, null, {ref:false}).then(() => { throw Error("not accepted"); })]);
     xdo("mouseup", "1");
     const items = manager.locator("extensions-item");
     const id = await items.first().getAttribute("id", {timeout: 7000}).catch(async error => {
