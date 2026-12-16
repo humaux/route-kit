@@ -226,17 +226,23 @@ async function withChrome(proxied, profileMode, visit, options = {}, port = new 
         webrtc: { ip_handling_policy: "disable_non_proxied_udp" }
       }), { mode: 0o600 });
     }
-    context = await chromium.launchPersistentContext(profile, {
-      ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
-      // The launcher must supply its own proxy setting. Playwright must not repair it.
-      proxy: proxied && profileMode !== "udp-launch" ? { server: proxy } : undefined, args
+    async function open() {
+      context = await chromium.launchPersistentContext(profile, {
+        ...options, channel: "chrome", chromiumSandbox: true, serviceWorkers: "block",
+        // The launcher must supply its own proxy setting. Playwright must not repair it.
+        proxy: proxied && profileMode !== "udp-launch" ? { server: proxy } : undefined, args
+      });
+      const version = context.browser()?.version();
+      assert.ok(version, "missing Chrome version");
+      chromeVersion ??= version;
+      assert.equal(version, chromeVersion, "Chrome build changed between profiles");
+      if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
+      return context;
+    }
+    return await visit(await open(), async () => {
+      await context.close();
+      return open();
     });
-    const version = context.browser()?.version();
-    assert.ok(version, "missing Chrome version");
-    chromeVersion ??= version;
-    assert.equal(version, chromeVersion, "Chrome build changed between profiles");
-    if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
-    return await visit(context);
   } finally {
     try {
       await context?.close();
@@ -384,18 +390,33 @@ async function checkLauncherProxy() {
   const url = "http://route-kit.invalid/" + marker;
   const server = require("node:http").createServer((req, res) => {
     if (req.url !== url) return res.writeHead(403).end();
-    res.writeHead(200, { "Content-Type": "text/plain" }).end(marker);
+    res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end(marker);
   });
   server.on("connect", (_, socket) => socket.destroy());
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    await withChrome(true, "udp-launch", async context => {
-      await checkRestrictedUDP("launcher-proxy", await context.newPage());
-      const page = await context.newPage();
-      const response = await page.goto(url, { timeout: 5000 });
-      assert.equal(await response.text(), marker);
-      console.log("Launcher passed local proxy and WebRTC checks in one profile");
+    await withChrome(true, "udp-launch", async (context, reopen) => {
+      for (const phase of ["launcher-proxy", "launcher-restart"]) {
+        if (phase === "launcher-restart") context = await reopen();
+        await checkRestrictedUDP(phase, await context.newPage());
+        const page = await context.newPage();
+        const response = await page.goto(url, { timeout: 5000 });
+        assert.equal(await response.text(), marker);
+        // Opening a new database succeeds only after its version-change transaction commits.
+        const retained = await page.evaluate(name => new Promise((resolve, reject) => {
+          const request = indexedDB.open(name, 1);
+          let created = false;
+          request.onupgradeneeded = () => { created = true; };
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            request.result.close();
+            resolve(!created);
+          };
+        }), marker);
+        assert.equal(retained, phase === "launcher-restart", "unexpected profile marker");
+      }
+      console.log("Launcher passed local proxy and WebRTC checks before and after reopening one profile");
     }, {}, server.address().port);
   } finally {
     server.close();
