@@ -23,11 +23,29 @@ async function install(context) {
   xdo("key", "ctrl+l", "ctrl+a");
   xdo("type", "--", extension + "/");
   assert.equal(xdo("getwindowfocus", "-f"), window);
-  xdo("key", "ctrl+a", "ctrl+c");
-  const typed = execFileSync("xclip", ["-selection", "clipboard", "-out"], { encoding: "utf8", timeout: 3000, stdio: "pipe" });
-  assert.ok(typed === extension + "/", "unexpected folder");
-  console.log("Extension directory confirmed");
-  xdo("key", "End", "Return");
+  execFileSync("/usr/bin/python3", ["-c", `
+import sys
+import pyatspi as api
+
+desktop = api.Registry.getDesktop(0)
+print("Extension UI apps", desktop.childCount, flush=True)
+picker = api.findDescendant(desktop, lambda el: el.name in ("Select the extension directory", "Select the extension directory."))
+assert picker, "No directory picker"
+def selected(el):
+    return el.getState().contains(api.STATE_SHOWING)
+buttons = api.findAllDescendants(picker, lambda el: el.getRole() == api.ROLE_PUSH_BUTTON and selected(el))
+targets = [el for el in buttons if el.name in ("Open", "_Open")]
+print("Extension picker buttons", len(buttons), "Open", len(targets), flush=True)
+assert len(targets) == 1
+button = targets[0]
+assert button.getState().contains(api.STATE_SENSITIVE)
+entries = api.findAllDescendants(picker, lambda el: el.getRole() in (api.ROLE_TEXT, api.ROLE_ENTRY) and selected(el))
+matched = [el for el in entries if el.queryText().getText(0, -1) == sys.argv[1] + "/"]
+print("Extension picker field", len(entries), "verified", len(matched), flush=True)
+assert len(matched) == 1
+assert button.queryAction().doAction(0)
+`, extension],
+    { timeout: 10000, stdio: ["ignore", "inherit", "pipe"] });
   const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
   const id = await item.getAttribute("id", { timeout: 8000 }).catch(async error => {
     console.log("Extension picker still focused", xdo("getwindowfocus", "-f") === window,
