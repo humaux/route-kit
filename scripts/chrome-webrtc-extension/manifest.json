@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "route-kit WebRTC",
+  "version": "1.0.0",
+  "description": "Choose whether to restrict non-proxied WebRTC UDP in this Chrome profile.",
+  "permissions": [
+    "privacy"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

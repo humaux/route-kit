@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>route-kit WebRTC</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  body { width: 300px; margin: 18px; }
+  header { color: light-dark(#475569, #bac6d6); font-size: 12px; font-weight: 600; }
+  h1 { margin: 6px 0; font-size: 19px; line-height: 1.35; }
+  p { margin: 0; }
+  button { width: 100%; border: 0; border-radius: 8px; margin: 16px 0 12px; padding: 10px;
+           background: light-dark(#1554ad, #a6cbff); color: light-dark(white, #0f2548);
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .62; cursor: default; }
+  button:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
+  footer { color: light-dark(#475569, #bac6d6); font-size: 12px; }
+</style>
+<header>route-kit / WebRTC</header>
+<main>
+  <div aria-live="polite" aria-atomic="true">
+    <h1 id="status">…</h1>
+    <p id="detail"></p>
+  </div>
+  <button type="button" disabled>…</button>
+</main>
+<footer></footer>
+<script src="popup.js"></script>
+</html>
