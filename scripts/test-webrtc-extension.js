@@ -9,7 +9,18 @@ async function popup(context, id) {
   const page = await context.newPage();
   await page.goto("chrome://extensions/");
   await page.locator("#devMode[checked]").waitFor({ timeout: 5000 });
-  await page.locator("extensions-item#" + id + " #enableToggle[checked]").waitFor({ timeout: 5000 });
+  const item = page.locator("extensions-item#" + id);
+  await item.locator("#enableToggle[checked]").waitFor({ timeout: 5000 }).catch(async error => {
+    const present = await item.count();
+    console.log("Extension listed", present, "by name", await page.locator("extensions-item").filter({ hasText: "route-kit WebRTC" }).count());
+    if (present) console.log("Extension UI state", await item.evaluate(el => {
+      const state = el.data?.state;
+      const reasons = el.data?.disableReasons || {};
+      return JSON.stringify({ enabled: state === "ENABLED", disabled: state === "DISABLED",
+        dev: !!reasons.developerModeOff, corrupt: !!reasons.corruptInstall, unsupported: !!reasons.unsupportedDeveloperExtension });
+    }));
+    throw error;
+  });
   console.log("Extension enabled in Chrome");
   await page.goto("chrome-extension://" + id + "/popup.html");
   return page;
@@ -62,7 +73,17 @@ async function test(port, url, marker) {
     await measure("enabled", "restricted");
     const markerKey = require("node:crypto").randomUUID();
     await page.evaluate(key => localStorage.setItem(key, "retained"), markerKey);
-    context = await reopen();
+    context = await reopen(profile => {
+      for (const file of ["Preferences", "Secure Preferences"]) {
+        const fs = require("node:fs");
+        const src = path.join(profile, "Default", file);
+        if (!fs.existsSync(src)) continue;
+        const entry = JSON.parse(fs.readFileSync(src, "utf8")).extensions?.settings?.[id];
+        console.log("Extension saved", file, JSON.stringify({ present: !!entry, unpacked: entry?.location === 4,
+          disabled: !!entry?.disable_reasons?.length, pathOk: entry?.path === extension,
+          policy: JSON.stringify(entry?.regular_only_preferences || {}).includes("disable_non_proxied_udp") }));
+      }
+    });
     page = await popup(context, id);
     const retained = await page.evaluate(key => localStorage.getItem(key) === "retained", markerKey);
     console.log("Extension reopened same ID, marker retained", retained);
