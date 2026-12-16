@@ -182,6 +182,10 @@ jobs:
       - name: Verify Chrome for Testing for unpacked extension support
         run: |
           set -euo pipefail
+          if ! command -v xdotool >/dev/null; then
+            sudo -n apt-get -q update
+            sudo -n apt-get -q install -y --no-install-recommends xdotool
+          fi
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 2 --max-time 80 https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip -o chrome.zip
           echo '76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c  chrome.zip' | sha256sum -c -
@@ -214,6 +218,7 @@ jobs:
               ip route add default via 192.0.2.49 dev rk36
               ip -6 route add default via 2001:db8:36::1 dev rk36
               export NODE_PATH="$2/node_modules"
+              export RUNNER_ENVIRONMENT=github-hosted LC_ALL=C.UTF-8
               exec runuser -u "$1" -- xvfb-run -a "$3" scripts/test-webrtc-extension.js /opt/route-kit-cft/chrome
             ' sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

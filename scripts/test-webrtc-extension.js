@@ -1,9 +1,34 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { withChrome, withProxyFixture, checkDesktopUDP } = require("./test-browser-ice");
 const extension = path.join(__dirname, "chrome-webrtc-extension");
+
+// Chrome removes debug-protocol installs at startup. Use the native picker in Xvfb.
+async function install(context) {
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions/");
+  const toggle = manager.locator("#devMode");
+  if (!await toggle.evaluate(element => element.checked)) await toggle.click();
+  await manager.locator("#loadUnpacked").click({ timeout: 5000 });
+  const xdo = (...args) => execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
+  const window = xdo("search", "--sync", "--onlyvisible", "--name", "^Select the extension directory[.]?$");
+  assert.match(window, /^\d+$/);
+  xdo("windowfocus", "--sync", window);
+  assert.equal(xdo("getwindowfocus", "-f"), window);
+  console.log("Extension directory picker focused");
+  xdo("key", "ctrl+l");
+  xdo("type", "--", extension);
+  xdo("key", "Return");
+  const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
+  const id = await item.getAttribute("id", { timeout: 8000 });
+  assert.match(id, /^[a-p]{32}$/);
+  await manager.close();
+  return id;
+}
 
 async function popup(context, id) {
   const page = await context.newPage();
@@ -54,17 +79,7 @@ async function test(port, url, marker) {
         await checkDesktopUDP(context, mode, null, family);
       }
     }
-    // Follow Chrome's developer-mode prerequisite before the one unpacked install.
-    const manager = await context.newPage();
-    await manager.goto("chrome://extensions/");
-    const toggle = manager.locator("#devMode");
-    if (!await toggle.evaluate(element => element.checked)) await toggle.click();
-    await manager.locator("#loadUnpacked").waitFor({ timeout: 5000 });
-    const browser = await context.browser().newBrowserCDPSession();
-    const { id } = await browser.send("Extensions.loadUnpacked", { path: extension });
-    await browser.detach();
-    await manager.close();
-    assert.match(id, /^[a-p]{32}$/);
+    const id = await install(context);
     let page = await popup(context, id);
     await check(page, false);
     await measure("initial", "default");
@@ -96,9 +111,7 @@ async function test(port, url, marker) {
   }, {
     executablePath: process.argv[2],
     headless: false,
-    ignoreDefaultArgs: ["--disable-extensions"],
-    // First launch only, via Playwright's private pipe in the network namespace.
-    args: ["--enable-unsafe-extension-debugging"]
+    ignoreDefaultArgs: ["--disable-extensions"]
   }, port);
 }
 
