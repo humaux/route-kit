@@ -5,12 +5,8 @@ const path = require("node:path");
 const { withChrome, withProxyFixture, checkDesktopUDP } = require("./test-browser-ice");
 const extension = path.join(__dirname, "chrome-webrtc-extension");
 
-async function popup(context) {
+async function popup(context, id) {
   const page = await context.newPage();
-  await page.goto("chrome://extensions/");
-  const item = page.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
-  const id = await item.getAttribute("id", { timeout: 5000 });
-  assert.match(id, /^[a-p]{32}$/);
   await page.goto("chrome-extension://" + id + "/popup.html");
   return page;
 }
@@ -43,18 +39,21 @@ async function test(port, url, marker) {
         await checkDesktopUDP(context, mode, null, family);
       }
     }
-    let page = await popup(context);
+    // --load-extension registers a command-line extension that Chrome skips at restart.
+    const browser = await context.browser().newBrowserCDPSession();
+    const { id } = await browser.send("Extensions.loadUnpacked", { path: extension });
+    await browser.detach();
+    assert.match(id, /^[a-p]{32}$/);
+    let page = await popup(context, id);
     await check(page, false);
     await measure("initial", "default");
     await page.locator("button").click();
     await check(page, true);
     await measure("enabled", "restricted");
     const markerKey = require("node:crypto").randomUUID();
-    const original = page.url();
     await page.evaluate(key => localStorage.setItem(key, "retained"), markerKey);
     context = await reopen();
-    page = await popup(context);
-    assert.equal(page.url(), original);
+    page = await popup(context, id);
     const retained = await page.evaluate(key => localStorage.getItem(key) === "retained", markerKey);
     console.log("Extension reopened same ID, marker retained", retained);
     await check(page, true);
@@ -66,7 +65,8 @@ async function test(port, url, marker) {
   }, {
     executablePath: process.argv[2],
     ignoreDefaultArgs: ["--disable-extensions"],
-    args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension]
+    // First launch only, via Playwright's private pipe in the network namespace.
+    args: ["--enable-unsafe-extension-debugging"]
   }, port);
 }
 

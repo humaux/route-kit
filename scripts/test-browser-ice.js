@@ -201,7 +201,7 @@ function checkLauncherPorts() {
 }
 
 async function withChrome(proxied, profileMode, visit, options = {}, port = 17890) {
-  const args = ["--disable-background-networking", ...(options.args || [])];
+  const args = ["--disable-background-networking"];
   if (!proxied) args.push("--no-proxy-server");
   const base = process.platform === "linux" ? "/dev/shm" : require("node:os").tmpdir();
   const root = fs.mkdtempSync(path.join(base, "route-kit-ice-"));
@@ -225,11 +225,12 @@ async function withChrome(proxied, profileMode, visit, options = {}, port = 1789
         webrtc: { ip_handling_policy: "disable_non_proxied_udp" }
       }), { mode: 0o600 });
     }
-    async function open() {
+    async function open(firstRunArgs = []) {
       context = await chromium.launchPersistentContext(profile, {
         ...options, channel: options.executablePath ? undefined : "chrome", chromiumSandbox: true, serviceWorkers: "block",
         // The launcher must supply its own proxy setting. Playwright must not repair it.
-        proxy: proxied && profileMode !== "udp-launch" ? { server: "http://127.0.0.1:" + port } : undefined, args
+        proxy: proxied && profileMode !== "udp-launch" ? { server: "http://127.0.0.1:" + port } : undefined,
+        args: [...args, ...firstRunArgs]
       });
       const version = context.browser()?.version();
       assert.ok(version, "missing Chrome version");
@@ -238,7 +239,7 @@ async function withChrome(proxied, profileMode, visit, options = {}, port = 1789
       if (profileMode === "default") console.log("Chrome major=" + version.split(".")[0]);
       return context;
     }
-    return await visit(await open(), async () => {
+    return await visit(await open(options.args), async () => {
       await context.close();
       return open();
     });
