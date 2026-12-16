@@ -171,6 +171,63 @@ jobs:
           rm -rf internal/domain/zzcanary canary.log
           echo "depguard gate is active"
 
+  webrtc-extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *browser-tools
+      - name: Verify Chrome for Testing for unpacked extension support
+        run: |
+          set -euo pipefail
+          sudo -n apt-get -q update
+          sudo -n apt-get -q install -y --no-install-recommends xdotool python3-gi gir1.2-gtk-3.0
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --max-time 80 https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip -o chrome.zip
+          echo '76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c  chrome.zip' | sha256sum -c -
+          unzip -q chrome.zip
+      - name: Check HTTP proxy and WebRTC on isolated IPv4 and IPv6
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Chromium needs user namespaces for its sandbox. Limit the grant to the
+          # verified binary in a fresh root-owned directory on this disposable VM.
+          sudo -n mkdir /opt/route-kit-cft
+          sudo -n cp -R "$RUNNER_TEMP/chrome-linux64/." /opt/route-kit-cft/
+          profile='abi <abi/4.0>,
+          profile route-kit-cft /opt/route-kit-cft/chrome flags=(unconfined) {
+            userns,
+          }'
+          sudo -n apparmor_parser -a <<< "$profile"
+          trap 'sudo -n apparmor_parser -R <<< "$profile"' EXIT
+          sudo -n unshare --net --kill-child env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            sh -ec '
+              test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+              test "$(ip -o link show | wc -l)" = 1
+              ip link set lo up
+              # Both ends stay here. Chrome sees routes but has no external network.
+              ip link add rk36 type veth peer name peer36
+              ip link set peer36 up
+              ip link set rk36 up
+              ip addr add 192.0.2.50/30 dev rk36
+              ip -6 addr add 2001:db8:36::2/64 dev rk36 nodad
+              ip route add default via 192.0.2.49 dev rk36
+              ip -6 route add default via 2001:db8:36::1 dev rk36
+              export NODE_PATH="$2/node_modules"
+              export RUNNER_ENVIRONMENT=github-hosted LC_ALL=C.UTF-8
+              exec runuser -u "$1" -- xvfb-run -a "$3" scripts/test-webrtc-extension.js /opt/route-kit-cft/chrome
+            ' sh "$(id -un)" "$RUNNER_TEMP" "$(command -v node)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: route-kit-webrtc-extension
+          path: |
+            scripts/chrome-webrtc-extension/manifest.json
+            scripts/chrome-webrtc-extension/popup.html
+            scripts/chrome-webrtc-extension/popup.js
+          if-no-files-found: error
+
   ios-ice:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest

@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -721,6 +722,19 @@ def check_brave_session(connected, expected=None):
     return session
 
 
+def stopped_flclash_process(expected):
+    try:
+        result = subprocess.run(["adb", "shell", "pidof", APP], capture_output=True, timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+    pid = result.stdout.strip()
+    if result.returncode == 1 and not pid and not result.stderr:
+        return "absent"
+    if result.returncode or result.stderr or not re.fullmatch(rb"[1-9][0-9]*", pid):
+        return "unknown"
+    return "same" if pid == expected.encode() else "changed"
+
+
 def check_lockdown(enabled):
     owner = shell("settings", "get", "secure", "always_on_vpn_app").strip()
     block = shell("settings", "get", "secure", "always_on_vpn_lockdown").strip()
@@ -995,10 +1009,12 @@ def trial(bound, *, restarted=False, lockdown=False):
         check_brave_session(False, session)
         measure("brave-stopped-restricted-3479", True, target=3479)
         check_brave_session(False, session)
+        print("brave-stopped-restricted-3479 FlClash process", stopped_flclash_process(new), flush=True)
         policy("default")
         check_brave_session(False, session)
         measure("brave-stopped-default-3479", False, target=3479)
         check_brave_session(False, session)
+        print("brave-stopped-default-3479 FlClash process", stopped_flclash_process(new), flush=True)
         print("Brave restored UDP 3479 on the same process and network with the VPN stopped", flush=True)
 
 
@@ -1162,13 +1178,19 @@ if __name__ == "__main__":
 
         editor = {"package": APP, "class": "android.widget.EditText", "focused": "true", "text": ""}
         complete = dict(editor, text=STATEMENT)
-        receipt = "INSTRUMENTATION_RESULT: entered=true\nINSTRUMENTATION_CODE: -1\n"
+        confirmed = "INSTRUMENTATION_RESULT: entered=true\n"
+        unconfirmed = "INSTRUMENTATION_RESULT: entered=false\n"
+        completion_code = "INSTRUMENTATION_CODE: -1\n"
+        receipt = confirmed + completion_code
         with patch(__name__ + ".BROWSER", CHROME), patch(__name__ + ".tap"):
-            with patch(__name__ + ".screen", side_effect=[[editor], [editor], [complete]]), \
-                    patch(__name__ + ".shell", return_value=receipt + "INSTRUMENTATION_CODE: 0\n") as send:
-                with TestCase().assertRaises(AssertionError):
-                    enter(STATEMENT)
-                send.assert_called_once()
+            for invalid, reason in ((receipt + "INSTRUMENTATION_CODE: 0\n", "completion code"),
+                                    (confirmed + receipt, "input was not confirmed"),
+                                    (confirmed + unconfirmed + completion_code, "input was not confirmed")):
+                with patch(__name__ + ".screen", side_effect=[[editor], [editor], [complete]]), \
+                        patch(__name__ + ".shell", return_value=invalid) as send:
+                    with TestCase().assertRaisesRegex(AssertionError, reason):
+                        enter(STATEMENT)
+                    send.assert_called_once()
             with patch(__name__ + ".screen", side_effect=[[editor]] * 2 + [[dict(editor, text=STATEMENT[:-1])]] * 7), \
                     patch(__name__ + ".shell", return_value=receipt) as send, \
                     patch(__name__ + ".chrome_window", return_value="FlClash"), patch("builtins.print"):
@@ -1196,6 +1218,14 @@ if __name__ == "__main__":
                 with TestCase().assertRaisesRegex(AssertionError, "process or Android default network changed"):
                     check_brave_session(False, changed)
             lockdown.assert_called_with(False)
+        for code, output, error, expected in ((0, b"42\n", b"", "same"), (0, b"43\n", b"", "changed"),
+                                              (1, b"", b"", "absent"), (0, b"42 43\n", b"", "unknown"),
+                                              (1, b"", b"device offline", "unknown"), (0, b"", b"", "unknown")):
+            result = subprocess.CompletedProcess([], code, output, error)
+            with patch("subprocess.run", return_value=result):
+                assert stopped_flclash_process("42") == expected
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("adb", 40)):
+            assert stopped_flclash_process("42") == "unknown"
         # A successful VIEW launch can leave the first navigation behind a system prompt.
         with patch("mobile_ice.adb"), patch("mobile_ice.shell", return_value="Status: ok") as view, \
                 patch("mobile_ice.time") as clock, \
