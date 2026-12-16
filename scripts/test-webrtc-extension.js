@@ -28,21 +28,27 @@ async function install(context) {
   assert.ok(typed === extension + "/", "unexpected folder");
   console.log("Extension directory confirmed");
   xdo("key", "End", "Return");
+  // Confirm the one visible Open control in the same row as Cancel, not a fixed pixel.
+  const pixels = execFileSync("import", ["-window", window, "png:-"], { timeout: 10000, stdio: "pipe", maxBuffer: 8000000 });
+  const data = execFileSync("tesseract", ["stdin", "stdout", "--psm", "11", "tsv"], {
+    timeout: 10000, input: pixels, encoding: "utf8", stdio: "pipe"
+  });
+  function control(label) {
+    const rows = data.split("\n").map(line => line.split("\t")).filter(row => row[11] === label);
+    assert.equal(rows.length, 1, "unexpected button count");
+    const [x, y, w, h] = rows[0].slice(6, 10).map(Number);
+    return [x + Math.floor(w / 2), y + Math.floor(h / 2)];
+  }
+  const [x, y] = control("Open");
+  const [left, top] = control("Cancel");
+  assert.ok(x > left && Math.abs(y - top) < 10);
+  assert.equal(xdo("getwindowfocus", "-f"), window);
+  xdo("mousemove", "--window", window, String(x), String(y), "click", "1");
+  console.log("Extension directory accepted via Open");
   const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
   const id = await item.getAttribute("id", { timeout: 8000 }).catch(async error => {
     console.log("Extension picker still focused", xdo("getwindowfocus", "-f") === window,
       "error dialog", await manager.locator("extensions-load-error").count());
-    if (xdo("getwindowfocus", "-f") === window) {
-      const pixels = execFileSync("import", ["-window", window, "png:-"], { timeout: 10000, stdio: "pipe", maxBuffer: 8000000 });
-      const tsv = execFileSync("tesseract", ["stdin", "stdout", "--psm", "11", "tsv"], { timeout: 10000, input: pixels, encoding: "utf8", stdio: "pipe" });
-      for (const line of tsv.split("\n")) {
-        const row = line.split("\t");
-        if (/^(open|cancel|select|location|name|desktop|home|recent|search|documents|results|found|directory|extension|select|manifest\.json|popup\.html|popup\.js|folder|route-kit|chrome-webrtc-extension|files|error|create|no|file|open|invalid|could|not|missing|failed|places|empty|clear|runner|scripts|path)[.:]?$/i.test(row[11])) {
-          console.log("Extension picker label", row[11], ...row.slice(6, 10));
-        }
-      }
-      console.log("Extension picker dimensions", xdo("getwindowgeometry", "--shell", window).split("\n").filter(x => /^(WIDTH|HEIGHT)=\d+$/.test(x)));
-    }
     throw error;
   });
   assert.match(id, /^[a-p]{32}$/);
