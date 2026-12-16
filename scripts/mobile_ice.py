@@ -354,7 +354,13 @@ setTimeout(() => finish("timeout"), %d);
                 if ios and not incoming:
                     subprocess.run(["xcrun", "simctl", "openurl", ios, url], check=True, timeout=60)
                 elif not ios:
+                    started = time.monotonic()
                     launch = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, package)
+                    if package == PACKAGE:
+                        print("R35-VIEW", label, "ok", "Status: ok" in launch, "timeout", "Status: timeout" in launch,
+                              "target", "Activity: " + PACKAGE + "/" in launch, "warning", "Warning:" in launch,
+                              "error", "Error:" in launch, "written", page_written.is_set(), "ready", ready.is_set(),
+                              "loads", len(page_loads), "seconds", round(time.monotonic() - started, 1), flush=True)
                     assert "Status: ok" in launch, f"Android navigation failed for {label}"
                 requests = 0
                 queued = None

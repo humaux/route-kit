@@ -993,7 +993,14 @@ def trial(bound, *, restarted=False, lockdown=False):
     assert "dev tun0" not in shell("ip", "-4", "route", "show", "table", "all")
     if interrupted:
         check_brave_session(False, session)
-        measure("brave-stopped-restricted-3479", True, target=3479)
+        try:
+            measure("brave-stopped-restricted-3479", True, target=3479)
+        except Exception:
+            focus = focused_window()
+            print("R35-FOCUS", "brave" if BRAVE + "/" in focus else window_kind(focus), flush=True)
+            check_brave_session(False, session)
+            print("R35-SESSION same browser, same network, VPN route absent", flush=True)
+            raise
         check_brave_session(False, session)
         policy("default")
         check_brave_session(False, session)

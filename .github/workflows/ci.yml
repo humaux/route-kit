@@ -36,6 +36,7 @@ env:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +56,7 @@ jobs:
         run: bash scripts/test-claude-clean-e2e.sh
 
   cross-build:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +74,7 @@ jobs:
           done
 
   lint:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,7 +175,7 @@ jobs:
           echo "depguard gate is active"
 
   ios-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: macos-latest
     timeout-minutes: 9
     steps:
@@ -194,7 +197,7 @@ jobs:
           python3 scripts/mobile_ice.py "$device"
 
   desktop-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-brave-navigation'
     strategy:
       fail-fast: false
       matrix:
@@ -252,6 +255,7 @@ jobs:
           node scripts/test-flclash-desktop.js "$core"
 
   vuln:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,6 +267,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
 
   notice:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -485,6 +490,7 @@ jobs:
           path: dist/
 
   android-clients:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/test/r35-brave-navigation'
     needs: rules
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -503,7 +509,7 @@ jobs:
           bash scripts/test-android-clients.sh
 
   managed-android-ice:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/test/r35-brave-navigation'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -525,7 +531,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webview, webview-http, chrome, chrome-http, brave, webview-startup, chrome-startup]
+        browser: [brave]
+        observation: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
