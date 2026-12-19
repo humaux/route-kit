@@ -628,9 +628,6 @@ if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claud
 if (!Array.isArray(plan.warnings) || !plan.warnings.some((w) => /settings backup/.test(w))) {
   fail("the plan does not warn about the settings backup files");
 }
-if (!plan.warnings.some((w) => /heapdump/.test(w) && /heapsnapshot/.test(w))) {
-  fail("the plan does not warn about heap dump files");
-}
 if (typeof res.skip_prompt_history !== "boolean") fail("skip_prompt_history is not a boolean");
 if (!("cleanup_period_days" in res)) fail("cleanup_period_days is missing");
 if (!("desktop_session_cleanup_period_days" in res)) fail("desktop_session_cleanup_period_days is missing");
@@ -664,6 +661,8 @@ if (goos === "darwin") {
 ok("plan lists all three layers, the unrecognized entry, the legacy batch and the browser guidance");
 JS
 
+"$rk" claude-clean plan --level high > "$tmp/plan.txt"
+grep -q "heapdump:" "$tmp/plan.txt" && grep -q "heapsnapshot" "$tmp/plan.txt" || fail "the text plan does not remind about heap dump files"
 if [ "$goos" = "darwin" ]; then
   for layer in low medium; do
     "$rk" claude-clean plan --level "$layer" > "$tmp/plan-$layer.txt"
@@ -671,7 +670,6 @@ if [ "$goos" = "darwin" ]; then
       fail "$layer misreported browser guidance"
     fi
   done
-  "$rk" claude-clean plan --level high > "$tmp/plan.txt"
   grep -q "address: chrome://settings/content/all" "$tmp/plan.txt" || fail "the text plan does not print the Chrome settings address"
   grep -q "menu: Safari > Settings" "$tmp/plan.txt" || fail "the text plan does not print the Safari menu path"
   grep -q "this deletion cannot be undone" "$tmp/plan.txt" || fail "the text plan does not warn that deletion cannot be undone"

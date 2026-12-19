@@ -74,7 +74,6 @@ func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
 		return inv, err
 	}
 	inv.Warnings = append(inv.Warnings, s.settingsBackupWarnings()...)
-	inv.Warnings = append(inv.Warnings, "If /heapdump was used, delete the <session-id>.heapsnapshot and <session-id>-diagnostics.json files yourself. They are written to ~/Desktop, or to the home directory on Linux without a Desktop folder. route-kit does not search for *.heapsnapshot, because other tools use the same extension. The snapshot can contain the conversation and credentials.")
 	return inv, nil
 }
 
