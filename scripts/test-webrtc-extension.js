@@ -205,13 +205,13 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // The Xvfb window sits at 10,10. The puzzle button is near screen x=1185, y=72.
+  // The Xvfb window sits at 10,10. Puzzle is near screen 1185,72; the menu row is near 1000,178.
   const puzzleX = 1185 - originX;
   const puzzleY = 72 - originY;
   xdo("mousemove", "--window", win, String(puzzleX), String(puzzleY), "click", "1");
   await new Promise(resolve => setTimeout(resolve, 400));
   spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
-  for (const [x, y] of [[puzzleX - 40, puzzleY + 48], [puzzleX - 80, puzzleY + 48], [puzzleX - 40, puzzleY + 72], [puzzleX - 20, puzzleY + 96]]) {
+  for (const [x, y] of [[1000 - originX, 178 - originY], [980 - originX, 178 - originY], [1040 - originX, 180 - originY]]) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
       await page.close();
