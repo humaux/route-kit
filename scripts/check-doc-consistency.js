@@ -129,7 +129,7 @@ for (const template of ["surge.sgmodule", "shadowrocket.conf"]) {
   }
 }
 
-for (const prefix of ["If the client shows rule matches", "- **手机复测**"]) {
+for (const prefix of ["客户端如果显示规则命中", "- **手机复测**"]) {
   const index = readmeLines.findIndex(line => line.startsWith(prefix));
   const line = readmeLines[index] || "";
   const labels = line.match(/Mihomo|Surge|Shadowrocket|`rk-webrtc-guard`|`surge-webrtc-guard\.list`/g) || [];
@@ -195,8 +195,8 @@ for (const command of ["build", "verify", "doctor"]) {
   }
 }
 const countChecks = [
-  { pattern: /(\d+) `rk-` rule-providers/, expected: setIDs.length, label: "rule-provider count" },
-  { pattern: /sets the (\d+)-rule first-match order/, expected: setIDs.length + 1, label: "rule count" }
+  { pattern: /(\d+) 个 `rk-` 规则集/, expected: setIDs.length, label: "rule-provider count" },
+  { pattern: /(\d+) 条规则的首条命中顺序/, expected: setIDs.length + 1, label: "rule count" }
 ];
 for (const check of countChecks) {
   let seen = 0;
