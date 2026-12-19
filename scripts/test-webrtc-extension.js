@@ -196,16 +196,31 @@ async function toolbarPopup(context, id) {
   xdo("mousemove", "--window", win, String(1185 - originX), String(72 - originY), "click", "1");
   await new Promise(resolve => setTimeout(resolve, 400));
   spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
-  // Screen clicks left the menu unchanged. Use the same window-relative click that opened it.
-  xdo("mousemove", "--window", win, String(980 - originX), String(178 - originY), "click", "1");
-  const deadline = Date.now() + 3000;
-  while (Date.now() < deadline) {
-    const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
-    if (popupPage) {
-      await page.close();
-      return popupPage;
+  async function waitPopup(ms) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
+      if (popupPage) return popupPage;
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
-    await new Promise(resolve => setTimeout(resolve, 100));
+    return null;
+  }
+  // A single click left the open menu unchanged. Hover, then press, then use the menu keys.
+  xdo("mousemove", "--window", win, String(980 - originX), String(178 - originY));
+  await new Promise(resolve => setTimeout(resolve, 250));
+  xdo("mousedown", "1");
+  await new Promise(resolve => setTimeout(resolve, 80));
+  xdo("mouseup", "1");
+  let popupPage = await waitPopup(1500);
+  if (!popupPage) {
+    xdo("key", "Down");
+    await new Promise(resolve => setTimeout(resolve, 150));
+    xdo("key", "Return");
+    popupPage = await waitPopup(1500);
+  }
+  if (popupPage) {
+    await page.close();
+    return popupPage;
   }
   spawnSync("scrot", ["-o", "webrtc-after.png"], { timeout: 8000 });
   assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
