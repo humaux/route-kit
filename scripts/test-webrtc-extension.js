@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -111,12 +111,54 @@ chrome.privacy.network.webRTCIPHandlingPolicy.set({
 }
 
 function setPolicy(value) {
-  execFileSync("sudo", ["-n", "mkdir", "-p", path.dirname(policyFile)]);
-  execFileSync("sudo", ["-n", "tee", policyFile], { input: JSON.stringify({ WebRtcIPHandling: value }) });
+  fs.writeFileSync(policyFile, JSON.stringify({ WebRtcIPHandling: value }));
 }
 
 function clearPolicy() {
-  execFileSync("sudo", ["-n", "rm", "-f", policyFile]);
+  fs.rmSync(policyFile, { force: true });
+}
+
+function xdo(...args) {
+  return execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
+}
+
+function chromeWindow() {
+  // xdotool --class matches the second WM_CLASS string, which is not "chrome".
+  for (const query of [
+    ["--class", "Google-chrome"],
+    ["--class", "Google-chrome-for-testing"],
+    ["--class", "Chrome-for-testing"],
+    ["--class", "Chrome"],
+    ["--classname", "chrome"],
+    ["--classname", "chrome-for-testing"],
+    ["--name", "Chrome for Testing"],
+    ["--name", "Chrome"]
+  ]) {
+    const found = spawnSync("xdotool", ["search", "--onlyvisible", ...query], {
+      encoding: "utf8", timeout: 8000
+    });
+    const ids = String(found.stdout || "").trim().split("\n").filter(id => /^\d+$/.test(id));
+    if (ids.length) return ids.at(-1);
+  }
+  assert.fail("Chrome window not found");
+}
+
+async function pinToToolbar(context, id) {
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions/?id=" + id);
+  const pin = manager.locator("#pin-to-toolbar");
+  await pin.waitFor({ timeout: 5000 });
+  const pinned = () => pin.evaluate(element => {
+    const toggle = element.shadowRoot?.querySelector("cr-toggle") || element;
+    return toggle.checked === true || toggle.hasAttribute("checked");
+  });
+  if (!await pinned()) await pin.click();
+  const deadline = Date.now() + 5000;
+  while (!await pinned()) {
+    if (Date.now() > deadline) assert.fail("extension was not pinned to the toolbar");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  await manager.close();
 }
 
 async function disableExtension(context, id) {
@@ -129,21 +171,12 @@ async function disableExtension(context, id) {
 }
 
 async function toolbarPopup(context, id) {
-  const manager = await context.newPage();
-  await manager.goto("chrome://extensions/");
-  const pin = manager.locator("extensions-item#" + id + " #pinButton");
-  if (await pin.count()) {
-    const pressed = await pin.evaluate(element =>
-      element.pressed === true || element.getAttribute("aria-pressed") === "true" || element.hasAttribute("pressed"));
-    if (!pressed) await pin.click();
-  }
-  await manager.close();
+  await pinToToolbar(context, id);
   const page = await context.newPage();
   await page.goto("about:blank");
   await page.bringToFront();
-  const xdo = (...args) => execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
-  const win = xdo("search", "--onlyvisible", "--class", "chrome").split("\n").filter(Boolean).at(-1);
-  assert.match(win || "", /^\d+$/);
+  const win = chromeWindow();
+  xdo("windowactivate", "--sync", win);
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
   const width = Number(geo.WIDTH);
   assert.ok(width > 200, "Chrome window width unavailable");
@@ -156,8 +189,8 @@ async function toolbarPopup(context, id) {
     xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
     return opened;
   }
-  // Pinned actions sit left of the extensions menu; fall back to the puzzle button.
-  for (const [x, y] of [[width - 108, 52], [width - 72, 52]]) {
+  // Pinned actions sit left of the extensions menu and the window controls.
+  for (const [x, y] of [[width - 108, 52], [width - 72, 52], [width - 140, 68]]) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
       await popupPage.waitForURL(popupURL, { timeout: 5000 });
@@ -165,16 +198,7 @@ async function toolbarPopup(context, id) {
       return popupPage;
     }
   }
-  const menuWait = context.waitForEvent("page", {
-    timeout: 5000,
-    predicate: candidate => candidate.url().startsWith(popupURL)
-  });
-  const menuItem = xdo("search", "--onlyvisible", "--name", "route-kit WebRTC").split("\n").filter(Boolean).at(-1);
-  if (menuItem) xdo("mousemove", "--window", menuItem, "40", "16", "click", "1");
-  const popupPage = await menuWait;
-  await popupPage.waitForURL(popupURL, { timeout: 5000 });
-  await page.close();
-  return popupPage;
+  assert.fail("toolbar popup did not open");
 }
 
 async function test(port, url, marker) {
@@ -304,6 +328,7 @@ withProxyFixture(test).catch(error => {
   const line = error.stack?.match(/test-(?:browser-ice|webrtc-extension)\.js:\d+:\d+/)?.[0] || "startup";
   const reason = /No usable sandbox|SUID sandbox|Failed to move to new namespace/.test(error.message) ? "sandbox"
     : error.name === "TimeoutError" ? "timeout" : error.code === "ERR_ASSERTION" ? "assertion" : "other";
-  console.error("::error::Extension check failed", reason, line);
+  const detail = String(error && error.message || error).replace(/\s+/g, " ").slice(0, 180);
+  console.error("::error::Extension check failed", reason, line, detail);
   process.exitCode = 1;
 });
