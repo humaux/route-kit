@@ -181,23 +181,30 @@ async function toolbarPopup(context, id) {
   assert.ok(width > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
   async function clickAndWait(x, y) {
-    const opened = context.waitForEvent("page", {
-      timeout: 2500,
-      predicate: candidate => candidate.url().startsWith(popupURL)
-    }).catch(error => error.name === "TimeoutError" ? null : Promise.reject(error));
+    const before = new Set(context.pages());
     xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
-    return opened;
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      for (const candidate of context.pages()) {
+        if (before.has(candidate) || candidate.isClosed()) continue;
+        if (!candidate.url().startsWith(popupURL)) {
+          await candidate.waitForURL(url => url.startsWith(popupURL), { timeout: 400 }).catch(() => {});
+        }
+        if (candidate.url().startsWith(popupURL)) return candidate;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return null;
   }
   // Pinned actions sit left of the extensions menu and the window controls.
-  for (const [x, y] of [[width - 108, 52], [width - 72, 52], [width - 140, 68]]) {
+  for (const [x, y] of [[width - 108, 52], [width - 72, 52], [width - 140, 68], [width - 96, 76]]) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
-      await popupPage.waitForURL(popupURL, { timeout: 5000 });
       await page.close();
       return popupPage;
     }
   }
-  assert.fail("toolbar popup did not open");
+  assert.fail("toolbar popup did not open: " + context.pages().map(candidate => candidate.url()).join(" "));
 }
 
 async function test(port, url, marker) {
