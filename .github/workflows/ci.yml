@@ -234,7 +234,9 @@ jobs:
         if: always()
         with:
           name: route-kit-webrtc-toolbar
-          path: webrtc-toolbar.png
+          path: |
+            webrtc-toolbar.png
+            webrtc-menu.png
           if-no-files-found: ignore
 
   ios-ice:

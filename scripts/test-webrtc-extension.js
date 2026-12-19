@@ -151,14 +151,16 @@ async function onToolbar(context, id) {
 }
 
 async function pinToToolbar(context, id) {
-  if (await onToolbar(context, id)) return;
+  const before = await onToolbar(context, id);
   const manager = await context.newPage();
   await manager.goto("chrome://extensions/");
   await manager.evaluate(extensionId => chrome.developerPrivate.updateExtensionConfiguration({
     extensionId, pinnedToToolbar: true
   }), id);
   await manager.close();
-  assert.equal(await onToolbar(context, id), true);
+  const after = await onToolbar(context, id);
+  console.log("Extension pin state", before, after);
+  assert.equal(after, true);
 }
 
 async function disableExtension(context, id) {
@@ -189,11 +191,13 @@ async function toolbarPopup(context, id) {
   spawnSync("scrot", ["-o", "webrtc-toolbar.png"], { timeout: 8000 });
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
   const width = Number(geo.WIDTH);
+  const originX = Number(geo.X);
+  const originY = Number(geo.Y);
   assert.ok(width > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
   async function clickAndWait(x, y) {
     xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
-    const deadline = Date.now() + 800;
+    const deadline = Date.now() + 1200;
     while (Date.now() < deadline) {
       const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
       if (popupPage) return popupPage;
@@ -201,9 +205,13 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // Screenshot of the unpinned 1280px toolbar puts the puzzle button near x=1185, y=72.
-  // A pinned action sits immediately left of that button.
-  for (const [x, y] of [[width - 138, 72], [width - 150, 72], [width - 126, 72], [width - 138, 80]]) {
+  // The Xvfb window sits at 10,10. The puzzle button is near screen x=1185, y=72.
+  const puzzleX = 1185 - originX;
+  const puzzleY = 72 - originY;
+  xdo("mousemove", "--window", win, String(puzzleX), String(puzzleY), "click", "1");
+  await new Promise(resolve => setTimeout(resolve, 400));
+  spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
+  for (const [x, y] of [[puzzleX - 40, puzzleY + 48], [puzzleX - 80, puzzleY + 48], [puzzleX - 40, puzzleY + 72], [puzzleX - 20, puzzleY + 96]]) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
       await page.close();
