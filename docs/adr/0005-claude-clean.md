@@ -57,7 +57,7 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 |---|---|
 | low：可以重新生成 | `~/.claude` 下的 `telemetry`、`cache`、`debug`、`paste-cache`、`shell-snapshots`、`session-env`、`statsig`、`stats-cache.json`、`usage.jsonl`、`usage.with-fix.jsonl`、`logs`、`child-logs`、`seed-admin`；系统缓存和日志目录（例如 macOS 的 `~/Library/Caches/claude-cli-nodejs`、`~/Library/Logs/Claude`） |
 | medium：记录类 | 整个 `~/.claude/projects` 目录（会话记录 `*.jsonl`、`<session>/subagents/`、`<session>/tool-results/`、`*.jsonl.superseded-*`、`*.orphaned-*.jsonl`）、`history.jsonl`、`file-history`、`todos`、`plans`、`tasks`、`sessions`、`transcripts`，**自动记忆** `agent-memory/`；`image-cache`、`uploads`、`dev-mods`、`feedback`、`feedback-bundles`、`usage-data`；系统临时目录里的 scratchpad（`{scratch}`，见 R8-9）；`~/.claude.json` 里的偏好、使用记录、提示曝光记录和项目状态（`projects` 按子键处理，见 2.3b） |
-| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（`userID`、`machineID`、`oauthAccount`、`anonymousId`、`firstStartTime`、`firstStartVersion`、`extraUsage`、`metrics` 等 19 个，见 2.3b）；登录凭据（macOS 钥匙串条目，`kind` 为 `credential`；Linux 和 Windows 的 `~/.claude/.credentials.json`，以及 macOS 钥匙串写不进时的回退文件，`kind` 为 `credential-file`）；`~/.claude/backups/` 下含旧身份信息的备份；`remote-settings.json`、`remote-settings-consent.json`、`policy-limits.json`、`policy-limits.json.stamp.json` 和 `.device-keys.json`；旧版 route-kit 留下的备份批次（见 2.4）；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Windows 和 Linux 待核实），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
+| high：身份与登录 | `~/.claude.json` 中的身份和账号字段（`userID`、`machineID`、`oauthAccount`、`anonymousId`、`firstStartTime`、`firstStartVersion`、`extraUsage`、`metrics` 等 19 个，见 2.3b）；登录凭据（macOS 钥匙串条目，`kind` 为 `credential`；Linux 和 Windows 的 `~/.claude/.credentials.json`，以及 macOS 钥匙串写不进时的回退文件，`kind` 为 `credential-file`）；`~/.claude/backups/` 下含旧身份信息的备份；`remote-settings.json`、`remote-settings-consent.json`、`policy-limits.json`、`policy-limits.json.stamp.json` 和 `.device-keys.json`；旧版 route-kit 留下的备份批次（见 2.4）；Claude Desktop 的数据目录（macOS `~/Library/Application Support/Claude`，Linux `~/.config/Claude`，Windows `%APPDATA%\Claude` 以及官方写明的 MSIX 位置；3P 目录另列），**包括其中的 Cowork 会话、`scratch-workspaces` 和虚拟机镜像**（O-16，可能有数 GB；plan 必须单独列出这部分的大小） |
 
 ### 2.3b `~/.claude.json` 的键（R8-5f，2026-12-11 Owner 确认）
 
@@ -85,7 +85,7 @@ route-kit claude-clean apply   [--level ...] [--old-backups <dir>] --apply
 - **什么时候显示**：`high` 和 `all` 的计划、终端确认和执行结果都列出待手动处理的步骤。只剩手动步骤时，确认执行成功后 `deleted` 为空数组，`plan.guided` 保留引导。程序**不会**在这一部分显示“已清理”。
 - **不做**：不读写浏览器的任何文件；不结束浏览器进程；不调用 `sqlite3`；不清浏览器的整体缓存或历史记录。
 
-**永远不动**：`settings.json`（含 hooks、env、权限规则）、`settings.local.json`、`CLAUDE.md`、`keybindings.json`、`skills/`、`plugins/`、`agents/`、`hooks/`、`commands/`、`rules/`、`output-styles/`、`workflows/`、`themes/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径有任何重叠时，程序直接拒绝运行。
+**永远不动**：`settings.json`（含 hooks、env、权限规则）、`settings.local.json`、`CLAUDE.md`、`keybindings.json`、已安装的 `skills/` 与 `plugins/`、`agents/`、`hooks/`、`commands/`、`rules/`、`output-styles/`、`workflows/`、`themes/`、`jobs/`、`daemon/`、`plugins/mcpb/`、任何项目目录和 Git 仓库、Claude Desktop 应用本身。数据文件里的路径和这些保护路径重叠时，程序直接拒绝运行。唯一例外是官方写明的残留：`skills/.trash/`、`plugins/.trash/`、`plugins/data/.set-aside/`，以及 `plugins/` 下带日期的 `installed_plugins.set-aside.*` 和 `installed_plugins.unreadable.*`。
 
 `~/.claude.json` 按 §2.3b 结构化读写，未知键按 medium 规则处理。键的归类见 2.3b：**保留 9** 个，high **19** 个、medium **44** 个、low **8** 个，`projects` 作为 `json-subfield` 按 6 个 MCP 子键保留、其余子键删除。逐键的理由和依据见 R8-5f 的确认稿。
 
@@ -196,7 +196,7 @@ R8-5a 的数据清单里写过“Linux / Windows 的凭据路径没有官方文�
 - 判定“存在”只看文件在不在（`Lstat`），不打开、不读内容；
 - 删除用 `os.Remove`，文件已经不在了就当成功，不报错。
 
-未收录的仍然是：`CLAUDE_CONFIG_DIR` 下 macOS 钥匙串条目的命名规则（文档没写），以及 Linux / Windows 的 Desktop 数据目录（官方没有文档）。
+未收录的仍然是：`CLAUDE_CONFIG_DIR` 下 macOS 钥匙串条目的命名规则（文档没写）。Linux 和 Windows 的 Desktop 数据目录已按 2026-12-19 的官方页面补入，见 §7.8。
 
 ### 7.4 键归类与未识别条目（R8-5e 第 3、4 条）
 
@@ -248,4 +248,16 @@ Owner 推翻了 §2.4 第 2、3、4、4a 条的备份设计，O-17 作废。原�
 - **scratchpad** 由 `{scratch}` 展开。各平台优先使用 `CLAUDE_CODE_TMPDIR`。未设置时，macOS 使用 `/private/tmp/claude-<uid>/`，Linux 使用 `$TMPDIR/claude-<uid>/`（默认 `/tmp/claude-<uid>/`），Windows 使用 `%TEMP%\claude\`，缺少 `TEMP` 时才查 `TMP`。仅 Linux 读取 `TMPDIR`。找不到绝对临时根时跳过并警告，包括 Windows 未配置上述三个变量的情况。只删除能核实归属为当前用户的目录。依据为 [Claude Code 临时目录](https://code.claude.com/docs/en/env-vars) 和 [Windows 临时目录优先级](https://nodejs.org/api/os.html#ostmpdir)（2026-12-12）。
 - **社区工具提到、官方没写的**：`~/.claude/.device-keys.json` 和钥匙串 `Claude Code-device-keys`（Cowork 设备凭据，high，按凭据处理）。
 - **提示项**：plan 和 `cleanupPeriodDays` 一起提示 `desktopSessionCleanupPeriodDays`；README 提一句官方 `claude purge <项目路径>` 可以清单个项目。
-- **待 Owner 决定**（见对话）：`skills/.trash/`、`plugins/.trash/` 和 `plugins/installed_plugins.set-aside.*` 等在受保护目录里，本轮不动。
+- **待 Owner 决定**（见对话）：`skills/.trash/`、`plugins/.trash/` 和 `plugins/installed_plugins.set-aside.*` 等在受保护目录里，本轮不动。这一条已由 §7.8 取代。
+
+### 7.8 保护目录里的官方残留，以及 Windows 和 Linux 的 Desktop 目录（2026-12-19）
+
+对照 https://code.claude.com/docs/en/claude-directory （2026-12-19）和 Claude Desktop 的官方数据位置页，补上此前留下的缺口。Owner 这次要求把这些缺口做完。
+
+- medium 清理 `skills/.trash/`、`plugins/.trash/`、`plugins/data/.set-aside/`，以及 `installed_plugins.set-aside.*.json`、`installed_plugins.unreadable.*.kept`。已安装的 skill、plugin、`installed_plugins.json` 和 `plugins/mcpb/` 仍保留。`jobs/` 和 `daemon/` 按官方“要保留的状态文件”不动。
+- 保护路径重叠检查只放行上述残留。清理整个 `skills/` 或 `plugins/`，或清理其中其他子路径，仍然拒绝。
+- Linux Desktop：`~/.config/Claude/`。Windows：`%APPDATA%\Claude\`，以及 MSIX 的 `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\` 和 `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\`。3P：macOS `~/Library/Application Support/Claude-3p/` 与 `~/Library/Logs/Claude-3p/`，Windows `%LOCALAPPDATA%\Claude-3p\` 及官方列出的旧位置，Linux `~/.config/Claude-3p/`。
+- `~/Claude/` 和 `~/Documents/Claude/` 是给用户浏览的产物，不随应用数据目录删除。
+- `/heapdump` 写出的 `<session-id>.heapsnapshot` 和 `<session-id>-diagnostics.json` 只在计划里提示，不按 `*.heapsnapshot` 搜索删除。
+- 浏览器检测补上 Linux 与 Windows 已核对的 Chrome 稳定版及官方通道目录、Chromium、Firefox 路径，以及 Windows 的 Edge、Brave 和 Linux 的 Brave。Linux Edge 的配置路径这次没有官方页面，标为未收录。检测不跟随 `XDG_CONFIG_HOME`。
+- Windows 的 `{appdata}` 和 `{localappdata}` 优先用绝对路径的 `APPDATA`、`LOCALAPPDATA`；未设置时回退到用户目录下的 `AppData\Roaming` 和 `AppData\Local`。`jobs/` 和 `daemon/` 写入保护清单，清理路径与它们重叠时拒绝运行。

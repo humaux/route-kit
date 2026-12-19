@@ -436,6 +436,7 @@ func printClaudePlan(result app.ClaudePlanResult, verbose bool) {
 	fmt.Printf("telemetry variables set: %s\n", strings.Join(set, ", "))
 	fmt.Printf("telemetry variables unset: %s (claude-clean does not change them, use posture for the network side)\n", strings.Join(unset, ", "))
 	printPromptHistoryHint(result)
+	fmt.Println("heapdump: if /heapdump was used, delete <session-id>.heapsnapshot and <session-id>-diagnostics.json yourself (written to ~/Desktop, or home on Linux without a Desktop folder); route-kit does not search for *.heapsnapshot because other tools use the same extension (snapshots can contain the conversation and credentials)")
 }
 
 func countLegacyBackups(plan claudeclean.Plan) int {

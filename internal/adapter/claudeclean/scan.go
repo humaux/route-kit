@@ -31,8 +31,10 @@ const (
 	configTemplate  = "~/.claude"
 	jsonTemplate    = "~/.claude.json"
 	jsonOldTemplate = "~/.claude/.claude.json"
-	tokenUID        = "{uid}"
-	tokenScratch    = "{scratch}"
+	tokenUID          = "{uid}"
+	tokenScratch      = "{scratch}"
+	tokenAppData      = "{appdata}"
+	tokenLocalAppData = "{localappdata}"
 )
 
 func (s *Scanner) Scan(ctx context.Context) (claudeclean.Inventory, error) {
@@ -141,7 +143,12 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 	case claudeclean.KindJSONField, claudeclean.KindJSONSubfield:
 		return s.collectJSON(e, level, kind, inv)
 	case claudeclean.KindFileGlob:
-		matches, err := filepath.Glob(s.expandEntry(e))
+		pattern := s.expandEntry(e)
+		if pattern == "" {
+			inv.Warnings = append(inv.Warnings, e.Path+" left alone: the Windows application-data directory is not an absolute path")
+			return nil
+		}
+		matches, err := filepath.Glob(pattern)
 		if err != nil {
 			return fmt.Errorf("claudeclean: %s: %w", e.Path, err)
 		}
@@ -172,11 +179,15 @@ func (s *Scanner) collect(ctx context.Context, e PathEntry, inv *claudeclean.Inv
 func (s *Scanner) collectStat(e PathEntry, level claudeclean.Level, kind claudeclean.Kind, inv *claudeclean.Inventory) error {
 	abs := s.expandEntry(e)
 	scratch := strings.Contains(e.Path, tokenScratch)
-	if scratch {
-		if abs == "" {
+	if abs == "" {
+		if scratch {
 			inv.Warnings = append(inv.Warnings, "scratch directory left alone: no absolute temporary directory")
-			return nil
+		} else {
+			inv.Warnings = append(inv.Warnings, e.Path+" left alone: the Windows application-data directory is not an absolute path")
 		}
+		return nil
+	}
+	if scratch {
 		abs = filepath.Clean(abs)
 	}
 	st, err := os.Lstat(abs)
@@ -487,6 +498,9 @@ func scanSubfields(path, field string, keep, known []string) (subfieldScan, erro
 
 func (s *Scanner) browser(e PathEntry) (claudeclean.BrowserTarget, bool, error) {
 	abs := s.expand(e.Path)
+	if abs == "" {
+		return claudeclean.BrowserTarget{}, false, nil
+	}
 	st, err := os.Stat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -508,11 +522,11 @@ func (s *Scanner) browser(e PathEntry) (claudeclean.BrowserTarget, bool, error) 
 }
 
 func browserName(dir string) string {
-	lower := strings.ToLower(dir)
+	lower := strings.ToLower(filepath.ToSlash(dir))
 	switch {
-	case strings.Contains(lower, "google/chrome"):
+	case strings.Contains(lower, "google/chrome") || strings.Contains(lower, "google-chrome"):
 		return "Chrome"
-	case strings.Contains(lower, "microsoft edge"):
+	case strings.Contains(lower, "microsoft edge") || strings.Contains(lower, "microsoft/edge") || strings.Contains(lower, "microsoft-edge"):
 		return "Edge"
 	case strings.Contains(lower, "brave"):
 		return "Brave"
@@ -709,7 +723,34 @@ func (s *Scanner) resolveTokens(path string) string {
 	if strings.Contains(path, tokenUID) {
 		path = strings.ReplaceAll(path, tokenUID, strconv.Itoa(currentUID()))
 	}
-	return path
+	if strings.Contains(path, tokenAppData) {
+		dir := s.windowsKnownDir("APPDATA", "AppData", "Roaming")
+		if dir == "" {
+			return ""
+		}
+		path = strings.ReplaceAll(path, tokenAppData, dir)
+	}
+	if strings.Contains(path, tokenLocalAppData) {
+		dir := s.windowsKnownDir("LOCALAPPDATA", "AppData", "Local")
+		if dir == "" {
+			return ""
+		}
+		path = strings.ReplaceAll(path, tokenLocalAppData, dir)
+	}
+	return filepath.FromSlash(path)
+}
+
+func (s *Scanner) windowsKnownDir(envName, parent, leaf string) string {
+	if s.GOOS != "windows" {
+		return ""
+	}
+	if value := os.Getenv(envName); filepath.IsAbs(value) {
+		return value
+	}
+	if s.Home == "" {
+		return ""
+	}
+	return filepath.Join(s.Home, parent, leaf)
 }
 
 func (s *Scanner) scratchDir() string {

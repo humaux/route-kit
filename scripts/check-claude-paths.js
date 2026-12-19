@@ -34,6 +34,8 @@ const REQUIRED_PROTECTED = [
   "~/.claude/output-styles",
   "~/.claude/workflows",
   "~/.claude/themes",
+  "~/.claude/jobs",
+  "~/.claude/daemon",
   "/Applications/Claude.app"
 ];
 const KIND_LAYER = {
@@ -45,6 +47,19 @@ const KIND_LAYER = {
 
 function segments(p) {
   return p.split("/").filter((s) => s !== "");
+}
+
+function allowedInsideProtected(path) {
+  const p = path.replaceAll("\\", "/");
+  for (const suffix of ["/skills/.trash", "/plugins/.trash", "/plugins/data/.set-aside"]) {
+    if (p.endsWith(suffix) || p.includes(suffix + "/")) return true;
+  }
+  const slash = p.lastIndexOf("/");
+  if (slash < 0 || !p.slice(0, slash).endsWith("/plugins")) return false;
+  const name = p.slice(slash + 1);
+  if (name === "installed_plugins.set-aside.*.json" || name === "installed_plugins.unreadable.*.kept") return true;
+  return (name.startsWith("installed_plugins.set-aside.") && name.endsWith(".json")) ||
+    (name.startsWith("installed_plugins.unreadable.") && name.endsWith(".kept"));
 }
 
 function overlaps(a, b) {
@@ -185,7 +200,7 @@ if (!Array.isArray(paths) || paths.length === 0) {
     }
     if (typeof entry.path === "string") {
       for (const p of protectedNames) {
-        if (overlaps(entry.path, p)) {
+        if (overlaps(entry.path, p) && !allowedInsideProtected(entry.path)) {
           report("data/claude-paths.json", i, "path overlaps protected path " + p);
         }
       }

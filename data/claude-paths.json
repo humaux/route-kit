@@ -1336,5 +1336,314 @@
     "reason": "Cowork device credentials in the login keychain; not backed up, requires signing in again",
     "source": "upstream README: geminiwen/cccleaner (2026-12-11)",
     "verified": "2026-12-11"
+  },
+  {
+    "platform": "all",
+    "layer": "medium",
+    "kind": "dir",
+    "path": "~/.claude/skills/.trash",
+    "reason": "Skills that claude.ai sync removed. Deleting them drops the chance to recover those synced skills. Installed skills stay.",
+    "source": "official docs: https://code.claude.com/docs/en/claude-directory (Application data and Clear local data), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "all",
+    "layer": "medium",
+    "kind": "dir",
+    "path": "~/.claude/plugins/.trash",
+    "reason": "Plugins that claude.ai sync removed. Deleting them drops the chance to recover those synced plugins. Installed plugins stay.",
+    "source": "official docs: https://code.claude.com/docs/en/claude-directory (Application data and Clear local data), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "all",
+    "layer": "medium",
+    "kind": "file-glob",
+    "path": "~/.claude/plugins/installed_plugins.set-aside.*.json",
+    "reason": "Dated copies of plugin install records that Claude Code dropped before rewriting installed_plugins.json. Nothing reads them back.",
+    "source": "official docs: https://code.claude.com/docs/en/claude-directory (Application data and Clear local data), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "all",
+    "layer": "medium",
+    "kind": "file-glob",
+    "path": "~/.claude/plugins/installed_plugins.unreadable.*.kept",
+    "reason": "Dated copies of an installed_plugins.json file that Claude Code could not read.",
+    "source": "official docs: https://code.claude.com/docs/en/claude-directory (Application data and Clear local data), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "all",
+    "layer": "medium",
+    "kind": "dir",
+    "path": "~/.claude/plugins/data/.set-aside",
+    "reason": "Plugin data moved aside when an organization replaced a marketplace of the same name. plugins/mcpb stays.",
+    "source": "official docs: https://code.claude.com/docs/en/claude-directory (Application data and Clear local data), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "linux",
+    "layer": "high",
+    "kind": "dir",
+    "path": "~/.config/Claude",
+    "reason": "Claude Desktop data, including logs under logs/. The application itself is not removed.",
+    "source": "official Claude Desktop migration page: https://claude.com/docs/third-party/claude-desktop/move-to-claude-enterprise (Claude data folder), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{appdata}/Claude",
+    "reason": "Claude Desktop data for the standard Windows install. The application itself is not removed.",
+    "source": "official Claude Desktop migration page: https://claude.com/docs/third-party/claude-desktop/move-to-claude-enterprise (Claude data folder), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{localappdata}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude",
+    "reason": "Claude Desktop data left inside the MSIX package.",
+    "source": "official Claude Desktop migration page: https://claude.com/docs/third-party/claude-desktop/move-to-claude-enterprise (Claude data folder), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{localappdata}/Claude-Data/claude_pzs8sxrjxfjjc",
+    "reason": "Claude Desktop data after the MSIX install moved it out of the package.",
+    "source": "official Claude Desktop migration page: https://claude.com/docs/third-party/claude-desktop/move-to-claude-enterprise (Claude data folder), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "darwin",
+    "layer": "high",
+    "kind": "dir",
+    "path": "~/Library/Application Support/Claude-3p",
+    "reason": "Claude Desktop 3P application data. ~/Claude and ~/Documents/Claude are user-browsable and are not deleted.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "darwin",
+    "layer": "low",
+    "kind": "dir",
+    "path": "~/Library/Logs/Claude-3p",
+    "reason": "Claude Desktop 3P logs.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{localappdata}/Claude-3p",
+    "reason": "Claude Desktop 3P application data, including its logs.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{appdata}/Claude-3p",
+    "reason": "Claude Desktop 3P data left by versions earlier than 1.5186.0.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{localappdata}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/Claude-3p",
+    "reason": "Claude Desktop 3P data that can remain inside the MSIX package.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "windows",
+    "layer": "high",
+    "kind": "dir",
+    "path": "{localappdata}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude-3p",
+    "reason": "Claude Desktop 3P roaming data that can remain inside the MSIX package.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "linux",
+    "layer": "high",
+    "kind": "dir",
+    "path": "~/.config/Claude-3p",
+    "reason": "Claude Desktop 3P application data, including its logs.",
+    "source": "official Claude Desktop 3P data storage: https://claude.com/docs/third-party/claude-desktop/data-storage (Where data lives), checked 2026-12-19",
+    "verified": "2026-12-19"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/google-chrome",
+    "reason": "Google Chrome profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/chromium",
+    "reason": "Chromium profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.mozilla/firefox",
+    "reason": "Firefox profiles; clearing site data is a guided step",
+    "source": "Firefox help: https://support.mozilla.org/en-US/kb/profiles-where-firefox-stores-user-data, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "about:preferences#privacy",
+    "menu_path": "Settings > Privacy & Security > Cookies and Site Data > Manage Data…"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/BraveSoftware/Brave-Browser",
+    "reason": "Brave profiles; clearing site data is a guided step",
+    "source": "Brave staff comment on profile location: https://github.com/brave/brave-browser/issues/4062, checked 2026-12-19; site-data steps reuse the existing Brave help already cited for macOS",
+    "verified": "2026-12-19",
+    "settings_url": "brave://settings/content/all",
+    "menu_path": "Settings > Additional settings > Privacy and Security > Site and shields settings > Cookies and site data > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Google/Chrome/User Data",
+    "reason": "Google Chrome profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Chromium/User Data",
+    "reason": "Chromium profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{appdata}/Mozilla/Firefox",
+    "reason": "Firefox profiles; clearing site data is a guided step",
+    "source": "Firefox help: https://support.mozilla.org/en-US/kb/profiles-where-firefox-stores-user-data, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "about:preferences#privacy",
+    "menu_path": "Settings > Privacy & Security > Cookies and Site Data > Manage Data…"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Microsoft/Edge/User Data",
+    "reason": "Microsoft Edge profiles; clearing site data is a guided step",
+    "source": "Microsoft Q&A moderator answer for the Edge user data folder: https://learn.microsoft.com/en-us/answers/questions/1850386/how-to-delete-edge-profiles-programmatically, checked 2026-12-19; site-data steps reuse the existing Edge help already cited for macOS",
+    "verified": "2026-12-19",
+    "settings_url": "edge://settings/content/all",
+    "menu_path": "Settings and more > Settings > Privacy, search, and services > Cookies > See all cookies and site data"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/BraveSoftware/Brave-Browser/User Data",
+    "reason": "Brave profiles; clearing site data is a guided step",
+    "source": "Brave staff comment on profile location: https://github.com/brave/brave-browser/issues/4062, checked 2026-12-19; site-data steps reuse the existing Brave help already cited for macOS",
+    "verified": "2026-12-19",
+    "settings_url": "brave://settings/content/all",
+    "menu_path": "Settings > Additional settings > Privacy and Security > Site and shields settings > Cookies and site data > View permissions and data stored across sites"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/google-chrome-beta",
+    "reason": "Google Chrome Beta profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/google-chrome-unstable",
+    "reason": "Google Chrome Dev profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "linux",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "~/.config/google-chrome-canary",
+    "reason": "Google Chrome Canary profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Google/Chrome Beta/User Data",
+    "reason": "Google Chrome Beta profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Google/Chrome Dev/User Data",
+    "reason": "Google Chrome Dev profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
+  },
+  {
+    "platform": "windows",
+    "layer": "browser",
+    "kind": "browser-profile",
+    "path": "{localappdata}/Google/Chrome SxS/User Data",
+    "reason": "Google Chrome Canary profiles; clearing site data is a guided step",
+    "source": "Chromium user data directory: https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md, checked 2026-12-19",
+    "verified": "2026-12-19",
+    "settings_url": "chrome://settings/content/all",
+    "menu_path": "Settings > Privacy and security > Site settings > View permissions and data stored across sites"
   }
 ]
