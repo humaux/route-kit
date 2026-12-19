@@ -170,8 +170,18 @@ async function disableExtension(context, id) {
   await manager.close();
 }
 
+function popupWindow(id) {
+  const found = spawnSync("xdotool", ["search", "--onlyvisible", "--classname", "crx_" + id], {
+    encoding: "utf8", timeout: 8000
+  });
+  return String(found.stdout || "").trim().split("\n").filter(win => /^\d+$/.test(win)).at(-1) || "";
+}
+
 async function toolbarPopup(context, id) {
   await pinToToolbar(context, id);
+  for (const candidate of context.pages()) {
+    if (candidate.url().startsWith("chrome-extension://" + id + "/")) await candidate.close();
+  }
   const page = await context.newPage();
   await page.goto("about:blank");
   await page.bringToFront();
@@ -181,17 +191,11 @@ async function toolbarPopup(context, id) {
   assert.ok(width > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
   async function clickAndWait(x, y) {
-    const before = new Set(context.pages());
     xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
     const deadline = Date.now() + 2500;
     while (Date.now() < deadline) {
-      for (const candidate of context.pages()) {
-        if (before.has(candidate) || candidate.isClosed()) continue;
-        if (!candidate.url().startsWith(popupURL)) {
-          await candidate.waitForURL(url => url.startsWith(popupURL), { timeout: 400 }).catch(() => {});
-        }
-        if (candidate.url().startsWith(popupURL)) return candidate;
-      }
+      const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
+      if (popupPage) return popupPage;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     return null;
@@ -203,8 +207,10 @@ async function toolbarPopup(context, id) {
       await page.close();
       return popupPage;
     }
+    if (popupWindow(id)) assert.fail("toolbar popup window opened without a Playwright page");
   }
-  assert.fail("toolbar popup did not open: " + context.pages().map(candidate => candidate.url()).join(" "));
+  assert.fail("toolbar popup did not open " + geo.WIDTH + "x" + geo.HEIGHT +
+    " pages=" + context.pages().map(candidate => candidate.url()).join(","));
 }
 
 async function test(port, url, marker) {
@@ -334,7 +340,7 @@ withProxyFixture(test).catch(error => {
   const line = error.stack?.match(/test-(?:browser-ice|webrtc-extension)\.js:\d+:\d+/)?.[0] || "startup";
   const reason = /No usable sandbox|SUID sandbox|Failed to move to new namespace/.test(error.message) ? "sandbox"
     : error.name === "TimeoutError" ? "timeout" : error.code === "ERR_ASSERTION" ? "assertion" : "other";
-  const detail = String(error && error.message || error).replace(/\s+/g, " ").slice(0, 180);
+  const detail = String(error && error.message || error).replace(/\s+/g, " ").slice(0, 300);
   console.error("::error::Extension check failed", reason, line, detail);
   process.exitCode = 1;
 });
