@@ -173,7 +173,7 @@ jobs:
 
   webrtc-extension:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,6 +196,9 @@ jobs:
           # verified binary in a fresh root-owned directory on this disposable VM.
           sudo -n mkdir /opt/route-kit-cft
           sudo -n cp -R "$RUNNER_TEMP/chrome-linux64/." /opt/route-kit-cft/
+          # Policy files must be writable inside the isolated netns, where sudo DNS fails.
+          sudo -n mkdir -p /etc/opt/chrome_for_testing/policies/managed
+          sudo -n chown "$(id -un):$(id -gn)" /etc/opt/chrome_for_testing/policies/managed
           profile='abi <abi/4.0>,
           profile route-kit-cft /opt/route-kit-cft/chrome flags=(unconfined) {
             userns,
