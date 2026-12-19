@@ -186,13 +186,14 @@ async function toolbarPopup(context, id) {
   await page.goto("about:blank");
   await page.bringToFront();
   const win = chromeWindow();
+  spawnSync("scrot", ["-o", "webrtc-toolbar.png"], { timeout: 8000 });
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
   const width = Number(geo.WIDTH);
   assert.ok(width > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
   async function clickAndWait(x, y) {
     xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
-    const deadline = Date.now() + 2500;
+    const deadline = Date.now() + 800;
     while (Date.now() < deadline) {
       const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
       if (popupPage) return popupPage;
@@ -200,8 +201,12 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // Pinned actions sit left of the extensions menu and the window controls.
-  for (const [x, y] of [[width - 108, 52], [width - 72, 52], [width - 140, 68], [width - 96, 76]]) {
+  // The 1288x851 Xvfb window puts the toolbar below the tab strip, so scan that band.
+  const spots = [];
+  for (const y of [56, 72, 88, 104, 120]) {
+    for (const dx of [72, 96, 108, 120, 140]) spots.push([width - dx, y]);
+  }
+  for (const [x, y] of spots) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
       await page.close();
