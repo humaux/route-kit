@@ -3,12 +3,16 @@
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { withChrome, withProxyFixture, checkDesktopUDP } = require("./test-browser-ice");
 const extension = path.join(__dirname, "chrome-webrtc-extension");
+const policyFile = "/etc/opt/chrome_for_testing/policies/managed/route-kit-webrtc.json";
+const rivalName = "route-kit conflict fixture";
 
 // Chrome removes debug-protocol installs on restart. Drop the directory in its UI.
-async function install(context) {
+async function install(context, dir = extension, name = "route-kit WebRTC") {
   assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   const manager = await context.newPage();
   await manager.goto("chrome://extensions/");
@@ -39,7 +43,7 @@ def accepted(context):
 button.connect("drag-begin", lambda w, c: GLib.timeout_add(30, accepted, c))
 win.show_all()
 Gtk.main()
-`, extension], { stdio: ["ignore", "pipe", "ignore"] });
+`, dir], { stdio: ["ignore", "pipe", "ignore"] });
   try {
     const src = xdo("search", "--sync", "--onlyvisible", "--pid", String(source.pid), "--name", "^route-kit fixture$");
     assert.match(src, /^\d+$/);
@@ -51,7 +55,7 @@ Gtk.main()
     const [ready] = await once(source.stdout, "data", { signal: AbortSignal.timeout(5000) });
     assert.equal(ready.toString().trim(), "ready");
     xdo("mouseup", "1");
-    const item = manager.locator("extensions-item").filter({ hasText: "route-kit WebRTC" });
+    const item = manager.locator("extensions-item").filter({ hasText: name });
     const id = await item.getAttribute("id", { timeout: 8000 });
     assert.match(id, /^[a-p]{32}$/);
     await manager.close();
@@ -78,50 +82,222 @@ async function check(page, enabled) {
   assert.equal(levelOfControl, enabled ? "controlled_by_this_extension" : "controllable_by_this_extension");
 }
 
-async function test(port, url, marker) {
-  await withChrome(true, "extension", async (context, reopen) => {
-    assert.equal(context.browser().version(), "159.0.8154.107");
-    async function measure(phase, mode) {
-      const page = await context.newPage();
-      const response = await page.goto(url, { timeout: 5000 });
-      assert.equal(await response.text(), marker);
+async function ui(page) {
+  await page.locator("#status").waitFor({ timeout: 5000 });
+  await page.locator("button").waitFor({ timeout: 5000 });
+  return {
+    status: (await page.locator("#status").textContent() || "").trim(),
+    detail: (await page.locator("#detail").textContent() || "").trim(),
+    action: await page.locator("button").getAttribute("data-action"),
+    disabled: await page.locator("button").isDisabled(),
+    label: (await page.locator("button").textContent() || "").trim(),
+    ...(await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.get({})))
+  };
+}
+
+function writeRival() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "route-kit-rival-"));
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({
+    manifest_version: 3, name: rivalName, version: "1.0.0", permissions: ["privacy"],
+    action: { default_popup: "popup.html" }
+  }));
+  fs.writeFileSync(path.join(dir, "popup.html"), "<!doctype html><script src=\"popup.js\"></script>");
+  fs.writeFileSync(path.join(dir, "popup.js"), `"use strict";
+chrome.privacy.network.webRTCIPHandlingPolicy.set({
+  value: "disable_non_proxied_udp", scope: "regular_only"
+});
+`);
+  return dir;
+}
+
+function setPolicy(value) {
+  execFileSync("sudo", ["-n", "mkdir", "-p", path.dirname(policyFile)]);
+  execFileSync("sudo", ["-n", "tee", policyFile], { input: JSON.stringify({ WebRtcIPHandling: value }) });
+}
+
+function clearPolicy() {
+  execFileSync("sudo", ["-n", "rm", "-f", policyFile]);
+}
+
+async function disableExtension(context, id) {
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions/");
+  const toggle = manager.locator("extensions-item#" + id + " #enableToggle");
+  if (await toggle.evaluate(element => element.checked)) await toggle.click();
+  await manager.locator("extensions-item#" + id + " #enableToggle:not([checked])").waitFor({ timeout: 5000 });
+  await manager.close();
+}
+
+async function toolbarPopup(context, id) {
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions/");
+  const pin = manager.locator("extensions-item#" + id + " #pinButton");
+  if (await pin.count()) {
+    const pressed = await pin.evaluate(element =>
+      element.pressed === true || element.getAttribute("aria-pressed") === "true" || element.hasAttribute("pressed"));
+    if (!pressed) await pin.click();
+  }
+  await manager.close();
+  const page = await context.newPage();
+  await page.goto("about:blank");
+  await page.bringToFront();
+  const xdo = (...args) => execFileSync("xdotool", args, { encoding: "utf8", timeout: 8000, stdio: "pipe" }).trim();
+  const win = xdo("search", "--onlyvisible", "--class", "chrome").split("\n").filter(Boolean).at(-1);
+  assert.match(win || "", /^\d+$/);
+  const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
+  const width = Number(geo.WIDTH);
+  assert.ok(width > 200, "Chrome window width unavailable");
+  const popupURL = "chrome-extension://" + id + "/popup.html";
+  async function clickAndWait(x, y) {
+    const opened = context.waitForEvent("page", {
+      timeout: 2500,
+      predicate: candidate => candidate.url().startsWith(popupURL)
+    }).catch(error => error.name === "TimeoutError" ? null : Promise.reject(error));
+    xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
+    return opened;
+  }
+  // Pinned actions sit left of the extensions menu; fall back to the puzzle button.
+  for (const [x, y] of [[width - 108, 52], [width - 72, 52]]) {
+    const popupPage = await clickAndWait(x, y);
+    if (popupPage) {
+      await popupPage.waitForURL(popupURL, { timeout: 5000 });
       await page.close();
-      console.log("Extension", phase, "proxy ok");
-      for (const family of [4, 6]) {
-        await checkDesktopUDP(context, mode, null, family);
-        console.log("Extension", phase, "UDP IPv" + family, "ok");
-      }
+      return popupPage;
     }
-    const id = await install(context);
-    let page = await popup(context, id);
-    await check(page, false);
-    assert.deepEqual(await page.evaluate(() => chrome.runtime.getManifest().permissions), ["privacy"]);
-    assert.deepEqual(await page.evaluate(() => [
-      action({ levelOfControl: "not_controllable", value: "default" }),
-      action({ levelOfControl: "controlled_by_other_extensions", value: "default" }),
-      action({ levelOfControl: "controllable_by_this_extension", value: "disable_non_proxied_udp" })
-    ]), ["", "", ""]);
-    await measure("initial", "default");
-    await page.locator("button").click();
-    await check(page, true);
-    await measure("enabled", "restricted");
-    const markerKey = require("node:crypto").randomUUID();
-    await page.evaluate(key => localStorage.setItem(key, "retained"), markerKey);
-    context = await reopen();
-    page = await popup(context, id);
-    const retained = await page.evaluate(key => localStorage.getItem(key) === "retained", markerKey);
-    console.log("Extension reopened same ID, marker retained", retained);
-    await check(page, true);
-    assert.ok(retained);
-    await measure("reopened", "restricted");
-    await page.locator("button").click();
-    await check(page, false);
-    await measure("restored", "default");
-  }, {
-    executablePath: process.argv[2],
-    headless: false,
-    ignoreDefaultArgs: ["--disable-extensions"]
-  }, port);
+  }
+  const menuWait = context.waitForEvent("page", {
+    timeout: 5000,
+    predicate: candidate => candidate.url().startsWith(popupURL)
+  });
+  const menuItem = xdo("search", "--onlyvisible", "--name", "route-kit WebRTC").split("\n").filter(Boolean).at(-1);
+  if (menuItem) xdo("mousemove", "--window", menuItem, "40", "16", "click", "1");
+  const popupPage = await menuWait;
+  await popupPage.waitForURL(popupURL, { timeout: 5000 });
+  await page.close();
+  return popupPage;
+}
+
+async function test(port, url, marker) {
+  const rivalDir = writeRival();
+  try {
+    await withChrome(true, "extension", async (context, reopen) => {
+      assert.equal(context.browser().version(), "159.0.8154.107");
+      async function measure(phase, mode) {
+        const page = await context.newPage();
+        const response = await page.goto(url, { timeout: 5000 });
+        assert.equal(await response.text(), marker);
+        await page.close();
+        console.log("Extension", phase, "proxy ok");
+        for (const family of [4, 6]) {
+          await checkDesktopUDP(context, mode, null, family);
+          console.log("Extension", phase, "UDP IPv" + family, "ok");
+        }
+      }
+      const id = await install(context);
+      let page = await popup(context, id);
+      await check(page, false);
+      assert.deepEqual(await page.evaluate(() => chrome.runtime.getManifest().permissions), ["privacy"]);
+      assert.deepEqual(await page.evaluate(() => [
+        action({ levelOfControl: "not_controllable", value: "default" }),
+        action({ levelOfControl: "controlled_by_other_extensions", value: "default" }),
+        action({ levelOfControl: "controllable_by_this_extension", value: "disable_non_proxied_udp" })
+      ]), ["", "", ""]);
+      await measure("initial", "default");
+      await page.locator("button").click();
+      await check(page, true);
+      await measure("enabled", "restricted");
+      const markerKey = require("node:crypto").randomUUID();
+      await page.evaluate(key => localStorage.setItem(key, "retained"), markerKey);
+      context = await reopen();
+      page = await popup(context, id);
+      const retained = await page.evaluate(key => localStorage.getItem(key) === "retained", markerKey);
+      console.log("Extension reopened same ID, marker retained", retained);
+      await check(page, true);
+      assert.ok(retained);
+      await measure("reopened", "restricted");
+      await page.locator("button").click();
+      await check(page, false);
+      await measure("restored", "default");
+
+      page = await toolbarPopup(context, id);
+      await check(page, false);
+      assert.equal(await page.title(), "route-kit WebRTC");
+      console.log("Extension toolbar popup ok");
+      await page.close();
+
+      page = await popup(context, id);
+      await page.evaluate(() => chrome.privacy.network.webRTCIPHandlingPolicy.set({
+        value: "default_public_interface_only", scope: "regular_only"
+      }));
+      await page.close();
+      page = await popup(context, id);
+      let state = await ui(page);
+      assert.equal(state.levelOfControl, "controlled_by_this_extension");
+      assert.notEqual(state.value, "disable_non_proxied_udp");
+      assert.equal(state.action, "clear");
+      assert.equal(state.disabled, false);
+      assert.match(state.status, /Limit not applied|限制未生效/);
+      await page.locator("button").click();
+      await check(page, false);
+      console.log("Extension ineffective write UI ok");
+      await page.close();
+
+      const rivalId = await install(context, rivalDir, rivalName);
+      const rivalPopup = await popup(context, rivalId);
+      await rivalPopup.waitForFunction(async () => {
+        const state = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
+        return state.levelOfControl === "controlled_by_this_extension" &&
+          state.value === "disable_non_proxied_udp";
+      }, { timeout: 5000 });
+      await rivalPopup.close();
+      page = await popup(context, id);
+      await page.locator("button:disabled").waitFor({ timeout: 8000 });
+      state = await ui(page);
+      assert.equal(state.levelOfControl, "controlled_by_other_extensions");
+      assert.equal(state.value, "disable_non_proxied_udp");
+      assert.equal(state.action, "");
+      assert.equal(state.disabled, true);
+      assert.match(state.status, /Managed elsewhere|设置由其他来源管理/);
+      await page.locator("button").click({ force: true });
+      state = await ui(page);
+      assert.equal(state.levelOfControl, "controlled_by_other_extensions");
+      assert.equal(state.value, "disable_non_proxied_udp");
+      console.log("Extension other-extension UI ok");
+      await page.close();
+      await disableExtension(context, rivalId);
+      page = await popup(context, id);
+      await check(page, false);
+      await page.close();
+
+      setPolicy("disable_non_proxied_udp");
+      context = await reopen();
+      page = await popup(context, id);
+      await page.locator("button:disabled").waitFor({ timeout: 8000 });
+      state = await ui(page);
+      assert.equal(state.levelOfControl, "not_controllable");
+      assert.equal(state.value, "disable_non_proxied_udp");
+      assert.equal(state.disabled, true);
+      assert.match(state.status, /Managed elsewhere|设置由其他来源管理/);
+      await page.locator("button").click({ force: true });
+      state = await ui(page);
+      assert.equal(state.levelOfControl, "not_controllable");
+      assert.equal(state.value, "disable_non_proxied_udp");
+      console.log("Extension policy UI ok");
+      await page.close();
+      clearPolicy();
+      context = await reopen();
+      page = await popup(context, id);
+      await check(page, false);
+      console.log("Extension policy cleared ok");
+    }, {
+      executablePath: process.argv[2],
+      headless: false,
+      ignoreDefaultArgs: ["--disable-extensions"]
+    }, port);
+  } finally {
+    clearPolicy();
+    fs.rmSync(rivalDir, { recursive: true, force: true });
+  }
 }
 
 withProxyFixture(test).catch(error => {
