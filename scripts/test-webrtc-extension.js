@@ -205,7 +205,8 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // Pointer presses leave the open menu unchanged. Arrow keys reach it.
+  // The first Down focuses the menu close button. The next Down reaches the extension row.
+  xdo("key", "Down");
   xdo("key", "Down");
   await new Promise(resolve => setTimeout(resolve, 200));
   spawnSync("scrot", ["-o", "webrtc-pressed.png"], { timeout: 8000 });
