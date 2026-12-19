@@ -176,7 +176,6 @@ async function toolbarPopup(context, id) {
   await page.goto("about:blank");
   await page.bringToFront();
   const win = chromeWindow();
-  xdo("windowactivate", "--sync", win);
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
   const width = Number(geo.WIDTH);
   assert.ok(width > 200, "Chrome window width unavailable");
