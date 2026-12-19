@@ -155,29 +155,6 @@ async function disableExtension(context, id) {
   await manager.close();
 }
 
-async function extensionTargets(context, id) {
-  const browser = context.browser();
-  if (!browser) return "";
-  const cdp = await browser.newBrowserCDPSession();
-  try {
-    const { targetInfos } = await cdp.send("Target.getTargets");
-    return targetInfos.filter(info => String(info.url || "").includes(id))
-      .map(info => info.type + ":" + info.url).join("|");
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
-}
-
-function visibleWindowNames() {
-  const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "."], {
-    encoding: "utf8", timeout: 8000
-  });
-  return String(found.stdout || "").trim().split("\n").filter(Boolean).map(win => {
-    const name = spawnSync("xdotool", ["getwindowname", win], { encoding: "utf8", timeout: 8000 });
-    return String(name.stdout || "").trim();
-  }).filter(Boolean).join("|");
-}
-
 async function toolbarPopup(context, id) {
   for (const candidate of context.pages()) {
     if (candidate.url().startsWith("chrome-extension://" + id + "/")) await candidate.close();
@@ -186,39 +163,23 @@ async function toolbarPopup(context, id) {
   await page.goto("about:blank");
   await page.bringToFront();
   const win = chromeWindow();
-  spawnSync("scrot", ["-o", "webrtc-toolbar.png"], { timeout: 8000 });
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
-  const originX = Number(geo.X);
-  const originY = Number(geo.Y);
   assert.ok(Number(geo.WIDTH) > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
-  // Puzzle click already opens the menu. The row name sits near screen 980,178, left of the pin.
-  xdo("mousemove", "--window", win, String(1185 - originX), String(72 - originY), "click", "1");
+  // The puzzle button opens the extensions menu. The first Down focuses Close; the next reaches the row.
+  xdo("mousemove", "--window", win, String(1185 - Number(geo.X)), String(72 - Number(geo.Y)), "click", "1");
   await new Promise(resolve => setTimeout(resolve, 400));
-  spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
-  async function waitPopup(ms) {
-    const deadline = Date.now() + ms;
-    while (Date.now() < deadline) {
-      const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
-      if (popupPage) return popupPage;
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    return null;
-  }
-  // The first Down focuses the menu close button. The next Down reaches the extension row.
   xdo("key", "Down");
   xdo("key", "Down");
   await new Promise(resolve => setTimeout(resolve, 200));
-  spawnSync("scrot", ["-o", "webrtc-pressed.png"], { timeout: 8000 });
   xdo("key", "Return");
-  const popupPage = await waitPopup(2000);
-  if (popupPage) return popupPage;
-  spawnSync("scrot", ["-o", "webrtc-after.png"], { timeout: 8000 });
-  assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
-    " mouse=" + xdo("getmouselocation", "--shell").replace(/\n/g, ",") +
-    " pages=" + context.pages().map(candidate => candidate.url()).join(",") +
-    " targets=" + await extensionTargets(context, id) +
-    " windows=" + visibleWindowNames());
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
+    if (popupPage) return popupPage;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail("toolbar popup did not open " + context.pages().map(candidate => candidate.url()).join(","));
 }
 
 async function test(port, url, marker) {
