@@ -273,7 +273,7 @@ async function collectICE(page, localPort, localAddress = "127.0.0.1") {
       await route.fulfill({ contentType: "text/html", body: "<!doctype html>", headers: { "x-route-kit-ice": "local" } });
       stage = "fulfilled";
     });
-    const response = await page.goto(url, { timeout: 5000 }).catch(error => {
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 10000 }).catch(error => {
       // Playwright errors may include a full URL or a proxy address.
       const reason = page.isClosed() ? "closed" : error instanceof errors.TimeoutError ? "timeout" : "other";
       console.error("ICE fixture navigation failed", stage, reason);

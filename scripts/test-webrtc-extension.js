@@ -86,9 +86,10 @@ async function test(port, url, marker) {
       const response = await page.goto(url, { timeout: 5000 });
       assert.equal(await response.text(), marker);
       await page.close();
+      console.log("Extension", phase, "proxy ok");
       for (const family of [4, 6]) {
-        console.log("Extension", phase, "proxy ok, IPv" + family);
         await checkDesktopUDP(context, mode, null, family);
+        console.log("Extension", phase, "UDP IPv" + family, "ok");
       }
     }
     const id = await install(context);
