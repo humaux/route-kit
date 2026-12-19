@@ -1,5 +1,8 @@
 "use strict";
 
+// Playwright 1.65 drops extension action popups unless this is set before launch.
+process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
+
 const assert = require("node:assert/strict");
 const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
@@ -143,26 +146,6 @@ function chromeWindow() {
   assert.fail("Chrome window not found");
 }
 
-async function onToolbar(context, id) {
-  const page = await popup(context, id);
-  const pinned = await page.evaluate(() => chrome.action.getUserSettings().then(settings => settings.isOnToolbar));
-  await page.close();
-  return pinned;
-}
-
-async function pinToToolbar(context, id) {
-  const before = await onToolbar(context, id);
-  const manager = await context.newPage();
-  await manager.goto("chrome://extensions/");
-  await manager.evaluate(extensionId => chrome.developerPrivate.updateExtensionConfiguration({
-    extensionId, pinnedToToolbar: true
-  }), id);
-  await manager.close();
-  const after = await onToolbar(context, id);
-  console.log("Extension pin state", before, after);
-  assert.equal(after, true);
-}
-
 async function disableExtension(context, id) {
   const manager = await context.newPage();
   await manager.goto("chrome://extensions/");
@@ -172,15 +155,30 @@ async function disableExtension(context, id) {
   await manager.close();
 }
 
-function popupWindow(id) {
-  const found = spawnSync("xdotool", ["search", "--onlyvisible", "--classname", "crx_" + id], {
+async function extensionTargets(context, id) {
+  const browser = context.browser();
+  if (!browser) return "";
+  const cdp = await browser.newBrowserCDPSession();
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    return targetInfos.filter(info => String(info.url || "").includes(id))
+      .map(info => info.type + ":" + info.url).join("|");
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+function visibleWindowNames() {
+  const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "."], {
     encoding: "utf8", timeout: 8000
   });
-  return String(found.stdout || "").trim().split("\n").filter(win => /^\d+$/.test(win)).at(-1) || "";
+  return String(found.stdout || "").trim().split("\n").filter(Boolean).map(win => {
+    const name = spawnSync("xdotool", ["getwindowname", win], { encoding: "utf8", timeout: 8000 });
+    return String(name.stdout || "").trim();
+  }).filter(Boolean).join("|");
 }
 
 async function toolbarPopup(context, id) {
-  await pinToToolbar(context, id);
   for (const candidate of context.pages()) {
     if (candidate.url().startsWith("chrome-extension://" + id + "/")) await candidate.close();
   }
@@ -190,37 +188,29 @@ async function toolbarPopup(context, id) {
   const win = chromeWindow();
   spawnSync("scrot", ["-o", "webrtc-toolbar.png"], { timeout: 8000 });
   const geo = Object.fromEntries(xdo("getwindowgeometry", "--shell", win).split("\n").map(line => line.split("=")));
-  const width = Number(geo.WIDTH);
   const originX = Number(geo.X);
   const originY = Number(geo.Y);
-  assert.ok(width > 200, "Chrome window width unavailable");
+  assert.ok(Number(geo.WIDTH) > 200, "Chrome window width unavailable");
   const popupURL = "chrome-extension://" + id + "/popup.html";
-  async function clickAndWait(x, y) {
-    xdo("mousemove", "--window", win, String(Math.round(x)), String(y), "click", "1");
-    const deadline = Date.now() + 1200;
-    while (Date.now() < deadline) {
-      const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
-      if (popupPage) return popupPage;
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    return null;
-  }
-  // The Xvfb window sits at 10,10. Puzzle is near screen 1185,72; the menu row is near 1000,178.
-  const puzzleX = 1185 - originX;
-  const puzzleY = 72 - originY;
-  xdo("mousemove", "--window", win, String(puzzleX), String(puzzleY), "click", "1");
+  // Puzzle click already opens the menu. The row name sits near screen 980,178, left of the pin.
+  xdo("mousemove", "--window", win, String(1185 - originX), String(72 - originY), "click", "1");
   await new Promise(resolve => setTimeout(resolve, 400));
   spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
-  for (const [x, y] of [[1000 - originX, 178 - originY], [980 - originX, 178 - originY], [1040 - originX, 180 - originY]]) {
-    const popupPage = await clickAndWait(x, y);
+  xdo("mousemove", "980", "178", "click", "1");
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
     if (popupPage) {
       await page.close();
       return popupPage;
     }
-    if (popupWindow(id)) assert.fail("toolbar popup window opened without a Playwright page");
+    await new Promise(resolve => setTimeout(resolve, 100));
   }
+  spawnSync("scrot", ["-o", "webrtc-after.png"], { timeout: 8000 });
   assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
-    " pages=" + context.pages().map(candidate => candidate.url()).join(","));
+    " pages=" + context.pages().map(candidate => candidate.url()).join(",") +
+    " targets=" + await extensionTargets(context, id) +
+    " windows=" + visibleWindowNames());
 }
 
 async function test(port, url, marker) {
