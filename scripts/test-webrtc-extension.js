@@ -196,7 +196,8 @@ async function toolbarPopup(context, id) {
   xdo("mousemove", "--window", win, String(1185 - originX), String(72 - originY), "click", "1");
   await new Promise(resolve => setTimeout(resolve, 400));
   spawnSync("scrot", ["-o", "webrtc-menu.png"], { timeout: 8000 });
-  xdo("mousemove", "980", "178", "click", "1");
+  // Screen clicks left the menu unchanged. Use the same window-relative click that opened it.
+  xdo("mousemove", "--window", win, String(980 - originX), String(178 - originY), "click", "1");
   const deadline = Date.now() + 3000;
   while (Date.now() < deadline) {
     const popupPage = context.pages().find(candidate => !candidate.isClosed() && candidate.url().startsWith(popupURL));
@@ -208,6 +209,7 @@ async function toolbarPopup(context, id) {
   }
   spawnSync("scrot", ["-o", "webrtc-after.png"], { timeout: 8000 });
   assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
+    " mouse=" + xdo("getmouselocation", "--shell").replace(/\n/g, ",") +
     " pages=" + context.pages().map(candidate => candidate.url()).join(",") +
     " targets=" + await extensionTargets(context, id) +
     " windows=" + visibleWindowNames());
