@@ -212,10 +212,7 @@ async function toolbarPopup(context, id) {
   spawnSync("scrot", ["-o", "webrtc-pressed.png"], { timeout: 8000 });
   xdo("key", "Return");
   const popupPage = await waitPopup(2000);
-  if (popupPage) {
-    await page.close();
-    return popupPage;
-  }
+  if (popupPage) return popupPage;
   spawnSync("scrot", ["-o", "webrtc-after.png"], { timeout: 8000 });
   assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
     " mouse=" + xdo("getmouselocation", "--shell").replace(/\n/g, ",") +
