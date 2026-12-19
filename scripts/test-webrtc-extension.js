@@ -205,22 +205,12 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // A single click left the open menu unchanged. Hover, then press, then use the menu keys.
-  xdo("mousemove", "--window", win, String(980 - originX), String(178 - originY));
-  await new Promise(resolve => setTimeout(resolve, 250));
-  xdo("mousedown", "1");
-  await new Promise(resolve => setTimeout(resolve, 80));
-  xdo("mouseup", "1");
-  let popupPage = await waitPopup(1500);
+  // Pointer presses leave the open menu unchanged. Arrow keys reach it.
+  xdo("key", "Down");
+  await new Promise(resolve => setTimeout(resolve, 200));
   spawnSync("scrot", ["-o", "webrtc-pressed.png"], { timeout: 8000 });
-  console.log("Extension menu press", context.pages().map(candidate => candidate.url()).join(","),
-    await extensionTargets(context, id));
-  if (!popupPage) {
-    xdo("key", "Down");
-    await new Promise(resolve => setTimeout(resolve, 150));
-    xdo("key", "Return");
-    popupPage = await waitPopup(1500);
-  }
+  xdo("key", "Return");
+  const popupPage = await waitPopup(2000);
   if (popupPage) {
     await page.close();
     return popupPage;
