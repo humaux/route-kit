@@ -143,22 +143,22 @@ function chromeWindow() {
   assert.fail("Chrome window not found");
 }
 
+async function onToolbar(context, id) {
+  const page = await popup(context, id);
+  const pinned = await page.evaluate(() => chrome.action.getUserSettings().then(settings => settings.isOnToolbar));
+  await page.close();
+  return pinned;
+}
+
 async function pinToToolbar(context, id) {
+  if (await onToolbar(context, id)) return;
   const manager = await context.newPage();
-  await manager.goto("chrome://extensions/?id=" + id);
-  const pin = manager.locator("#pin-to-toolbar");
-  await pin.waitFor({ timeout: 5000 });
-  const pinned = () => pin.evaluate(element => {
-    const toggle = element.shadowRoot?.querySelector("cr-toggle") || element;
-    return toggle.checked === true || toggle.hasAttribute("checked");
-  });
-  if (!await pinned()) await pin.click();
-  const deadline = Date.now() + 5000;
-  while (!await pinned()) {
-    if (Date.now() > deadline) assert.fail("extension was not pinned to the toolbar");
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  await manager.goto("chrome://extensions/");
+  await manager.evaluate(extensionId => chrome.developerPrivate.updateExtensionConfiguration({
+    extensionId, pinnedToToolbar: true
+  }), id);
   await manager.close();
+  assert.equal(await onToolbar(context, id), true);
 }
 
 async function disableExtension(context, id) {
@@ -201,12 +201,9 @@ async function toolbarPopup(context, id) {
     }
     return null;
   }
-  // The 1288x851 Xvfb window puts the toolbar below the tab strip, so scan that band.
-  const spots = [];
-  for (const y of [56, 72, 88, 104, 120]) {
-    for (const dx of [72, 96, 108, 120, 140]) spots.push([width - dx, y]);
-  }
-  for (const [x, y] of spots) {
+  // Screenshot of the unpinned 1280px toolbar puts the puzzle button near x=1185, y=72.
+  // A pinned action sits immediately left of that button.
+  for (const [x, y] of [[width - 138, 72], [width - 150, 72], [width - 126, 72], [width - 138, 80]]) {
     const popupPage = await clickAndWait(x, y);
     if (popupPage) {
       await page.close();
@@ -214,7 +211,7 @@ async function toolbarPopup(context, id) {
     }
     if (popupWindow(id)) assert.fail("toolbar popup window opened without a Playwright page");
   }
-  assert.fail("toolbar popup did not open " + geo.WIDTH + "x" + geo.HEIGHT +
+  assert.fail("toolbar popup did not open " + geo.X + "," + geo.Y + " " + geo.WIDTH + "x" + geo.HEIGHT +
     " pages=" + context.pages().map(candidate => candidate.url()).join(","));
 }
 
