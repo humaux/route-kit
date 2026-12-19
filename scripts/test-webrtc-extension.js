@@ -212,6 +212,9 @@ async function toolbarPopup(context, id) {
   await new Promise(resolve => setTimeout(resolve, 80));
   xdo("mouseup", "1");
   let popupPage = await waitPopup(1500);
+  spawnSync("scrot", ["-o", "webrtc-pressed.png"], { timeout: 8000 });
+  console.log("Extension menu press", context.pages().map(candidate => candidate.url()).join(","),
+    await extensionTargets(context, id));
   if (!popupPage) {
     xdo("key", "Down");
     await new Promise(resolve => setTimeout(resolve, 150));

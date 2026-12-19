@@ -237,6 +237,7 @@ jobs:
           path: |
             webrtc-toolbar.png
             webrtc-menu.png
+            webrtc-pressed.png
             webrtc-after.png
           if-no-files-found: ignore
 
