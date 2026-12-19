@@ -323,11 +323,32 @@ func firstOverlap(path string, protected []string) string {
 		if p == "" {
 			continue
 		}
-		if overlaps(path, p) {
+		if overlaps(path, p) && !allowedInsideProtected(path) {
 			return p
 		}
 	}
 	return ""
+}
+
+// allowedInsideProtected permits only the official leftovers Claude Code writes
+// inside an otherwise protected skills or plugins directory.
+func allowedInsideProtected(path string) bool {
+	p := strings.ReplaceAll(path, "\\", "/")
+	for _, suffix := range []string{"/skills/.trash", "/plugins/.trash", "/plugins/data/.set-aside"} {
+		if strings.HasSuffix(p, suffix) || strings.Contains(p, suffix+"/") {
+			return true
+		}
+	}
+	slash := strings.LastIndex(p, "/")
+	if slash < 0 || !strings.HasSuffix(p[:slash], "/plugins") {
+		return false
+	}
+	name := p[slash+1:]
+	if name == "installed_plugins.set-aside.*.json" || name == "installed_plugins.unreadable.*.kept" {
+		return true
+	}
+	return (strings.HasPrefix(name, "installed_plugins.set-aside.") && strings.HasSuffix(name, ".json")) ||
+		(strings.HasPrefix(name, "installed_plugins.unreadable.") && strings.HasSuffix(name, ".kept"))
 }
 
 func overlaps(a, b string) bool {

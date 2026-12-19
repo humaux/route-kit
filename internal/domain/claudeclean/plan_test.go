@@ -140,6 +140,7 @@ func TestNewPlanProtectedOverlap(t *testing.T) {
 	protected := []string{
 		"~/.claude/settings.json",
 		"~/.claude/skills",
+		"~/.claude/plugins",
 		"~/.claude/projects/*/memory",
 		"/Applications/Claude.app",
 	}
@@ -155,6 +156,10 @@ func TestNewPlanProtectedOverlap(t *testing.T) {
 		{name: "a sibling file with a longer name is allowed", path: "~/.claude/settings.json.bak"},
 		{name: "the desktop app bundle is refused", path: "/Applications/Claude.app/Contents/MacOS/Claude", wantErr: true},
 		{name: "an unrelated cache path is allowed", path: "~/.claude/cache"},
+		{name: "the official skills trash is allowed inside the protected skills directory", path: "~/.claude/skills/.trash"},
+		{name: "a moved config root keeps the same trash exception", path: "~/.claude-alt/skills/.trash"},
+		{name: "another child of skills stays refused", path: "~/.claude/skills/.trash-backup", wantErr: true},
+		{name: "a set-aside plugin record is allowed", path: "~/.claude/plugins/installed_plugins.set-aside.2026-12-19.abcd.json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

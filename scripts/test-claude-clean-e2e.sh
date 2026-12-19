@@ -60,7 +60,8 @@ export XDG_CONFIG_HOME="$tmp/config"
 if [ "$goos" = "windows" ]; then
   export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}CLAUDE_CODE_TMPDIR"
   export USERPROFILE="$(native "$fake_home")"
-  export APPDATA="$(native "$tmp/config")"
+  export APPDATA="$(native "$fake_home/AppData/Roaming")"
+  export LOCALAPPDATA="$(native "$fake_home/AppData/Local")"
   export TMP="$TMPDIR" TEMP="$TMPDIR"
   scratch_dir="$tmp/scratch/claude"
 else
@@ -198,7 +199,10 @@ mkdir -p "$fake_home/.claude/telemetry" \
   "$fake_home/.claude/projects/demo/session-1/tool-results" \
   "$fake_home/.claude/agent-memory" \
   "$fake_home/.claude/skills/demo" \
+  "$fake_home/.claude/skills/.trash/removed" \
   "$fake_home/.claude/plugins/demo" \
+  "$fake_home/.claude/plugins/.trash/removed" \
+  "$fake_home/.claude/plugins/data/.set-aside/old" \
   "$fake_home/.claude/hooks" \
   "$fake_home/.claude/agents" \
   "$fake_home/.claude/commands" \
@@ -232,6 +236,16 @@ printf '{"env":{}}\n' > "$fake_home/.claude/settings.local.json"
 printf '{"apiKey":"fake"}\n' > "$fake_home/.claude/settings.json.bak.1"
 printf '# user instructions\n' > "$fake_home/.claude/CLAUDE.md"
 printf '# demo skill\n' > "$fake_home/.claude/skills/demo/SKILL.md"
+printf '# removed skill\n' > "$fake_home/.claude/skills/.trash/removed/SKILL.md"
+printf 'removed plugin\n' > "$fake_home/.claude/plugins/.trash/removed/plugin.json"
+printf 'set aside\n' > "$fake_home/.claude/plugins/data/.set-aside/old/data.json"
+printf '{}\n' > "$fake_home/.claude/plugins/installed_plugins.json"
+printf '{}\n' > "$fake_home/.claude/plugins/installed_plugins.set-aside.2026-12-19.abcd.json"
+printf 'unreadable\n' > "$fake_home/.claude/plugins/installed_plugins.unreadable.2026-12-19.abcd.kept"
+mkdir -p "$fake_home/.claude/plugins/mcpb" "$fake_home/.claude/jobs" "$fake_home/.claude/daemon"
+printf 'bundle\n' > "$fake_home/.claude/plugins/mcpb/bundle.txt"
+printf 'job\n' > "$fake_home/.claude/jobs/state.json"
+printf 'daemon\n' > "$fake_home/.claude/daemon/state.json"
 printf '{"name":"demo"}\n' > "$fake_home/.claude/plugins/demo/plugin.json"
 printf '{"hooks":{}}\n' > "$fake_home/.claude/hooks/hooks.json"
 printf '# user agent\n' > "$fake_home/.claude/agents/user.md"
@@ -388,6 +402,16 @@ if [ "$goos" = "darwin" ]; then
   mkdir -p "$fake_home/Applications/Claude.app/Contents"
   printf 'fixture app bundle\n' > "$fake_home/Applications/Claude.app/Contents/Info.plist"
 fi
+if [ "$goos" = "linux" ]; then
+  mkdir -p "$fake_home/.config/Claude" "$fake_home/.config/Claude-3p"
+  printf 'desktop\n' > "$fake_home/.config/Claude/config.json"
+  printf 'desktop 3p\n' > "$fake_home/.config/Claude-3p/config.json"
+fi
+if [ "$goos" = "windows" ]; then
+  mkdir -p "$fake_home/AppData/Roaming/Claude" "$fake_home/AppData/Local/Claude-3p"
+  printf 'desktop\n' > "$fake_home/AppData/Roaming/Claude/config.json"
+  printf 'desktop 3p\n' > "$fake_home/AppData/Local/Claude-3p/config.json"
+fi
 
 protected_data="$tmp/protected-data"
 mkdir -p "$protected_data"
@@ -412,6 +436,8 @@ const files = new Map([
   [".claude/output-styles", "/demo.md"],
   [".claude/workflows", "/demo.md"],
   [".claude/themes", "/demo.json"],
+  [".claude/jobs", "/state.json"],
+  [".claude/daemon", "/state.json"],
   ["Applications/Claude.app", "/Contents/Info.plist"]
 ]);
 const app = "Applications/Claude.app";
@@ -560,7 +586,7 @@ if (plan.unrecognized.includes("~/.claude/.claude.json")) {
   fail("unrecognized lists the legacy config file, which is a known json target");
 }
 const mediumPaths = plan.steps.filter((x) => x.level === "medium").map((x) => x.path);
-for (const want of ["~/.claude/transcripts", "~/.claude/sessions", "~/.claude/projects"]) {
+for (const want of ["~/.claude/transcripts", "~/.claude/sessions", "~/.claude/projects", "~/.claude/skills/.trash", "~/.claude/plugins/.trash", "~/.claude/plugins/data/.set-aside"]) {
   if (!mediumPaths.includes(want)) fail("the medium layer does not list " + want);
 }
 const scratchSteps = plan.steps.filter(s => path.dirname(s.resolved) === scratchRoot);
@@ -602,6 +628,9 @@ if (!plan.root || plan.root.source !== "default" || plan.root.path !== "~/.claud
 if (!Array.isArray(plan.warnings) || !plan.warnings.some((w) => /settings backup/.test(w))) {
   fail("the plan does not warn about the settings backup files");
 }
+if (!plan.warnings.some((w) => /heapdump/.test(w) && /heapsnapshot/.test(w))) {
+  fail("the plan does not warn about heap dump files");
+}
 if (typeof res.skip_prompt_history !== "boolean") fail("skip_prompt_history is not a boolean");
 if (!("cleanup_period_days" in res)) fail("cleanup_period_days is missing");
 if (!("desktop_session_cleanup_period_days" in res)) fail("desktop_session_cleanup_period_days is missing");
@@ -628,7 +657,7 @@ if (goos === "darwin") {
   ok("every guided step carries a settings address and a menu path");
   if (!(plan.cowork_bytes > 0)) fail("darwin plan does not report the Cowork part");
 } else {
-  if (!Array.isArray(plan.browsers) || plan.browsers.length !== 0) fail("browser profiles are darwin-only, so " + goos + " must report none");
+  if (!Array.isArray(plan.browsers) || plan.browsers.length !== 0) fail("the fake home has no browser profiles, so " + goos + " must report none");
   if (!/"browsers":\s*\[\]/.test(raw)) fail("empty browsers is printed as null");
   if (plan.cowork_bytes !== 0) fail("non-darwin plan reports Cowork bytes");
 }
@@ -707,6 +736,16 @@ for rel in .claude/telemetry .claude/cache .claude/stats-cache.json; do
   fi
 done
 [ -e "$fake_home/.claude/state/state.json" ] || fail "an unrecognized entry was removed"
+[ ! -e "$fake_home/.claude/skills/.trash" ] || fail "the skills trash survived the medium-layer cleanup"
+[ ! -e "$fake_home/.claude/plugins/.trash" ] || fail "the plugins trash survived the medium-layer cleanup"
+[ ! -e "$fake_home/.claude/plugins/data/.set-aside" ] || fail "the plugin set-aside directory survived the medium-layer cleanup"
+[ ! -e "$fake_home/.claude/plugins/installed_plugins.set-aside.2026-12-19.abcd.json" ] || fail "a set-aside plugin record survived"
+[ ! -e "$fake_home/.claude/plugins/installed_plugins.unreadable.2026-12-19.abcd.kept" ] || fail "an unreadable plugin record survived"
+[ -e "$fake_home/.claude/skills/demo/SKILL.md" ] || fail "an installed skill was removed"
+[ -e "$fake_home/.claude/plugins/installed_plugins.json" ] || fail "the plugin install record was removed"
+[ -e "$fake_home/.claude/plugins/mcpb/bundle.txt" ] || fail "plugins/mcpb was removed"
+[ -e "$fake_home/.claude/jobs/state.json" ] || fail "jobs/ was removed"
+[ -e "$fake_home/.claude/daemon/state.json" ] || fail "daemon/ was removed"
 [ -e "$fake_home/.claude/.last-cleanup" ] || fail "the low-layer .last-cleanup was removed by a medium-layer apply"
 ok "medium-layer targets are gone, subagents and tool-results included, and unrecognized entries are untouched"
 
@@ -810,6 +849,12 @@ assert_protected_files high
 
 if [ "$goos" = "darwin" ] && [ -e "$fake_home/Library/Application Support/Claude/config.json" ]; then
   fail "the Claude Desktop data directory survived a high-layer apply"
+fi
+if [ "$goos" = "linux" ] && { [ -e "$fake_home/.config/Claude/config.json" ] || [ -e "$fake_home/.config/Claude-3p/config.json" ]; }; then
+  fail "a Linux Claude Desktop data directory survived a high-layer apply"
+fi
+if [ "$goos" = "windows" ] && { [ -e "$fake_home/AppData/Roaming/Claude/config.json" ] || [ -e "$fake_home/AppData/Local/Claude-3p/config.json" ]; }; then
+  fail "a Windows Claude Desktop data directory survived a high-layer apply"
 fi
 
 if [ "$goos" != "darwin" ] && [ -e "$fake_home/.claude/.credentials.json" ]; then
