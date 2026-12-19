@@ -8,7 +8,7 @@
 
 > **说明**：route-kit **不提供节点**。请保留你原有的节点订阅，再按下方表格**只启用一个**规则入口。
 >
-> **当前发布**：本文档命令示例对应最新发布 [v2026.12.14](https://github.com/humaux/route-kit/releases/tag/v2026.12.14)；如有更新版本，请以 [Releases](https://github.com/humaux/route-kit/releases) 页面为准。同一天内多次发版会使用数字后缀区分（例如 `v2026.12.14.1`）。
+> **当前发布**：本文档命令示例对应最新发布 [v2026.12.19](https://github.com/humaux/route-kit/releases/tag/v2026.12.19)；如有更新版本，请以 [Releases](https://github.com/humaux/route-kit/releases) 页面为准。同一天内多次发版会使用数字后缀区分（例如 `v2026.12.19.1`）。
 
 [快速开始](#快速开始选哪个文件) · [规则顺序](#规则顺序) · [客户端接入](#各客户端接入步骤) · [Claude 遥测](#关闭-claude-遥测可选) · [Claude 清理工具](#下载并运行-claude-清理工具) · [从本机卸载](#从本机去掉规则和清理程序) · [常见问题](#常见问题) · [详细文档](#文档导航)
 
@@ -35,7 +35,7 @@ v2rayN 和 v2rayNG 需同时使用以下三个地址（锁定版本时请换成�
 
 **使用提示**
 
-- `latest/download` 总是指向当时最新的 Release（测试阶段可能指向测试构建）。需要可复现安装时，把 URL 中的 `latest/download` 换成 `download/v2026.12.14` 或目标版本标签；固定标签地址刷新后内容不变。
+- `latest/download` 总是指向当时最新的 Release（测试阶段可能指向测试构建）。需要可复现安装时，把 URL 中的 `latest/download` 换成 `download/v2026.12.19` 或目标版本标签；固定标签地址刷新后内容不变。
 - 在线脚本 `route-kit-mihomo.js` 与内置脚本 `route-kit-flclash.js` **不要同时启用**。
 - ProjectClash 已核对的链接导入上限为 **1 MiB**，内置脚本超过该上限，请只用在线脚本。
 - **只接入分流规则时，不需要下载命令行工具**；只有使用 `claude-clean`、`doctor` 或 `posture` 时才需要下载 CLI。
@@ -290,7 +290,7 @@ FINAL,<your-proxy-group>
 
 > **风险提示**：**删除不可恢复**，当前版本也不再创建新备份。执行前请先退出 Claude Code 和 Claude Desktop，并务必先运行 `plan` 核对将要删除的路径。
 
-CLI 二进制文件名带有版本号，因此下面命令固定指向 **`v2026.12.14`**。如果 [Releases](https://github.com/humaux/route-kit/releases) 页面有更新标签，请将命令中的 `v2026.12.14` 全部替换成新标签。
+CLI 二进制文件名带有版本号，因此下面命令固定指向 **`v2026.12.19`**。如果 [Releases](https://github.com/humaux/route-kit/releases) 页面有更新标签，请将命令中的 `v2026.12.19` 全部替换成新标签。
 
 ### 1. 选择对应平台的文件
 
@@ -302,12 +302,12 @@ uname -m
 
 | 系统 | 架构 | Release 文件名 |
 |---|---|---|
-| macOS（Apple 芯片 / M 系列） | `arm64` | `route-kit-v2026.12.14-darwin-arm64` |
-| macOS（Intel） | `x86_64` | `route-kit-v2026.12.14-darwin-amd64` |
-| Linux x86_64 | `x86_64` | `route-kit-v2026.12.14-linux-amd64` |
-| Linux ARM64 | `aarch64` | `route-kit-v2026.12.14-linux-arm64` |
-| Windows 64 位 | x64 | `route-kit-v2026.12.14-windows-amd64.exe` |
-| Windows ARM64 | ARM64 | `route-kit-v2026.12.14-windows-arm64.exe` |
+| macOS（Apple 芯片 / M 系列） | `arm64` | `route-kit-v2026.12.19-darwin-arm64` |
+| macOS（Intel） | `x86_64` | `route-kit-v2026.12.19-darwin-amd64` |
+| Linux x86_64 | `x86_64` | `route-kit-v2026.12.19-linux-amd64` |
+| Linux ARM64 | `aarch64` | `route-kit-v2026.12.19-linux-arm64` |
+| Windows 64 位 | x64 | `route-kit-v2026.12.19-windows-amd64.exe` |
+| Windows ARM64 | ARM64 | `route-kit-v2026.12.19-windows-arm64.exe` |
 
 ### 2. 下载并校验 SHA-256
 
@@ -315,22 +315,22 @@ uname -m
 
 ```sh
 mkdir -p ~/Downloads/route-kit && cd ~/Downloads/route-kit
-curl -fL -o SHA256SUMS https://github.com/humaux/route-kit/releases/download/v2026.12.14/SHA256SUMS
-curl -fL -o route-kit-v2026.12.14-darwin-arm64 https://github.com/humaux/route-kit/releases/download/v2026.12.14/route-kit-v2026.12.14-darwin-arm64
-grep ' route-kit-v2026.12.14-darwin-arm64$' SHA256SUMS | shasum -a 256 -c
-chmod +x route-kit-v2026.12.14-darwin-arm64
-./route-kit-v2026.12.14-darwin-arm64 version
+curl -fL -o SHA256SUMS https://github.com/humaux/route-kit/releases/download/v2026.12.19/SHA256SUMS
+curl -fL -o route-kit-v2026.12.19-darwin-arm64 https://github.com/humaux/route-kit/releases/download/v2026.12.19/route-kit-v2026.12.19-darwin-arm64
+grep ' route-kit-v2026.12.19-darwin-arm64$' SHA256SUMS | shasum -a 256 -c
+chmod +x route-kit-v2026.12.19-darwin-arm64
+./route-kit-v2026.12.19-darwin-arm64 version
 ```
 
 **Linux（x86_64）**（ARM64 将 `linux-amd64` 换成 `linux-arm64`）
 
 ```sh
 mkdir -p ~/Downloads/route-kit && cd ~/Downloads/route-kit
-curl -fL -o SHA256SUMS https://github.com/humaux/route-kit/releases/download/v2026.12.14/SHA256SUMS
-curl -fL -o route-kit-v2026.12.14-linux-amd64 https://github.com/humaux/route-kit/releases/download/v2026.12.14/route-kit-v2026.12.14-linux-amd64
-grep ' route-kit-v2026.12.14-linux-amd64$' SHA256SUMS | sha256sum -c
-chmod +x route-kit-v2026.12.14-linux-amd64
-./route-kit-v2026.12.14-linux-amd64 version
+curl -fL -o SHA256SUMS https://github.com/humaux/route-kit/releases/download/v2026.12.19/SHA256SUMS
+curl -fL -o route-kit-v2026.12.19-linux-amd64 https://github.com/humaux/route-kit/releases/download/v2026.12.19/route-kit-v2026.12.19-linux-amd64
+grep ' route-kit-v2026.12.19-linux-amd64$' SHA256SUMS | sha256sum -c
+chmod +x route-kit-v2026.12.19-linux-amd64
+./route-kit-v2026.12.19-linux-amd64 version
 ```
 
 **Windows（PowerShell，x64）**（ARM64 将 `windows-amd64` 换成 `windows-arm64`）
@@ -338,15 +338,15 @@ chmod +x route-kit-v2026.12.14-linux-amd64
 ```powershell
 New-Item -ItemType Directory -Force -Path "$HOME\Downloads\route-kit" | Out-Null
 Set-Location "$HOME\Downloads\route-kit"
-Invoke-WebRequest -Uri "https://github.com/humaux/route-kit/releases/download/v2026.12.14/SHA256SUMS" -OutFile "SHA256SUMS"
-Invoke-WebRequest -Uri "https://github.com/humaux/route-kit/releases/download/v2026.12.14/route-kit-v2026.12.14-windows-amd64.exe" -OutFile "route-kit-v2026.12.14-windows-amd64.exe"
-$expected = (Select-String -Path .\SHA256SUMS -Pattern "route-kit-v2026.12.14-windows-amd64.exe$").Line.Split(" ")[0]
-$actual = (Get-FileHash .\route-kit-v2026.12.14-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
+Invoke-WebRequest -Uri "https://github.com/humaux/route-kit/releases/download/v2026.12.19/SHA256SUMS" -OutFile "SHA256SUMS"
+Invoke-WebRequest -Uri "https://github.com/humaux/route-kit/releases/download/v2026.12.19/route-kit-v2026.12.19-windows-amd64.exe" -OutFile "route-kit-v2026.12.19-windows-amd64.exe"
+$expected = (Select-String -Path .\SHA256SUMS -Pattern "route-kit-v2026.12.19-windows-amd64.exe$").Line.Split(" ")[0]
+$actual = (Get-FileHash .\route-kit-v2026.12.19-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
 if ($expected -ne $actual) { throw "SHA-256 不一致，请勿运行" }
-.\route-kit-v2026.12.14-windows-amd64.exe version
+.\route-kit-v2026.12.19-windows-amd64.exe version
 ```
 
-校验通过后会输出 `OK`，`version` 会输出 `route-kit v2026.12.14`。**如果校验不一致，请不要运行该文件。**
+校验通过后会输出 `OK`，`version` 会输出 `route-kit v2026.12.19`。**如果校验不一致，请不要运行该文件。**
 
 > 若用浏览器直接下载未签名二进制文件，macOS 可能拦截启动。优先使用上面的终端命令；若仍被拦截，前往「系统设置 → 隐私与安全性」允许一次后再运行。
 
@@ -356,13 +356,13 @@ if ($expected -ne $actual) { throw "SHA-256 不一致，请勿运行" }
 
 ```sh
 cd ~/Downloads/route-kit
-./route-kit-v2026.12.14-darwin-arm64 claude-clean plan
+./route-kit-v2026.12.19-darwin-arm64 claude-clean plan
 ```
 
 确认打印的列表没有误删项后，再运行真正清理：
 
 ```sh
-./route-kit-v2026.12.14-darwin-arm64 claude-clean apply --apply
+./route-kit-v2026.12.19-darwin-arm64 claude-clean apply --apply
 ```
 
 执行时会再次列出目标，并在终端提示输入 **`CONFIRM`**；输入其他内容都会直接取消。`apply` 不带 `--apply` 时只做预览，不会删除任何文件。
@@ -380,8 +380,8 @@ cd ~/Downloads/route-kit
 只想清理某一层时，加上 `--level low`、`--level medium` 或 `--level high`：
 
 ```sh
-./route-kit-v2026.12.14-darwin-arm64 claude-clean plan --level low
-./route-kit-v2026.12.14-darwin-arm64 claude-clean apply --level low --apply
+./route-kit-v2026.12.19-darwin-arm64 claude-clean plan --level low
+./route-kit-v2026.12.19-darwin-arm64 claude-clean apply --level low --apply
 ```
 
 其他常用参数：
@@ -400,7 +400,7 @@ cd ~/Downloads/route-kit
 - **登录状态**：清理 `high` 层后需要重新登录。
 - **浏览器数据**：程序**不读写**浏览器文件，只检测并输出手动清理步骤（退出 `claude.ai` → 删除站点数据中 Claude 相关域名 → 移除 Claude in Chrome 扩展；不要清 `google.com` / `apple.com`）。
 - **单项目清理**：只需清单个项目会话时，可考虑 Claude Code 官方命令 `claude purge <项目路径>`。
-- **发布差异**：`v2026.12.14` 的 Desktop 数据清理与浏览器检测仅覆盖 macOS；仓库中新增的 Linux/Windows Desktop 目录、3P 目录与保护目录回收残留等改动尚未进入 `v2026.12.14`，实际行为请始终以所下载二进制的 `plan` 输出为准。详见 [docs/claude-clean.md](docs/claude-clean.md)。
+- **版本说明**：`v2026.12.19` 已包含 macOS / Linux / Windows 的 Desktop 与 3P 目录清理、对应浏览器检测、`jobs/` 与 `daemon/` 保护，以及保护目录内的官方回收残留清理；实际行为请始终以所下载二进制的 `plan` 输出为准。详见 [docs/claude-clean.md](docs/claude-clean.md)。
 
 ---
 
