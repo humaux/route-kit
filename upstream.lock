@@ -5,7 +5,7 @@
       "id": "private",
       "repo": "Loyalsoldier/domain-list-custom",
       "branch": "release",
-      "commit": "cb144a267c30a2a1373a82d58f2656ea42155925",
+      "commit": "67b3e51c17ddb5597d6104e05151c4b88b2f422e",
       "path": "private.txt",
       "sha256": "b5981be4616cf338bd8dbcd1e5339d0366d623878615f361537561c3900b10cb"
     },
@@ -13,25 +13,25 @@
       "id": "reject",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "f86d77dc560ca62b83338f45e1f6d8b10f0a699f",
+      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
       "path": "reject-list.txt",
-      "sha256": "3bd787c6022f88b96c1dd4e7043857a9c01bf88546be03e0b210c296536f59d1"
+      "sha256": "117a52877a359ed6c758c03e1c47248f4fff2fed8823246fbd087a35ceba36f2"
     },
     {
       "id": "proxy",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "f86d77dc560ca62b83338f45e1f6d8b10f0a699f",
+      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
       "path": "proxy-list.txt",
-      "sha256": "3bdd04c112bd1b08e88c02d4540e1efdb46f39b357208d7f5d8098dc25cd60a4"
+      "sha256": "25e9396df053354d8f00347c1adea9c706179f0a587ef2c7ce0dfed2bf142524"
     },
     {
       "id": "direct",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "f86d77dc560ca62b83338f45e1f6d8b10f0a699f",
+      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
       "path": "direct-list.txt",
-      "sha256": "8a6f3dd4a228837bae1a9f8e185344f08b35b97ed6fc16ed206fc25f2b87ed1b"
+      "sha256": "9e34f04db5f4d5ef9bd945e86adb9956590cbdd73e4b9bddf48292abf7f8430a"
     },
     {
       "id": "cn-ip",
