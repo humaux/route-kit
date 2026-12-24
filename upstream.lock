@@ -5,7 +5,7 @@
       "id": "private",
       "repo": "Loyalsoldier/domain-list-custom",
       "branch": "release",
-      "commit": "67b3e51c17ddb5597d6104e05151c4b88b2f422e",
+      "commit": "ff5faa597557c8a8fe164e27e07506a6d3f3d5d8",
       "path": "private.txt",
       "sha256": "b5981be4616cf338bd8dbcd1e5339d0366d623878615f361537561c3900b10cb"
     },
@@ -13,33 +13,33 @@
       "id": "reject",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
+      "commit": "396631878a737c718bba85b87d3a4eb849fb18d9",
       "path": "reject-list.txt",
-      "sha256": "117a52877a359ed6c758c03e1c47248f4fff2fed8823246fbd087a35ceba36f2"
+      "sha256": "8d5418688d288a7ac67a66fb92702140d98d9574782e289f2cb26c3df446c09c"
     },
     {
       "id": "proxy",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
+      "commit": "396631878a737c718bba85b87d3a4eb849fb18d9",
       "path": "proxy-list.txt",
-      "sha256": "25e9396df053354d8f00347c1adea9c706179f0a587ef2c7ce0dfed2bf142524"
+      "sha256": "cead1576c0b91d5dc50575ba52648b7c6ae8804245e38c30d5a623dc03cd3927"
     },
     {
       "id": "direct",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "a372c9c7ae4ca4144f2ed52447345229a2e6c095",
+      "commit": "396631878a737c718bba85b87d3a4eb849fb18d9",
       "path": "direct-list.txt",
-      "sha256": "9e34f04db5f4d5ef9bd945e86adb9956590cbdd73e4b9bddf48292abf7f8430a"
+      "sha256": "408db78d74ca0a2636500233d53501f1b08664c4c5c3cabd12f807940d7b253f"
     },
     {
       "id": "cn-ip",
       "repo": "Loyalsoldier/geoip",
       "branch": "release",
-      "commit": "8ab0c3ed11e36face92230aebb10ef45c22c7df7",
+      "commit": "59a496cc9dccc27246a0642106218d0defd6a7fe",
       "path": "text/cn.txt",
-      "sha256": "ab01c19a9e27616dd9ce8695e19718b97f3d6b83f81d1f7c8a932b124db3a9e9"
+      "sha256": "94176ac1bee29f219139c7a942d266ce8c79c4c115ba2497e68fff09258cbb3d"
     }
   ]
 }
