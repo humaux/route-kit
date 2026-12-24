@@ -29,6 +29,8 @@ func TestResolveFirstMatch(t *testing.T) {
 		{"reject before ai blocks statsig", []Rule{adblock, ai, direct}, "statsig.anthropic.com", ActionReject, "reject", false},
 		{"exact reject blocks analytics while sibling stays direct", []Rule{umengLog, umengDirect}, "alog.umeng.com", ActionReject, "reject", false},
 		{"sibling subdomain stays direct when reject is exact", []Rule{umengLog, umengDirect}, "msg.umeng.com", ActionDirect, "direct", false},
+		{"exact WeChat ad reject wins over qq.com direct", []Rule{{Set: "reject", Kind: MatchExact, Value: "ad.weixin.qq.com", Action: ActionReject}, {Set: "direct", Kind: MatchSuffix, Value: "qq.com", Action: ActionDirect}}, "ad.weixin.qq.com", ActionReject, "reject", false},
+		{"WeChat sibling stays direct when only the ad host is rejected", []Rule{{Set: "reject", Kind: MatchExact, Value: "ad.weixin.qq.com", Action: ActionReject}, {Set: "direct", Kind: MatchSuffix, Value: "qq.com", Action: ActionDirect}}, "mp.weixin.qq.com", ActionDirect, "direct", false},
 		{"ai sub-service matches ai while parent stays proxy", []Rule{gemini, proxyGoogle}, "gemini.google.com", ActionProxy, "ai", false},
 		{"stun substring in a proxy domain does not hit webrtc-guard", []Rule{proxyStunnel}, "stunnel.org", ActionProxy, "proxy", false},
 		{"parent domain stays proxy when only ai sub-service is listed", []Rule{gemini, proxyGoogle}, "www.google.com", ActionProxy, "proxy", false},
