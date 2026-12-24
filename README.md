@@ -467,6 +467,12 @@ Get-Command route-kit
 
 - **不需要。** route-kit 不要求关闭操作系统级 IPv6，相关开关应在客户端/DNS/TUN 层按需设置；调研依据见 [docs/ipv6.md](docs/ipv6.md)。
 
+**Q：微信、小程序、支付宝、抖音这类流量怎么走？**
+
+- 按域名分流，不按进程整体直连。微信小程序运行时 `servicewechat.com`、微信相关的 `qq.com`，以及 `cn` 后缀下的图片和支付域名（如 `mmbiz.qpic.cn`、`wx.qlogo.cn`、`wechatpay.cn`）走直连。支付宝、抖音的平台域名同样走直连。
+- 广告域名仍先拒绝，例如 `ad.weixin.qq.com`、`pgdt.gtimg.cn`。公众号 `mp.weixin.qq.com` 保持直连。
+- 每个小程序自己的业务域名无法全部写进公共规则。已经在直连列表或 `cn` 后缀下的会直连；域名规则都未命中时，再按 `cn-ip` 判断，仍未命中则走代理。需要直连的那一个业务域名，写在 route-kit 规则前面。
+
 ---
 
 ## 其他 CLI 命令（进阶 / 维护者）
