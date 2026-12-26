@@ -106,3 +106,33 @@ Clash Meta for Android、OpenClash 或旧版 Clash for Windows 如果无法运�
 2. Mihomo / FlClash 中普通流量走 `route-kit`，AI 流量默认跟随它，需要独立节点时在 `route-kit-ai` 中切换。
 3. 在线版规则集未就绪前，国内域名可能暂时落入代理兜底；就绪后再新开连接测试。
 4. 脚本地址下载超时时，先保留还能用的旧脚本。
+
+## 5. 独立 AI 节点（如固定住宅 IP）防出口分裂
+
+默认状态下，`route-kit-ai` 跟随 `route-kit`（sing-box 的 `ai` 默认成员为 `proxy`），因此 AI 服务与第三方登录、支付、人机验证、KYC 域名都会从**同一个代理出口**发出，且均不会落入直连。
+
+只有在你将 `route-kit-ai`（或 Surge 的 `ai` / sing-box 的 `ai`）切到**与默认代理组不同地区或不同 IP 的独立节点**（例如美国固定住宅 IP，而 `route-kit` 留在香港/新加坡）时，才可能出现出口分裂：按 [ADR-0001](adr/0001-scope-architecture-boundaries.md) 的窄范围原则，公共 `ai` 集合只收录 AI 专属域名及精确租户端点（如 `anthropic.auth0.com`、`openai-api.arkoselabs.com`），不收录被全网大量非 AI 站点共用的宽后缀。这些共享域名仍走主代理组。
+
+如果你需要把登录、订阅支付、人机验证与实名 KYC 也锁定到同一个 AI 节点，请按自定义规则方式将下面几条写在 route-kit 规则**前面**（将 `route-kit-ai` 换成你的 AI 策略组名）：
+
+```yaml
+# 仅在 AI 节点与默认代理节点地区不同时按需前置（Mihomo 示例）
+- DOMAIN-SUFFIX,auth0.com,route-kit-ai
+- DOMAIN-SUFFIX,workos.com,route-kit-ai
+- DOMAIN-SUFFIX,workoscdn.com,route-kit-ai
+- DOMAIN,workos.imgix.net,route-kit-ai
+- DOMAIN-SUFFIX,clerk.com,route-kit-ai
+- DOMAIN-SUFFIX,clerk.accounts.dev,route-kit-ai
+- DOMAIN-SUFFIX,stripe.com,route-kit-ai
+- DOMAIN-SUFFIX,stripe.network,route-kit-ai
+- DOMAIN-SUFFIX,stripecdn.com,route-kit-ai
+- DOMAIN-SUFFIX,hcaptcha.com,route-kit-ai
+- DOMAIN-SUFFIX,arkoselabs.com,route-kit-ai
+- DOMAIN-SUFFIX,funcaptcha.com,route-kit-ai
+- DOMAIN,challenges.cloudflare.com,route-kit-ai
+- DOMAIN-SUFFIX,withpersona.com,route-kit-ai
+- DOMAIN-SUFFIX,frompersona.com,route-kit-ai
+- DOMAIN-SUFFIX,yoti.com,route-kit-ai
+```
+
+说明：`api3.siftscience.com` 已由 `reject` 拦截；`anthropic.com` 官方入站 IP 段（`160.79.104.0/23`、`153.61.224.0/22`、`2607:6bc0::/48`）已由 `ai-ip` 自动指向 AI 组，不收录仅用于 Anthropic 主动回连用户的出站段（`160.79.104.0/21`、`153.61.208.0/20`）或通用云厂商网段（如 `34.8.0.0/16`）。

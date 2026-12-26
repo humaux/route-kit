@@ -280,6 +280,7 @@ FINAL,<your-proxy-group>
 ```
 
 - 环境变量和 `ai-block` 需配合使用：按 Claude Code 2.1.196 的分析，Datadog 事件入口 `http-intake.logs.us5.datadoghq.com` 不能只靠环境变量关掉，需由 `ai-block` 拦截（新版本行为请以客户端实际日志为准）。
+- 仅修改 `ANTHROPIC_BASE_URL` 指向自建中转并不会关闭第一方遥测（据第三方对 Claude Code 2.1.283 的逆向审计，CLI 依据 `CLAUDE_CODE_USE_*` 与凭据类型判断是否第一方，仍会上报遥测并附带中转域名）；仍需配合上述环境变量与 `ai-block`。Claude Android 端调用的 `api3.siftscience.com` 已由上游 `reject` 拦截。
 - 关闭遥测可能同时关闭部分功能开关；在网络层拦截遥测域名，偶尔会让 Claude Code 显示 `offline` 或触发重试。
 
 ---
@@ -472,6 +473,11 @@ Get-Command route-kit
 - 按域名分流，不按进程整体直连。微信小程序运行时 `servicewechat.com`、微信相关的 `qq.com`，以及 `cn` 后缀下的图片和支付域名（如 `mmbiz.qpic.cn`、`wx.qlogo.cn`、`wechatpay.cn`）走直连。支付宝、抖音的平台域名同样走直连。
 - 广告域名仍先拒绝，例如 `ad.weixin.qq.com`、`pgdt.gtimg.cn`。公众号 `mp.weixin.qq.com` 保持直连。
 - 每个小程序自己的业务域名无法全部写进公共规则。已经在直连列表或 `cn` 后缀下的会直连；域名规则都未命中时，再按 `cn-ip` 判断，仍未命中则走代理。需要直连的那一个业务域名，写在 route-kit 规则前面。
+
+**Q：给 `route-kit-ai` 单独选了固定住宅 IP，登录、绑卡或 KYC 验证会走不同出口吗？**
+
+- 如果 `route-kit-ai` 保持默认跟随 `route-kit`，所有 AI 服务与第三方登录/支付/人机验证/KYC 域名都会走同一代理出口，不会落入直连。
+- 如果将 `route-kit-ai` 单独指向与主代理组不同地区的节点，共享宽后缀（`stripe.com`、`challenges.cloudflare.com`、`hcaptcha.com`、`withpersona.com`、`yoti.com`、`auth0.com`、`workos.com`、`clerk.com`）仍会走主代理组。需要完全同出口时，参考 [docs/connect.md §5](docs/connect.md#5-独立-ai-节点如固定住宅-ip防出口分裂) 将可选规则前置在 route-kit 规则前面。
 
 ---
 

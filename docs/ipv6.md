@@ -35,3 +35,4 @@ route-kit 的 Mihomo / FlClash 脚本**不会修改**订阅中的 `ipv6` 与 `dn
 1. 遇到 IPv6 相关异常时，请分开核对三件事：**系统是否有公网 IPv6 地址**、**代理客户端是否接管了 IPv6**、**DNS 是否返回 AAAA 记录**。
 2. `route-kit doctor` 的 IPv6 检查通过 HTTP 客户端执行，只能说明该路径可达，不能替代浏览器或 VPN 的同地址族对照。
 3. 真机公网双栈仍待单独实测，本文档对照不能替代真机结果。
+4. **移动 App 枚举网卡的边界**：据第三方源码审计（`B1anYu/claude-telemetry-audit`，Claude Android 1.260930.20），Sift 反欺诈 SDK 会直接枚举操作系统的网卡地址表并上报公网 IPv6 前缀——VPN 只能接管出站流量，不能改写网卡表。route-kit 已在网络层通过 `reject` 拦截 `api3.siftscience.com`；如果对该场景有更高隔离要求，可在代理专用网段的路由器/APN 层仅下发私网 ULA 或关闭公网 IPv6 下发，而非在通用桌面设备上禁用整机 IPv6。
