@@ -25,6 +25,10 @@ func TestResolveFirstMatch(t *testing.T) {
 	}{
 		{"ai-block before ai blocks statsig while api stays ai", []Rule{aiBlockStatsig, ai, adblock, direct}, "statsig.anthropic.com", ActionReject, "ai-block", false},
 		{"ai-block exact does not block sibling anthropic host", []Rule{aiBlockStatsig, ai, adblock, direct}, "api.anthropic.com", ActionProxy, "ai", false},
+		{"ai-block before ai blocks copilot telemetry while api stays ai", []Rule{{Set: "ai-block", Kind: MatchExact, Value: "telemetry.individual.githubcopilot.com", Action: ActionReject}, {Set: "ai", Kind: MatchSuffix, Value: "githubcopilot.com", Action: ActionProxy}}, "telemetry.individual.githubcopilot.com", ActionReject, "ai-block", false},
+		{"ai-block exact copilot telemetry preserves sibling copilot api", []Rule{{Set: "ai-block", Kind: MatchExact, Value: "telemetry.individual.githubcopilot.com", Action: ActionReject}, {Set: "ai", Kind: MatchSuffix, Value: "githubcopilot.com", Action: ActionProxy}}, "api.githubcopilot.com", ActionProxy, "ai", false},
+		{"exact tenant auth0 matches ai while broad auth0 stays proxy", []Rule{{Set: "ai", Kind: MatchExact, Value: "anthropic.auth0.com", Action: ActionProxy}, {Set: "proxy", Kind: MatchSuffix, Value: "auth0.com", Action: ActionProxy}}, "anthropic.auth0.com", ActionProxy, "ai", false},
+		{"broad auth0 stays proxy when only anthropic tenant is in ai", []Rule{{Set: "ai", Kind: MatchExact, Value: "anthropic.auth0.com", Action: ActionProxy}, {Set: "proxy", Kind: MatchSuffix, Value: "auth0.com", Action: ActionProxy}}, "auth0.com", ActionProxy, "proxy", false},
 		{"ai before reject keeps statsig proxied", []Rule{ai, adblock, direct}, "statsig.anthropic.com", ActionProxy, "ai", false},
 		{"reject before ai blocks statsig", []Rule{adblock, ai, direct}, "statsig.anthropic.com", ActionReject, "reject", false},
 		{"exact reject blocks analytics while sibling stays direct", []Rule{umengLog, umengDirect}, "alog.umeng.com", ActionReject, "reject", false},
