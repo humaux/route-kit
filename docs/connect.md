@@ -75,6 +75,7 @@ Clash Meta for Android、OpenClash 或旧版 Clash for Windows 如果无法运�
 
 - 通过模块 URL 安装 `route-kit-surge.sgmodule`。
 - 参数 `proxy` 与 `ai` 均为必填且可填相同值（`ai` 无默认值）。
+- 模块中 `surge-ai-block.txt` 与 `surge-reject.txt` 使用 `REJECT-NO-DROP`，避免 Surge 在高频重试遥测/广告域名时自动升级为静默丢包（`REJECT-DROP`）导致客户端或小程序卡顿；`reject` 不启用 `pre-matching`，以保持 `ai` 优先于 `reject` 的首条命中顺序。
 - 自己的规则放在模块规则前面。
 
 ### sing-box 1.14+
