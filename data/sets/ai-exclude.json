@@ -32,5 +32,10 @@
   {"domain":"yiyan.baidu.com","scope":"any","reason":"CN AI service must stay direct"},
   {"domain":"baidu.com","scope":"any","reason":"CN search broad domain"},
   {"domain":"qwen.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
-  {"domain":"qwenlm.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"}
+  {"domain":"qwen.com","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain":"qwenlm.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain":"minimax.io","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain":"qoder.com","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain":"kling.ai","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"},
+  {"domain":"manus.im","scope":"any","reason":"CN vendor overseas AI domain excluded per O-12"}
 ]
