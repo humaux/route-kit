@@ -90,11 +90,20 @@ assert.ok(declaredArgs.includes("proxy") && declaredArgs.includes("ai"), sgmodul
 const sgPolicies = sgLines
   .filter((l) => l.startsWith("DOMAIN-SET,") || l.startsWith("RULE-SET,"))
   .map((l) => l.split(",")[2]);
-const allowedSgPolicies = ["DIRECT", "REJECT", "{{{proxy}}}", "{{{ai}}}"];
+const allowedSgPolicies = ["DIRECT", "REJECT", "REJECT-NO-DROP", "{{{proxy}}}", "{{{ai}}}"];
 for (const policy of sgPolicies) {
   assert.ok(allowedSgPolicies.includes(policy), sgmodulePath + " uses policy " + policy + " which a Surge module cannot assume");
 }
 assert.ok(sgPolicies.includes("{{{proxy}}}"), sgmodulePath + " must route through the {{{proxy}}} argument");
 const aiRuleLine = sgLines.find((l) => l.includes("/surge-ai.txt,"));
 assert.ok(aiRuleLine && aiRuleLine.endsWith(",{{{ai}}}"), sgmodulePath + " ai rule must route through the {{{ai}}} argument");
+for (const asset of ["surge-ai-block.txt", "surge-reject.txt"]) {
+  const sgLine = sgLines.find((l) => l.includes("/" + asset + ","));
+  assert.ok(sgLine && sgLine.endsWith(",REJECT-NO-DROP"), sgmodulePath + " " + asset + " must use REJECT-NO-DROP");
+}
+const confLines = fs.readFileSync(confPath, "utf8").split(/\r?\n/).map((l) => l.trim());
+for (const asset of ["surge-ai-block.txt", "surge-reject.txt"]) {
+  const confLine = confLines.find((l) => l.includes("/" + asset + ","));
+  assert.ok(confLine && confLine.endsWith(",REJECT"), confPath + " " + asset + " must stay REJECT for Shadowrocket");
+}
 console.log("Shadowrocket .conf and Surge .sgmodule static checks passed");
