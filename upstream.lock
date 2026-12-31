@@ -5,7 +5,7 @@
       "id": "private",
       "repo": "Loyalsoldier/domain-list-custom",
       "branch": "release",
-      "commit": "480d42db7e973556823d0dd156a57753b1387c92",
+      "commit": "4d9b338c9cd52d7353b1428a92eb10e084675ba4",
       "path": "private.txt",
       "sha256": "b5981be4616cf338bd8dbcd1e5339d0366d623878615f361537561c3900b10cb"
     },
@@ -13,33 +13,33 @@
       "id": "reject",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "368ec3bffe9bb7ac38622394e9f397f3c9e59723",
+      "commit": "2347422b8aec5a676071e131958ee81b56483ba0",
       "path": "reject-list.txt",
-      "sha256": "aab6b75570994a3226aaa36dd85856130231e0e770e074daaf715613e40fb57b"
+      "sha256": "70d0c6afca6b64668cc30974e741beb5d0808c20803e7400dedae04fb29200df"
     },
     {
       "id": "proxy",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "368ec3bffe9bb7ac38622394e9f397f3c9e59723",
+      "commit": "2347422b8aec5a676071e131958ee81b56483ba0",
       "path": "proxy-list.txt",
-      "sha256": "d7a61ea708d178e6cc3652b5930f86220aa206b36caa053d6291824b14d43a08"
+      "sha256": "29943280e648025f9506bdfc41d3fbbff1146d2df541a382f513405726891269"
     },
     {
       "id": "direct",
       "repo": "Loyalsoldier/v2ray-rules-dat",
       "branch": "release",
-      "commit": "368ec3bffe9bb7ac38622394e9f397f3c9e59723",
+      "commit": "2347422b8aec5a676071e131958ee81b56483ba0",
       "path": "direct-list.txt",
-      "sha256": "e22f0c097850312f9c143c025b2f9044eac9e1774625fea5669fc8c25f7aed6c"
+      "sha256": "a2d0e51815c3db0203b38947fa16e03b4c61db782c5ddc15c43fc740a2722321"
     },
     {
       "id": "cn-ip",
       "repo": "Loyalsoldier/geoip",
       "branch": "release",
-      "commit": "59a496cc9dccc27246a0642106218d0defd6a7fe",
+      "commit": "5f9d62ce7792bc54d7ce7597baed6194d9519b3a",
       "path": "text/cn.txt",
-      "sha256": "94176ac1bee29f219139c7a942d266ce8c79c4c115ba2497e68fff09258cbb3d"
+      "sha256": "d486003f99234eb1d2c6e1ac3d3f5c12d411de8b6eb289dc7773787ffe4f92ff"
     }
   ]
 }
